@@ -147,6 +147,23 @@ test('added components are validated and included in preparation stock consumpti
   assert.equal(jobs[0].formulation.lines.find((line) => line.key === 'mix').extraComponents[0].qty, 10);
 });
 
+test('formulation component names can change while preparation keeps the original stock code', async () => {
+  const { patient, stocks } = setup();
+  const { job } = await open(patient);
+  const stock = stocks.find((item) => item.code === 'RY-33');
+  const original = job.formulation.lines.find((line) => line.key === 'mix').components.find((item) => item.code === stock.code);
+  const patch = (edit) => call(controller.editFormulation, { params: { id: job.id }, body: { lines: [{ key: 'mix', components: [{ code: stock.code, ...edit }] }] }, user: doctor });
+  await assert.rejects(patch({ name: '   ' }), /component name/);
+  const renamed = (await patch({ name: 'Patient label' })).job;
+  const mix = renamed.formulation.lines.find((line) => line.key === 'mix');
+  assert.deepEqual(mix.components.find((item) => item.code === stock.code), { ...original, name: 'Patient label' });
+  assert.deepEqual(mix.original.components.find((item) => item.code === stock.code), original);
+  assert.equal(renamed.stockTable.find((item) => item.code === stock.code).itemId, String(stock._id));
+  const edited = (await patch({ name: 'Second label', qty: 10 })).job;
+  assert.equal(edited.stockTable.find((item) => item.code === stock.code).qty, 10);
+  assert.equal(stock.name, SAMPLE_STOCKS.find((item) => item.code === stock.code).name);
+});
+
 test('renamed stock codes keep old formulation links working through preparation and revert', async () => {
   const { patient, stocks } = setup();
   const { job } = await open(patient);

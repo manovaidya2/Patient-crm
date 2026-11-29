@@ -21,6 +21,7 @@ const isVariant = (line, variant) => {
 };
 const medicineName = (line) => line.name;
 const num = (v) => (v == null || Number.isNaN(Number(v)) ? '-' : Number.isInteger(Number(v)) ? String(v) : String(Math.round(Number(v) * 1000) / 1000));
+const extraComponentValues = (components) => components?.map(({ code, name, unit, qty }) => ({ code, name, unit, qty }));
 
 // The Formulation Master sheet of this supply (doc style, as the printed master).
 // Which Stocks item a medicine is drawn from. Left blank, the medicine is matched by name or added to Stocks with 100 units on save.
@@ -39,6 +40,8 @@ export default function FormulationSheet({ f, patientName, patientCode, remarks 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState({});
   const [busy, setBusy] = useState(false);
+  const [creatingStock, setCreatingStock] = useState(false);
+  const [createdStock, setCreatedStock] = useState([]);
   // Medicines added for this patient in this edit (not in the Formulation Master).
   const [adds, setAdds] = useState([]);
   // The last save that the server refused: shown right above the Save button (and at the top of the page).
@@ -69,6 +72,21 @@ export default function FormulationSheet({ f, patientName, patientCode, remarks 
   const startEditing = () => { setEditing(true); if (f.custom && !f.lines.length) setAdds([emptyAdd()]); };
   const d = (key) => draft[key] || {};
   const setLine = (key, patch) => setDraft((o) => ({ ...o, [key]: { ...(o[key] || {}), ...patch } }));
+  const setComponent = (key, code, patch) => setDraft((current) => {
+    const line = current[key] || {};
+    return { ...current, [key]: { ...line, components: { ...line.components, [code]: { ...line.components?.[code], ...patch } } } };
+  });
+  const availableStock = [...stockOptions, ...createdStock.filter((item) => !stockOptions.some((stock) => stock.code === item.code))];
+  const createComponentStock = async (item) => {
+    setCreatingStock(true);
+    try {
+      const { data } = await api.post('/stocks', { ...item, kind: 'component' });
+      setCreatedStock((current) => [...current, data.item]);
+      return data.item;
+    } finally {
+      setCreatingStock(false);
+    }
+  };
   const activeGhrit = GHRIT_VARIANTS.find((v) => adds.some((a) => a.ghritVariantCode === v.code) || f.lines.some((l) => isVariant(l, v) && !(d(l.key).removed ?? l.removed))) || GHRIT_VARIANTS[0];
   const ghritOptions = ghritSelection ? GHRIT_VARIANTS : [activeGhrit];
   const variantSelected = (variant) => adds.some((a) => a.ghritVariantCode === variant.code) || f.lines.some((l) => isVariant(l, variant) && !(d(l.key).removed ?? l.removed));
@@ -86,7 +104,7 @@ export default function FormulationSheet({ f, patientName, patientCode, remarks 
   const failSave = (message) => { setSaveError(message); onError?.(message); };
   const save = async () => {
     if (adds.some((a) => a.name.trim() && !extraComponentsComplete(a.extraComponents)) || Object.values(draft).some((entry) => !extraComponentsComplete(entry.extraComponents))) {
-      failSave('Select each added component from Stocks and enter a positive quantity, or remove the empty row.');
+      failSave('Choose or create each component and enter a positive quantity, or remove the empty row.');
       return;
     }
     if (adds.some((a) => a.name.trim() && (!doseTemplateComplete(a) || !extraComponentsComplete(a.extraComponents))) || Object.values(draft).some((entry) => !doseTemplateComplete(entry) || !extraComponentsComplete(entry.extraComponents))) {
@@ -96,8 +114,8 @@ export default function FormulationSheet({ f, patientName, patientCode, remarks 
     setBusy(true); setSaveError(''); onError?.('');
     try {
       const lines = [
-        ...Object.entries(draft).map(([key, v]) => ({ key, ...v, components: v.components ? Object.entries(v.components).map(([code, qty]) => ({ code, qty })) : undefined })),
-        ...adds.filter((a) => a.name.trim()).map(({ otherTiming, doseTemplate, doseSpoons, doseWaterCups, dosePattern, doseQuantities, customDose, ...a }) => ({ add: true, ...a })),
+        ...Object.entries(draft).map(([key, v]) => ({ key, ...v, components: v.components ? Object.entries(v.components).map(([code, patch]) => ({ code, ...patch })) : undefined, extraComponents: extraComponentValues(v.extraComponents) })),
+        ...adds.filter((a) => a.name.trim()).map(({ otherTiming, doseTemplate, doseSpoons, doseWaterCups, dosePattern, doseQuantities, customDose, extraComponents, ...a }) => ({ add: true, ...a, extraComponents: extraComponentValues(extraComponents) })),
       ];
       const { data } = await api.patch(`/medicine-jobs/${jobId}/formulation`, { lines });
       setEditing(false); setDraft({}); setAdds([]); onSaved?.(data.job, 'Formulation sheet corrected.');
@@ -136,7 +154,7 @@ export default function FormulationSheet({ f, patientName, patientCode, remarks 
     if (badLineDose) return `"${nameOf(badLineDose[0])}" की dose पूरी नहीं है: हर खाली जगह की मात्रा भरें या dose text खुद लिखें।`;
     const badAddPart = adds.find((a) => a.name.trim() && !extraComponentsComplete(a.extraComponents));
     const badLinePart = Object.entries(draft).find(([, v]) => !extraComponentsComplete(v.extraComponents));
-    if (badAddPart || badLinePart) return `"${badAddPart ? badAddPart.name.trim() : nameOf(badLinePart[0])}" का added component Stocks से चुनें और मात्रा भरें, या खाली row हटाएँ।`;
+    if (badAddPart || badLinePart) return `"${badAddPart ? badAddPart.name.trim() : nameOf(badLinePart[0])}" के लिए component चुनें या नया बनाएँ और मात्रा भरें, या खाली row हटाएँ।`;
     if (adds.some((a) => !a.name.trim() && (a.qty || a.dose || a.doseEntries))) return 'नई दवा का नाम भरें।';
     const noQty = adds.find((a) => a.name.trim() && !(Number(a.qty) > 0));
     if (noQty) return `"${noQty.name.trim()}" की Total quantity भरें (0 से ज़्यादा)।`;
@@ -149,7 +167,7 @@ export default function FormulationSheet({ f, patientName, patientCode, remarks 
     : 'अभी कुछ नहीं बदला: कोई value बदलें, दवा हटाएँ या "Add medicine" से जोड़ें, फिर Save करें।';
   const ghritQtyMissing = adds.find((a) => a.ghritVariantCode && !(Number(a.qty) > 0));
   if (editing) return (
-    <div className="rounded-lg border-2 border-amber-300 bg-amber-50/40 p-4">
+    <fieldset disabled={busy || creatingStock} className="min-w-0 rounded-lg border-2 border-amber-300 bg-amber-50/40 p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-bold text-charcoal">{f.custom ? `Formulation for this child (${f.ageBandLabel})` : 'Correct the sheet for this patient'}</p><p className="text-xs text-charcoal/60">{f.custom ? `${f.blank ? 'New sheet' : 'There is no Formulation Master for this age group'}: add each medicine with its total quantity for the supply, timing, dose (chit text) and packs. It is for this child only.` : "For this patient's request only: the Formulation Master is not changed. Leave a box as it is to keep the value; the master value stays visible beside every change."}</p></div>
       <fieldset className="mb-3 rounded-lg border border-cardline bg-white/70 p-3">
         <legend className="px-1 text-sm font-bold text-charcoal">Ghrit medicine</legend>
@@ -172,10 +190,17 @@ export default function FormulationSheet({ f, patientName, patientCode, remarks 
               {l.dose !== undefined && <div className="mt-1"><DoseChitInput value={{ dose: l.dose, doseEntries: l.doseEntries, ...d(l.key) }} onChange={(patch) => setLine(l.key, patch)} /></div>}
             </div>
             <div className="grid gap-2 sm:grid-cols-2">
-              {l.components ? l.components.map((c) => <FieldLabel key={c.code} label={`${c.name} (${c.unit})`}><input className={poInput} type="number" step="0.001" min="0" value={d(l.key).components?.[c.code] ?? c.qty} onChange={(e) => setLine(l.key, { components: { ...(d(l.key).components || {}), [c.code]: e.target.value } })} /></FieldLabel>)
+              {l.components ? l.components.map((c) => {
+                const component = d(l.key).components?.[c.code];
+                const name = component?.name ?? c.name;
+                return <div key={c.code} className="space-y-1 text-sm font-medium text-charcoal">
+                  <div><MedicineNameEditor name={name} fieldLabel="component name" canEdit={canEdit && !(d(l.key).removed ?? l.removed)} disabled={busy} onSave={(nextName) => setComponent(l.key, c.code, { name: nextName })} /> <span>({c.unit})</span></div>
+                  <input aria-label={`${name} quantity (${c.unit})`} className={poInput} type="number" step="0.001" min="0" value={component?.qty ?? c.qty} onChange={(event) => setComponent(l.key, c.code, { qty: event.target.value })} />
+                </div>;
+              })
                 : l.unit ? <FieldLabel label={`Total quantity (${l.unit})`}><input className={poInput} type="number" step="0.001" min="0" value={d(l.key).qty ?? l.qty} onChange={(e) => setLine(l.key, { qty: e.target.value })} /></FieldLabel> : null}
-              <ExtraComponentsEditor components={d(l.key).extraComponents ?? l.extraComponents} medicineName={d(l.key).name ?? l.name} stockOptions={stockOptions} onChange={(extraComponents) => setLine(l.key, { extraComponents })} />
-              {l.added && <FieldLabel label="Drawn from Stocks" className="sm:col-span-2"><StockPick value={d(l.key).stockCode ?? (l.stockCode || '')} options={stockOptions} onChange={(code) => setLine(l.key, { stockCode: code })} /></FieldLabel>}
+              <ExtraComponentsEditor components={d(l.key).extraComponents ?? l.extraComponents} medicineName={d(l.key).name ?? l.name} stockOptions={availableStock} units={UNITS} onCreateStock={createComponentStock} onChange={(extraComponents) => setLine(l.key, { extraComponents })} />
+              {l.added && <FieldLabel label="Drawn from Stocks" className="sm:col-span-2"><StockPick value={d(l.key).stockCode ?? (l.stockCode || '')} options={availableStock} onChange={(code) => setLine(l.key, { stockCode: code })} /></FieldLabel>}
             </div>
           </li>
         ))}
@@ -206,8 +231,8 @@ export default function FormulationSheet({ f, patientName, patientCode, remarks 
                 <FieldLabel label="Unit"><select className={poInput} disabled={Boolean(a.ghritVariantCode)} value={a.unit} onChange={(e) => setAdd({ unit: e.target.value })}>{UNITS.map((u) => <option key={u} value={u}>{u}</option>)}</select></FieldLabel>
               </div>
               <DoseChitInput value={a} onChange={setAdd} />
-              <ExtraComponentsEditor components={a.extraComponents} medicineName={a.name || "New medicine"} stockOptions={stockOptions} onChange={(extraComponents) => setAdd({ extraComponents })} />
-              <FieldLabel label="Drawn from Stocks"><StockPick value={a.stockCode} options={stockOptions} onChange={(code) => setAdd({ stockCode: code })} /></FieldLabel>
+              <ExtraComponentsEditor components={a.extraComponents} medicineName={a.name || "New medicine"} stockOptions={availableStock} units={UNITS} onCreateStock={createComponentStock} onChange={(extraComponents) => setAdd({ extraComponents })} />
+              <FieldLabel label="Drawn from Stocks"><StockPick value={a.stockCode} options={availableStock} onChange={(code) => setAdd({ stockCode: code })} /></FieldLabel>
               <div className="flex items-end justify-end"><Button size="sm" variant="outline" onClick={() => a.ghritVariantCode ? toggleVariant(GHRIT_VARIANTS.find((v) => v.code === a.ghritVariantCode), false) : setAdds((list) => list.filter((_, n) => n !== i))}><X size={13} />Remove</Button></div>
             </div>
           );
@@ -218,7 +243,7 @@ export default function FormulationSheet({ f, patientName, patientCode, remarks 
         : saveError ? <p role="alert" className="mt-3 rounded-lg bg-[#8C3B2E]/8 px-3 py-2 text-xs font-semibold text-[#8C3B2E]">Save नहीं हुआ: {saveError}</p>
         : nothingHint ? <p className="mt-3 rounded-lg bg-[#FFF7ED] px-3 py-2 text-xs font-semibold text-[#9A3412]">{nothingHint}</p> : null}
       <div className="mt-3 flex gap-2"><Button size="sm" disabled={busy || Boolean(blocker) || nothingChanged} onClick={save}>{busy ? 'Saving...' : f.custom ? 'Save formulation' : 'Save correction'}</Button><Button size="sm" variant="outline" disabled={busy} onClick={() => { setEditing(false); setDraft({}); setAdds([]); }}>Cancel</Button></div>
-    </div>
+    </fieldset>
   );
   return (
     <div className="rounded-lg border border-cardline bg-offwhite-100 p-4 sm:p-6">

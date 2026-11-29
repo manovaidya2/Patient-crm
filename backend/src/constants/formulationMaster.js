@@ -491,16 +491,22 @@ function applyOverrides(formulation, overrides = [], { byName = '' } = {}) {
         const byCode = new Map(o.components.map((c) => [c.code, c]));
         next.components = line.components.map((c) => {
           const edit = byCode.get(c.code);
-          if (!edit || edit.qty === undefined || edit.qty === '') return c;
-          const qty = numberOf(edit.qty, `${c.name} quantity`);
-          if (qty === c.qty) return c;
-          changes.push(c.name);
+          if (!edit) return c;
+          if (edit.name !== undefined && (typeof edit.name !== 'string' || !edit.name.trim() || edit.name.trim().length > 120)) {
+            fail('Enter a component name of 1 to 120 characters');
+          }
+          const name = edit.name === undefined ? c.name : edit.name.trim();
+          const qty = edit.qty === undefined || edit.qty === '' ? c.qty : numberOf(edit.qty, `${name} quantity`);
+          if (name !== c.name) changes.push(`component name: ${c.name} → ${name}`);
+          if (qty === c.qty) return name === c.name ? c : { ...c, name };
+          changes.push(name);
           const perTablet = c.qty && c.grams ? c.grams / c.qty : TABLET_GRAMS_BY_CODE[c.code];
-          return { ...c, qty, grams: perTablet ? round(qty * perTablet) : c.grams, pinches: c.pinches !== undefined ? qty * 30 : undefined };
+          return { ...c, name, qty, grams: perTablet ? round(qty * perTablet) : c.grams, pinches: c.pinches !== undefined ? qty * 30 : undefined };
         });
+      }
+      if (o.extraComponents !== undefined || next.components.some((component, index) => component.qty !== line.components[index].qty)) {
         next.qty = round([...next.components, ...(next.extraComponents || [])].reduce((sum, c) => sum + (c.grams || 0), 0));
       }
-      if (o.extraComponents !== undefined) next.qty = round([...next.components, ...(next.extraComponents || [])].reduce((sum, c) => sum + (c.grams || 0), 0));
     } else if (o.qty !== undefined && o.qty !== '' && line.unit) {
       const qty = numberOf(o.qty, `${line.name} quantity`);
       if (qty !== line.qty) { next.qty = qty; changes.push('quantity'); if (line.bottles !== undefined) { next.bottles = bottles(qty); delete next.bottlesBy; } }

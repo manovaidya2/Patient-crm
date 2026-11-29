@@ -95,7 +95,12 @@ function sheetChanges(f) {
     if (o.dose !== undefined && (o.dose || '') !== (l.dose || '')) parts.push(`dose: "${o.dose || '-'}" → "${l.dose || '-'}"`);
     if (o.containers && (o.containers || []).join('+') !== (l.containers || []).join('+')) parts.push(`packs ${o.containers.join(' + ')} → ${(l.containers || []).join(' + ')} दिन`);
     if (l.packsText && l.packsText !== (o.containers || l.containers || []).join(', ')) parts.push(`packs: "${l.packsText}"`);
-    (l.components || []).forEach((c) => { const oc = (o.components || []).find((x) => x.code === c.code); if (oc && oc.qty !== c.qty) parts.push(`${c.name} ${num(oc.qty)} → ${num(c.qty)} ${c.unit}`); });
+    (l.components || []).forEach((c) => {
+      const original = (o.components || []).find((item) => item.code === c.code);
+      if (!original) return;
+      if (original.name !== undefined && original.name !== c.name) parts.push(`${original.name} → ${c.name}`);
+      if (original.qty !== c.qty) parts.push(`${c.name} ${num(original.qty)} → ${num(c.qty)} ${c.unit}`);
+    });
     if (o.packed !== undefined && o.packed !== l.packed) parts.push(l.packed ? 'packed' : 'not packed');
     if (!parts.length && l.edited?.changes?.length) parts.push(l.edited.changes.join(', '));
     return { kind: 'changed', title: `Changed: ${l.name}`, detail: parts.join(' · '), by };
