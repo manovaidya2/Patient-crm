@@ -1,7 +1,7 @@
 import DateOrRangeFilter from '../../components/DateOrRangeFilter.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Search, ChevronLeft, ChevronRight, Inbox, AlertTriangle, Users, Plus, Calendar, X, SlidersHorizontal } from 'lucide-react';
+import { Search, ChevronLeft, ChevronRight, Inbox, AlertTriangle, Users, Plus, Calendar, X, SlidersHorizontal, Download } from 'lucide-react';
 import api from '../../api/axios.js';
 import useApiQuery from '../../api/useApiQuery.js';
 import Card from '../../components/ui/Card.jsx';
@@ -95,6 +95,10 @@ const AllPatients = () => {
     }
   });
   const [columnsOpen, setColumnsOpen] = useState(false);
+  // Download CSV (Admin): the whole list, every page, with the personal details.
+  const canExport = user?.role === 'admin';
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
   // Track the previous filter values (not just "have we mounted") so React 18 StrictMode's
   // dev-only double-invoke of this effect — same values, twice — can't misread its own
   // second pass as a real change and reset the restored page back to 1.
@@ -239,6 +243,43 @@ const AllPatients = () => {
     }
   };
 
+  // The same filters as the list on screen; with no filter, every patient.
+  const downloadCsv = async () => {
+    setExporting(true);
+    setExportError('');
+    try {
+      const response = await api.get('/patients/export', {
+        skipCache: true,
+        responseType: 'blob',
+        params: {
+          search: debouncedSearch || undefined,
+          center: debouncedCenter || undefined,
+          category: categoryFilter || undefined,
+          amountStatus: amountStatus || undefined,
+          receivedDate: dateFilter || undefined,
+          consultationDate: consultationDateFilter || undefined,
+        },
+      });
+      const today = new Date();
+      const day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+      const url = URL.createObjectURL(response.data);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `All-Patients-${day}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      // The error comes back as a Blob (responseType), so read its message from the JSON text.
+      let message = 'Could not download the patient list.';
+      try { message = JSON.parse(await err.response.data.text()).message || message; } catch { /* keep the default */ }
+      setExportError(message);
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <div>
       <PageHeader icon={Users} title="All Patients" subtitle={`Patients - ${total} total.`}
@@ -246,12 +287,22 @@ const AllPatients = () => {
           <Button variant="outline" onClick={() => setColumnsOpen(true)}>
             <SlidersHorizontal size={15} /> Columns
           </Button>
+          {canExport && <Button variant="outline" onClick={downloadCsv} disabled={exporting}
+            title={hasFilters ? 'Downloads every patient that matches these filters, with personal details' : 'Downloads every patient in this list, with personal details'}>
+            <Download size={15} /> {exporting ? 'Preparing CSV...' : 'Download CSV'}
+          </Button>}
           {!isLimitedViewer && <Button onClick={openAddModal}>
             <Plus size={16} /> Add Patient
           </Button>}
         </div>} />
       {/* Payments this user added that were cancelled: shown until marked checked. */}
       <PaymentCancelAlerts className="mb-4" />
+      {exportError && (
+        <div className="mt-4 flex items-start justify-between gap-3 rounded-lg bg-[#8C3B2E]/8 px-3.5 py-3 text-sm text-[#8C3B2E]">
+          <span>{exportError}</span>
+          <button type="button" onClick={() => setExportError('')} aria-label="Close" className="rounded-md p-0.5 hover:bg-[#8C3B2E]/10"><X size={14} /></button>
+        </div>
+      )}
 
       <Modal open={columnsOpen} onClose={() => setColumnsOpen(false)} title="Patient list columns">
         <div className="space-y-3">

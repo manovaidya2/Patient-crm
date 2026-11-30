@@ -67,6 +67,8 @@ router.use(function patientViewerAccess(req, res, next) {
 });
 
 router.get('/', getPatients);
+// All Patients > Download CSV: the whole list with each patient's personal details (Admin only).
+router.get('/export', authorize(ROLES.ADMIN), require('../controllers/patientController').exportPatients);
 // Patients with a tag (e.g. Actor patient), active and inactive.
 router.get('/tagged/:tag', require('../controllers/patientController').listTaggedPatients);
 router.get('/check-code', authorize(...PATIENT_CREATE_ROLES), checkPatientCode);

@@ -10,6 +10,7 @@ const AppointmentManagementEntry = require('../models/AppointmentManagementEntry
 const { recordRoomConditions, looseSource } = require('../utils/recordRoomMatch');
 const { RECEPTION_IDS } = require('../utils/receptionFlow');
 const { PROFILE_FIELDS, profileOf, cleanProfileValue } = require('../utils/patientProfile');
+const { PATIENT_EXPORT_FIELDS, patientsCsv, patientsCsvFileName } = require('../utils/patientExport');
 const { describePoPaper } = require('../utils/purchaseOrderRecord');
 const { supplyLabel, AGE_BANDS } = require('../constants/supplyPlans');
 const { parseCallTimestamp } = require('../utils/callTimestamp');
@@ -742,6 +743,20 @@ const formatPatientListItem = (p, user = null) => {
   };
 };
 
+// The All Patients list as a CSV file: every patient the filters match (not one page), with the main and personal
+// details (utils/patientExport.js). Reads only those fields.
+const sendPatientsCsv = async (res, filter) => {
+  const patients = await Patient.find(filter)
+    .select(PATIENT_EXPORT_FIELDS)
+    .populate('assignedDoctor', 'name')
+    .populate('stages.postCounselor', 'name')
+    .sort({ createdAt: -1 })
+    .lean();
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${patientsCsvFileName()}"`);
+  res.status(200).send(patientsCsv(patients));
+};
+
 // @desc    List patients received via webhook (search, filter by category, paginated)
 // @route   GET /api/patients
 // @access  Private/Admin, Doctor, Receptionist, Post Counselor
@@ -856,6 +871,9 @@ const getPatients = asyncHandler(async (req, res) => {
     filter.approvalStatus = { $ne: 'pending' }; // treat missing (pre-existing patients) as approved
   }
 
+  // Download CSV (exportPatients below): the same filters, every page.
+  if (res.locals?.patientExport) return sendPatientsCsv(res, filter);
+
   const pageNum = Math.max(parseInt(page, 10) || 1, 1);
   const limitNum = Math.min(Math.max(parseInt(limit, 10) || 10, 1), 100);
   const skip = (pageNum - 1) * limitNum;
@@ -884,6 +902,15 @@ const getPatients = asyncHandler(async (req, res) => {
     patients: patients.map((patient) => formatPatientListItem(patient, req.user)),
   });
 });
+
+// @desc    Download the All Patients list as CSV (same filters as the list, every patient, main + personal details)
+// @route   GET /api/patients/export
+// @access  Private/Admin
+const exportPatients = (req, res, next) => {
+  res.locals ||= {};
+  res.locals.patientExport = true;
+  return getPatients(req, res, next);
+};
 
 const checkPatientCode = asyncHandler(async (req, res) => {
   const patientCode = String(req.query.code || '').trim().toUpperCase();
@@ -4241,7 +4268,7 @@ const getFamilySessions = listScheduleEntries('familySessions', { groupByAssigne
 
 module.exports = {
   setPatientTag, listTaggedPatients,
-  getPatients,
+  getPatients, exportPatients,
   checkPatientCode,
   getDashboardStats,
   getStaffDashboardStats,
