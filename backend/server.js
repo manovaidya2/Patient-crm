@@ -142,6 +142,8 @@ app.use('/api/post-counseling', postCounselingRoutes);
 app.use('/api/reception-registers', require('./src/routes/receptionRegisterRoutes'));
 app.use('/api/crm-history', require('./src/routes/crmHistoryRoutes'));
 app.use('/api/hr', require('./src/routes/hrRoutes'));
+// Super Admin: the business systems shown as tabs on top of the sidebar (Operation is the current CRM).
+app.use('/api/platform', require('./src/routes/platformRoutes'));
 
 // 404 handler for unknown routes
 app.use((req, res) => {

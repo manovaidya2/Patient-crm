@@ -3,6 +3,7 @@ const { asyncHandler } = require('../middleware/errorHandler');
 const { CREATABLE_ROLES, RETIRED_ROLES, ROLE_LABELS, ROLES } = require('../constants/roles');
 const { formatUser } = require('./authController');
 const { dropOtherSockets } = require('../utils/sessionGuard');
+const { SUPER_ADMIN } = require('../constants/platform');
 
 // @desc    Admin creates a login for a team member (manager, counselor, doctor, etc.)
 // @route   POST /api/users
@@ -61,6 +62,10 @@ const updateUser = asyncHandler(async (req, res) => {
     return res.status(404).json({ success: false, message: 'User not found' });
   }
 
+  // The Super Admin's account is never changed from Team Members.
+  if (user.role === SUPER_ADMIN) {
+    return res.status(403).json({ success: false, message: 'The Super Admin account cannot be modified here' });
+  }
   // The Manager manages every other staff account, never the admin's.
   if (user.role === ROLES.ADMIN && req.user.role !== ROLES.ADMIN) {
     return res.status(403).json({ success: false, message: 'Only the admin can change the admin account' });
@@ -144,7 +149,7 @@ const deleteUser = asyncHandler(async (req, res) => {
     return res.status(404).json({ success: false, message: 'User not found' });
   }
 
-  if (user.role === 'admin') {
+  if (user.role === 'admin' || user.role === SUPER_ADMIN) {
     return res.status(403).json({ success: false, message: 'Admin account cannot be deleted' });
   }
 

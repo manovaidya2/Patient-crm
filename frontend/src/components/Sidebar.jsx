@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import useTaskCounts from '../hooks/useTaskCounts.js';
+// Super Admin: a tab per business system on top; the open system's menu below (Operation = this menu).
+import SystemTabs, { SystemNav, useOtherSystem } from './superadmin/SystemTabs.jsx';
 import {
   TrendingUp,
   LayoutGrid,
@@ -343,6 +345,7 @@ const Sidebar = ({ mobile = false, onClose }) => {
   const firstPages = ROLE_FIRST_PAGES[user?.role] || [];
   const rank = (item) => { const at = firstPages.indexOf(item.to); return at === -1 ? firstPages.length : at; };
   const visibleNavItems = firstPages.length ? [...roleItems].sort((x, y) => rank(x) - rank(y)) : roleItems;
+  const otherSystem = useOtherSystem(user);
   useEffect(() => {
     if (!canSeeAdviceCount) {
       setAdviceUnreadCount(0);
@@ -406,12 +409,13 @@ const Sidebar = ({ mobile = false, onClose }) => {
         }`}
       >
         <BrandLogo size="sm" />
-        {!isCollapsed && <span className="max-w-[160px] font-display text-xs font-bold leading-tight">Manovaidya Operation System</span>}
+        {!isCollapsed && <span className="max-w-[160px] font-display text-xs font-bold leading-tight">{user?.isSuperAdmin ? 'Manovaidya Business OS' : 'Manovaidya Operation System'}</span>}
         {mobile && <button type="button" onClick={onClose} aria-label="Close navigation" className="ml-auto p-2 text-teal-100/70 hover:text-offwhite-100"><X size={18} /></button>}
       </div>
+      {user?.isSuperAdmin && <SystemTabs collapsed={isCollapsed} onNavigate={onClose} />}
 
       <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-3 py-4 scrollbar-thin">
-        {(() => {
+        {otherSystem ? <SystemNav systemKey={otherSystem} collapsed={isCollapsed} onNavigate={onClose} /> : (() => {
         const renderItem = (item) => {
           if (item.type === 'stages') {
             return <StageMenu key="stages" collapsed={isCollapsed} onNavigate={onClose} />;

@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 const { STORED_ROLES } = require('../constants/roles');
+const { SUPER_ADMIN } = require('../constants/platform');
 
 const userSchema = new mongoose.Schema(
   {
@@ -25,7 +26,8 @@ const userSchema = new mongoose.Schema(
     },
     role: {
       type: String,
-      enum: STORED_ROLES,
+      // The Super Admin sits above every business system (created only by the seed script, never via the API).
+      enum: [...STORED_ROLES, SUPER_ADMIN],
       required: [true, 'Role is required'],
     },
     phone: {
