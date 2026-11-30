@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
-  AlarmClock, AlertTriangle, Bell, CalendarClock, Camera, FileText, NotebookPen, Upload, CheckCircle2, ClipboardList, History, Link2, Phone, Loader2, PhoneCall, PhoneOff, RotateCcw, Save, Send, Smartphone, Stethoscope,
-  UserRoundCog, UserX, XCircle,
+  AlarmClock, AlertTriangle, Bell, CalendarClock, Camera, FileText, NotebookPen, Upload, CheckCircle2, ClipboardList, History, Link2, Phone, Loader2, PhoneCall, PhoneOff, RotateCcw, Save, Smartphone, Stethoscope,
+  UserRoundCog, UserX, X, XCircle, ClipboardCheck,
 } from 'lucide-react';
 import api from '../../api/axios.js';
 import useLiveEvent from '../../api/useLiveEvent.js';
@@ -31,9 +31,10 @@ const TABS = [
   ['form', 'Form', ClipboardList], ['notes', 'Handwritten notes', NotebookPen], ['calls', 'Call details', Phone], ['advice', 'Doctor advice', Stethoscope],
   ['reminders', 'Reminders', Bell], ['reschedule', 'Reschedule', CalendarClock], ['history', 'History', History],
 ];
-// A development tracker has no form and no call time: its own tab (sent, then the filled tracker's link) instead.
-const TRACKER_TABS = [['tracker', 'Tracker', Send], ...TABS.filter(([key]) => !['form', 'reschedule'].includes(key))];
-const StepMark = ({ n, done }) => <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[12px] font-bold ${done ? 'bg-[#1F5F4A] text-white' : 'bg-charcoal/[0.08] text-charcoal/60'}`}>{done ? <CheckCircle2 size={14} /> : n}</span>;
+// A development tracker has no form and no call time: its own tab instead (upload the filled tracker with a note).
+const TRACKER_TABS = [['tracker', 'Tracker', ClipboardCheck], ...TABS.filter(([key]) => !['form', 'reschedule'].includes(key))];
+const TRACKER_MAX_FILES = 20;
+const TRACKER_TYPES = /^(image\/|application\/pdf$)/;
 const input = 'mt-1 w-full rounded-lg border border-cardline bg-white px-2.5 py-1.5 text-[13px] outline-none focus:border-sage';
 
 function Panel({ title, children, action, className = '' }) {
@@ -61,6 +62,11 @@ export default function CareSessionPage() {
   const [closing, setClosing] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [lastRecord, setLastRecord] = useState(null);
+  // Development tracker: the photos / files picked for the upload (with a preview) and the note, until it is uploaded.
+  const [trackerFiles, setTrackerFiles] = useState([]);
+  const [trackerNote, setTrackerNote] = useState('');
+  const trackerFilesRef = useRef([]);
+  trackerFilesRef.current = trackerFiles;
   const [advice, setAdvice] = useState(null);
   const [dirty, setDirty] = useState(false);
   const [savedAt, setSavedAt] = useState(null);
@@ -88,6 +94,9 @@ export default function CareSessionPage() {
     } catch (e) { setError(errorText(e)); }
   }, [id]);
   useEffect(() => { startedAt.current = new Date().toISOString(); setData(null); setPhone(null); setPhoneError(''); setChosen([]); setWatchFrom(0); seenCalls.current = new Set(); load(); }, [load]);
+  const clearTrackerFiles = useCallback(() => { trackerFilesRef.current.forEach((f) => f.preview && URL.revokeObjectURL(f.preview)); setTrackerFiles([]); }, []);
+  useEffect(() => { clearTrackerFiles(); setTrackerNote(''); }, [id, clearTrackerFiles]);
+  useEffect(() => () => trackerFilesRef.current.forEach((f) => f.preview && URL.revokeObjectURL(f.preview)), []);
 
   const s = data?.session;
   const isTracker = s?.kind === 'tracker';
@@ -212,14 +221,29 @@ export default function CareSessionPage() {
     const res = await run(() => api.post(`/advice/${adviceId}/alarm`, { note: fields.ringNote || '' }), "The doctor's alarm is ringing — it keeps ringing until the doctor answers");
     if (res) loadAdvice();
   };
-  // Development tracker: when it was sent, then the filled tracker's link (completes the session).
-  const saveSent = () => {
-    const value = fields.sentAt ?? inputOf(s.tracker?.sentAt);
-    if (!value) { setError('Choose the date and time'); top(); return; }
-    if (new Date(value) > new Date(Date.now() + 5 * 60000)) { setError('The sent time cannot be in the future'); top(); return; }
-    run(() => api.post(`/care/sessions/${id}/tracker-sent`, { sentAt: new Date(value).toISOString() }), 'Tracker sent — time saved');
+  // Development tracker: photos from the camera (one page at a time, as many as needed) and / or files are collected
+  // here; "Upload & complete" sends them with the note, which completes the tracker and adds them to the Records Room PDF.
+  const addTrackerFiles = (list) => {
+    const picked = [...(list || [])];
+    if (!picked.length) return;
+    const ok = picked.filter((file) => TRACKER_TYPES.test(file.type));
+    if (ok.length < picked.length) setError('Only photos / images or PDF files');
+    const room = TRACKER_MAX_FILES - trackerFiles.length;
+    if (ok.length > room) setError(`Up to ${TRACKER_MAX_FILES} files for one tracker`);
+    const added = ok.slice(0, Math.max(room, 0)).map((file) => ({ file, key: `${file.name}-${file.size}-${file.lastModified}-${Math.random()}`, preview: file.type.startsWith('image/') ? URL.createObjectURL(file) : '' }));
+    if (added.length) setTrackerFiles((current) => [...current, ...added]);
   };
-  const saveFilled = () => run(() => api.post(`/care/sessions/${id}/tracker-filled`, { link: String(fields.link || '').trim() }), 'Tracker filled — session complete');
+  const removeTrackerFile = (key) => setTrackerFiles((current) => current.filter((f) => { if (f.key === key && f.preview) URL.revokeObjectURL(f.preview); return f.key !== key; }));
+  const submitTracker = async () => {
+    if (!trackerFiles.length) { setError('Take the photos of the filled tracker or choose its file'); top(); return; }
+    const body = new FormData();
+    trackerFiles.forEach(({ file }) => body.append('files', file));
+    body.append('note', trackerNote);
+    setUploading(true);
+    const res = await run(() => api.post(`/care/sessions/${id}/tracker`, body), 'Tracker uploaded — done, and added to the Records Room PDF');
+    setUploading(false);
+    if (res) { clearTrackerFiles(); setTrackerNote(''); if (res.recordRoom) setLastRecord(res.recordRoom); }
+  };
   const kind = KIND_STYLE[s?.kind] || KIND_STYLE.followup;
   const openReminders = useMemo(() => (s?.reminders || []).filter((r) => !r.doneAt).length, [s]);
 
@@ -243,7 +267,7 @@ export default function CareSessionPage() {
           </div>
           <div className="text-right">
             <span className={`inline-block rounded-full px-3 py-1 text-xs font-bold ${STATE_STYLE[s.state] || ''}`}>{s.stateLabel}</span>
-            <p className="mt-1 text-[12.5px] text-charcoal/70">{isTracker ? <>Tracker: <b>{s.tracker?.filledLink ? 'filled' : s.tracker?.sentAt ? `sent ${fmtAt(s.tracker.sentAt)}` : 'not sent yet'}</b></> : <>Call: <b>{s.callAt ? fmtAt(s.callAt) : 'not set'}</b></>}</p>
+            <p className="mt-1 text-[12.5px] text-charcoal/70">{isTracker ? <>Tracker: <b>{s.tracker?.files?.length ? 'uploaded' : s.tracker?.filledLink ? 'filled (link)' : 'not uploaded yet'}</b></> : <>Call: <b>{s.callAt ? fmtAt(s.callAt) : 'not set'}</b></>}</p>
             {canAct && <Button size="sm" variant="outline" className="mt-2 border-[#B4232F]/40 text-[#8A1C25]" onClick={() => setClosing(!closing)}><XCircle size={14} className="mr-1 inline" />{closing ? 'Keep open' : 'Close'}</Button>}
           </div>
         </div>
@@ -290,7 +314,7 @@ export default function CareSessionPage() {
 
       <div className="sticky top-0 z-10 -mx-1 flex gap-1.5 overflow-x-auto border-b border-cardline bg-offwhite-100/95 px-1 backdrop-blur">
         {tabs.map(([key, label, Icon]) => {
-          const count = key === 'notes' ? (s.notes || []).length : key === 'reminders' ? openReminders : key === 'reschedule' ? s.reschedulesUsed : key === 'calls' ? (s.calls ?? s.attempts) : key === 'advice' ? (s.doctorRequests || []).length : 0;
+          const count = key === 'tracker' ? (s.tracker?.files || []).length : key === 'notes' ? (s.notes || []).length : key === 'reminders' ? openReminders : key === 'reschedule' ? s.reschedulesUsed : key === 'calls' ? (s.calls ?? s.attempts) : key === 'advice' ? (s.doctorRequests || []).length : 0;
           return (
             <button key={key} type="button" onClick={() => setTab(key)} aria-pressed={shownTab === key} className={`my-1.5 flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-bold transition ${shownTab === key ? 'bg-[#1F5F4A] text-white shadow-sm' : 'text-charcoal/60 hover:bg-[#EEF3F0] hover:text-charcoal'}`}>
               <Icon size={15} />{label}{count > 0 && <span className={`rounded-full px-1.5 text-[11px] ${shownTab === key ? 'bg-white/25' : 'bg-charcoal/[0.08]'}`}>{count}</span>}
@@ -300,39 +324,82 @@ export default function CareSessionPage() {
         })}
       </div>
 
-      {/* Development tracker: (1) sent to the parents — when; (2) the filled tracker's link — that completes the session. */}
+      {/* Development tracker: the filled tracker's photos (camera, one page at a time) or files with a note complete it;
+          the files also go to the end of the patient's Records Room PDF. */}
       {shownTab === 'tracker' && (
         <Panel title="Development tracker">
-          <p className="text-[12.5px] text-charcoal/65">This tracker has no form. (1) Send the tracker to the parents and enter the date &amp; time it was sent. (2) When the parents send it back filled, paste its link — the session is then complete.</p>
-          <ol className="space-y-3">
-            <li className={`rounded-lg border p-3 ${s.tracker?.sentAt ? 'border-[#1F5F4A]/35 bg-[#F6FAF7]' : 'border-cardline'}`}>
-              <p className="flex items-center gap-2 text-[13.5px] font-bold text-charcoal"><StepMark n={1} done={Boolean(s.tracker?.sentAt)} />Tracker sent</p>
-              {s.tracker?.sentAt && <p className="mt-1.5 text-[13px]">Sent: <b>{fmtAt(s.tracker.sentAt)}</b> <span className="text-[12px] text-charcoal/55">· recorded by {s.tracker.sentByName}</span>{canAct && !fields.editSent && <button type="button" onClick={() => set('editSent', true)} className="ml-2 text-[12px] font-bold text-[#1F5F4A] underline">Change</button>}</p>}
-              {canAct && (!s.tracker?.sentAt || fields.editSent) && (
-                <div className="mt-2 flex flex-wrap items-end gap-2">
-                  <label className="text-[12px] font-bold">Tracker sent at (date &amp; time)<input type="datetime-local" className={input} max={nowInput()} value={fields.sentAt ?? inputOf(s.tracker?.sentAt)} onChange={(e) => set('sentAt', e.target.value)} /></label>
-                  <Button size="sm" disabled={busy} onClick={saveSent}><Send size={14} className="mr-1 inline" />{s.tracker?.sentAt ? 'Save time' : 'Tracker sent'}</Button>
-                  {fields.editSent && <Button size="sm" variant="outline" onClick={() => { set('editSent', false); set('sentAt', undefined); }}>Cancel</Button>}
+          {s.status === 'completed' && (s.tracker?.files?.length || s.tracker?.filledLink) ? (
+            <div className="space-y-3">
+              <p className="text-[13px] font-semibold text-[#1F4F3D]">Tracker uploaded by {s.tracker.filledByName || s.completedByName} · {fmtAt(s.tracker.filledAt || s.completedAt)}</p>
+              {s.tracker.note && (
+                <div className="rounded-lg border border-cardline bg-[#FAF8F2] px-3 py-2 text-[13px]">
+                  <p className="text-[11px] font-bold uppercase text-charcoal/55">Note</p>
+                  <p className="mt-0.5 whitespace-pre-line text-charcoal">{s.tracker.note}</p>
                 </div>
               )}
-              {!s.tracker?.sentAt && !canAct && <p className="mt-1 text-[12.5px] text-charcoal/55">Not sent.</p>}
-            </li>
-            <li className={`rounded-lg border p-3 ${s.tracker?.filledLink ? 'border-[#1F5F4A]/35 bg-[#F6FAF7]' : 'border-cardline'}`}>
-              <p className="flex items-center gap-2 text-[13.5px] font-bold text-charcoal"><StepMark n={2} done={Boolean(s.tracker?.filledLink)} />Tracker filled</p>
-              {s.tracker?.filledLink ? (
-                <p className="mt-1.5 text-[13px]">
-                  <a href={s.tracker.filledLink} target="_blank" rel="noreferrer" className="inline-flex items-start gap-1 break-all font-bold text-[#1F5F4A] underline"><Link2 size={14} className="mt-0.5 shrink-0" />{s.tracker.filledLink}</a>
-                  <span className="block text-[12px] text-charcoal/55">{s.tracker.filledByName} · {fmtAt(s.tracker.filledAt)}</span>
-                </p>
-              ) : !s.tracker?.sentAt ? <p className="mt-1 text-[12.5px] text-charcoal/55">First enter the time the tracker was sent (above).</p>
-                : canAct ? (
-                  <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
-                    <label className="text-[12px] font-bold">Link of the filled tracker<input type="url" inputMode="url" className={input} placeholder="https://…" value={fields.link || ''} onChange={(e) => set('link', e.target.value)} /></label>
-                    <Button size="sm" disabled={busy || !String(fields.link || '').trim()} onClick={saveFilled}><CheckCircle2 size={14} className="mr-1 inline" />Save link &amp; complete</Button>
-                  </div>
-                ) : <p className="mt-1 text-[12.5px] text-charcoal/55">The filled tracker has not come yet.</p>}
-            </li>
-          </ol>
+              {(s.tracker.files || []).length > 0 && (
+                <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+                  {s.tracker.files.map((f, i) => (
+                    <li key={f.url} className="overflow-hidden rounded-lg border border-cardline bg-white">
+                      <a href={fileUrl(f.url)} target="_blank" rel="noreferrer" className="block bg-[#FAF8F2]">
+                        {String(f.mimeType).startsWith('image/') || /\.(jpe?g|png|webp|gif)$/i.test(f.url)
+                          ? <img src={fileUrl(f.url)} alt={`Tracker page ${i + 1}`} loading="lazy" className="h-40 w-full object-contain" />
+                          : <span className="flex h-40 items-center justify-center gap-2 text-[13px] font-bold text-charcoal/60"><FileText size={22} />PDF</span>}
+                      </a>
+                      <p className="truncate px-2.5 py-1.5 text-[12px] font-semibold text-charcoal" title={f.fileName}>{i + 1}. {f.fileName}</p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {s.tracker.recordRoomPdf && <p className="text-[12.5px]"><a href={fileUrl(s.tracker.recordRoomPdf)} target="_blank" rel="noreferrer" className="font-bold text-[#1F5F4A] underline">In Records Room PDF{s.tracker.pdfPageCount ? ` (${s.tracker.pdfPageCount} pages then)` : ''}</a></p>}
+              {s.tracker.filledLink && (
+                <p className="text-[12.5px] text-charcoal/70">Filled tracker link (earlier steps): <a href={s.tracker.filledLink} target="_blank" rel="noreferrer" className="inline-flex items-start gap-1 break-all font-bold text-[#1F5F4A] underline"><Link2 size={14} className="mt-0.5 shrink-0" />{s.tracker.filledLink}</a></p>
+              )}
+              {s.tracker.sentAt && <p className="text-[12px] text-charcoal/55">Sent to the parents: {fmtAt(s.tracker.sentAt)}{s.tracker.sentByName ? ` · recorded by ${s.tracker.sentByName}` : ''}</p>}
+            </div>
+          ) : canAct ? (
+            <div className="space-y-3">
+              <p className="text-[12.5px] text-charcoal/65">Upload the filled tracker to complete it: take a photo of each page with the camera (as many as needed) or choose the files (photos / scans / PDF), and write a note. The files are also added at the end of this patient's Records Room PDF.</p>
+              {s.tracker?.sentAt && <p className="text-[12px] text-charcoal/55">Earlier recorded: tracker sent {fmtAt(s.tracker.sentAt)}</p>}
+              <div className="text-[12px] font-bold">
+                <span>Note</span>
+                <div className="relative">
+                  <textarea rows={4} className={`${input} pr-12`} placeholder="e.g. Filled by the mother; what changed since the last tracker" value={trackerNote} onChange={(e) => setTrackerNote(e.target.value)} />
+                  <DictationButton value={trackerNote} onChange={setTrackerNote} className="absolute bottom-2 right-2" />
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#1F5F4A] px-3.5 py-2 text-[13px] font-bold text-white hover:bg-[#184D3C] ${uploading || trackerFiles.length >= TRACKER_MAX_FILES ? 'pointer-events-none opacity-60' : ''}`}>
+                  <Camera size={16} />{trackerFiles.length ? 'Take another photo' : 'Take photo'}
+                  <input type="file" accept="image/*" capture="environment" multiple className="hidden" onChange={(e) => { addTrackerFiles(e.target.files); e.target.value = ''; }} />
+                </label>
+                <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-cardline bg-white px-3.5 py-2 text-[13px] font-bold text-charcoal hover:border-[#1F5F4A]/50 ${uploading || trackerFiles.length >= TRACKER_MAX_FILES ? 'pointer-events-none opacity-60' : ''}`}>
+                  <Upload size={16} />Choose files
+                  <input type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf" className="hidden" onChange={(e) => { addTrackerFiles(e.target.files); e.target.value = ''; }} />
+                </label>
+                <span className="text-[12px] text-charcoal/55">{trackerFiles.length ? `${trackerFiles.length} file${trackerFiles.length === 1 ? '' : 's'} ready` : 'No file yet'} · up to {TRACKER_MAX_FILES}</span>
+              </div>
+              {trackerFiles.length > 0 && (
+                <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
+                  {trackerFiles.map((f, i) => (
+                    <li key={f.key} className="relative overflow-hidden rounded-lg border border-cardline bg-[#FAF8F2]">
+                      {f.preview
+                        ? <img src={f.preview} alt={`Page ${i + 1}`} className="h-28 w-full object-cover" />
+                        : <span className="flex h-28 items-center justify-center gap-1.5 text-[12px] font-bold text-charcoal/60"><FileText size={18} />PDF</span>}
+                      <span className="block truncate bg-white px-2 py-1 text-[11px] text-charcoal/70" title={f.file.name}>{i + 1}. {f.file.name}</span>
+                      <button type="button" onClick={() => removeTrackerFile(f.key)} disabled={uploading} aria-label={`Remove ${f.file.name}`} className="absolute right-1 top-1 rounded-full bg-white/90 p-1 text-[#8A1C25] shadow hover:bg-white"><X size={14} /></button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {uploading && <span className="mr-auto text-[12.5px] font-semibold text-charcoal/60">Uploading and adding to the Records Room PDF…</span>}
+                <Button disabled={busy || uploading || !trackerFiles.length} onClick={submitTracker}><CheckCircle2 size={14} className="mr-1 inline" />{uploading ? 'Uploading…' : 'Upload & complete tracker'}</Button>
+              </div>
+            </div>
+          ) : (
+            <Empty>{isOpen ? 'The filled tracker has not been uploaded yet.' : 'This tracker is closed.'}</Empty>
+          )}
         </Panel>
       )}
 

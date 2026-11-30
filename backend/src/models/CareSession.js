@@ -71,10 +71,22 @@ const careSessionSchema = new mongoose.Schema(
       }, { _id: false })],
       default: [],
     },
-    // Development trackers (DT-01, DT-02) have no form and no call: the PCC records when the tracker was sent to the
-    // parents, then pastes the link of the filled tracker, which completes the session.
+    // Development trackers (DT-01, DT-02) have no form and no call: the PCC uploads the filled tracker (photos from the
+    // camera / scans / PDFs) with a note, which completes the session; the files also go to the patient's Records Room
+    // PDF (recordRoom*). Trackers done before 2026-11-30 have the earlier steps instead (kept as they are): when it was
+    // sent (sentAt ...) and the link of the filled tracker (filledLink).
     tracker: {
       type: new mongoose.Schema({
+        note: { type: String, trim: true, default: '' },
+        files: {
+          type: [new mongoose.Schema({
+            url: { type: String, trim: true, required: true }, fileName: { type: String, trim: true, default: '' }, mimeType: { type: String, trim: true, default: '' },
+          }, { _id: false })],
+          default: undefined,
+        },
+        recordRoom: { type: mongoose.Schema.Types.ObjectId, ref: 'RecordRoom', default: null },
+        recordRoomPdf: { type: String, trim: true, default: '' },
+        pdfPageCount: { type: Number, default: 0 },
         sentAt: { type: Date, default: null }, sentByName: { type: String, trim: true, default: '' }, sentRecordedAt: { type: Date, default: null },
         filledLink: { type: String, trim: true, default: '' }, filledAt: { type: Date, default: null }, filledByName: { type: String, trim: true, default: '' },
       }, { _id: false }),

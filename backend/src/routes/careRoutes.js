@@ -34,8 +34,8 @@ router.post('/sessions/:id/reassign-request', c.requestReassign);
 router.post('/sessions/:id/reassign-request/decline', c.declineReassign);
 router.put('/sessions/:id/form', c.saveForm);
 router.post('/sessions/:id/complete', c.completeSession);
-router.post('/sessions/:id/tracker-sent', c.trackerSent);
-router.post('/sessions/:id/tracker-filled', c.trackerFilled);
+// Development tracker: the filled tracker's photos / scans / PDFs with a note complete it (and go to the Records Room PDF).
+router.post('/sessions/:id/tracker', uploadRecordRoomImages.array('files', 20), optimizeRecordRoomImages, c.completeTracker);
 router.post('/sessions/:id/reminders', c.addReminder);
 // Handwritten notes: photos / scans / PDFs, added to the patient's Records Room PDF.
 router.post('/sessions/:id/notes', uploadRecordRoomImages.array('files', 10), optimizeRecordRoomImages, c.uploadNotes);

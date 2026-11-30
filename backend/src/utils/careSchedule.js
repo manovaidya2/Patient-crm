@@ -98,10 +98,9 @@ const stateOf = (session, now = new Date()) => {
   if (session.status === 'completed') return 'done';
   if (session.status === 'missed') return 'missed';
   if (session.status === 'cancelled') return 'cancelled';
-  // A development tracker has no call and no form: it is sent to the parents, then their filled tracker's link is
-  // pasted (that completes it). Due by its day until it is sent; then it waits for the filled tracker.
+  // A development tracker has no call and no form: it is due by its day until the filled tracker is uploaded (that
+  // completes it).
   if (session.kind === 'tracker') {
-    if (session.tracker?.sentAt) return 'tracker_sent';
     const due = dueDayOf(session); const today = dayOf(now);
     return due < today ? 'overdue' : due === today ? 'today' : 'upcoming';
   }
@@ -114,7 +113,7 @@ const stateOf = (session, now = new Date()) => {
   return 'upcoming';
 };
 const STATE_LABEL = {
-  done: 'Done', missed: 'Closed · Missed by patient', cancelled: 'Closed', alert: 'Action needed', overdue: 'Overdue', today: 'Today', needs_time: 'Set call time', upcoming: 'Scheduled', tracker_sent: 'Tracker sent · waiting',
+  done: 'Done', missed: 'Closed · Missed by patient', cancelled: 'Closed', alert: 'Action needed', overdue: 'Overdue', today: 'Today', needs_time: 'Set call time', upcoming: 'Scheduled',
 };
 // The call time's own reminder starts this long before the call (utils/careService.syncCallReminder).
 const CALL_LEAD_MS = 10 * 60000;

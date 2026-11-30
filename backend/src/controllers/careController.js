@@ -78,7 +78,7 @@ const viewOf = (s, { now = new Date(), leaves = new Map(), full = false } = {}) 
     calls: (s.attempts || []).length, talked: (s.attempts || []).length - C.missedCalls(s).length,
     lastAttempt: C.missedCalls(s).slice(-1)[0] || null,
     leave: leave ? { ...leave, text: `${s.assigneeName || s.ownerName || 'The PCC'} is on leave${leave.source === 'hr' ? ` (HR, ${leave.status === 'approved' ? 'approved' : 'requested'})` : ''} ${leave.from === leave.to ? leave.from : `${leave.from} to ${leave.to}`}` } : null,
-    final: s.form?.answers?.final || (s.status === 'completed' && s.tracker?.filledLink ? 'Tracker filled' : ''), hasDraft: Boolean(s.form?.savedAt) && s.status !== 'completed',
+    final: s.form?.answers?.final || (s.status === 'completed' && (s.tracker?.files?.length || s.tracker?.filledLink) ? 'Tracker filled' : ''), hasDraft: Boolean(s.form?.savedAt) && s.status !== 'completed',
     tracker: s.tracker || null,
     completedAt: s.completedAt, completedByName: s.completedByName || '', missedReason: s.missedReason || '', missedAt: s.missedAt, missedByName: s.missedByName || '',
     cancelReason: s.cancelReason || '', cancelledAt: s.cancelledAt, cancelledByName: s.cancelledByName || '',
@@ -115,7 +115,7 @@ const respond = async (req, res, session, extra = {}) => {
 
 // @route GET /api/care/sessions?view=work|today|overdue|alert|needs_time|upcoming|done|missed|cancelled|all&kind=&person=&q=
 // The worklist. A PCC sees the sessions assigned to them; Admin, Manager and Doctor see everyone's (person= filters).
-const WORK = ['alert', 'overdue', 'today', 'needs_time', 'tracker_sent'];
+const WORK = ['alert', 'overdue', 'today', 'needs_time'];
 const listSessions = asyncHandler(async (req, res) => {
   const now = new Date();
   const filter = {};
@@ -139,7 +139,7 @@ const listSessions = asyncHandler(async (req, res) => {
   const rows = await CareSession.find(filter).select('-form.answers -log').sort({ targetDate: 1 }).limit(['done', 'missed', 'cancelled', 'closed', 'all'].includes(view) ? 300 : 1000).lean();
   const leaves = await leavesFor(rows);
   let list = rows.map((s) => viewOf(s, { now, leaves }));
-  const counts = { work: 0, alert: 0, overdue: 0, today: 0, needs_time: 0, tracker_sent: 0, upcoming: 0, leave: 0, requests: 0 };
+  const counts = { work: 0, alert: 0, overdue: 0, today: 0, needs_time: 0, upcoming: 0, leave: 0, requests: 0 };
   list.forEach((s) => {
     if (counts[s.state] != null) counts[s.state] += 1;
     if (WORK.includes(s.state)) counts.work += 1;
@@ -150,7 +150,7 @@ const listSessions = asyncHandler(async (req, res) => {
   else if (view === 'requests') list = list.filter((s) => s.reassignAsked);
   else if (['alert', 'overdue', 'today', 'needs_time', 'upcoming'].includes(view)) list = list.filter((s) => s.state === view);
   else if (view === 'leave') list = list.filter((s) => s.leave);
-  const rank = { alert: 0, overdue: 1, today: 2, needs_time: 3, tracker_sent: 3, upcoming: 4 };
+  const rank = { alert: 0, overdue: 1, today: 2, needs_time: 3, upcoming: 4 };
   if (!['done', 'missed', 'cancelled', 'closed', 'all'].includes(view)) list.sort((a, b) => (rank[a.state] ?? 9) - (rank[b.state] ?? 9) || String(a.dueDay).localeCompare(String(b.dueDay)));
   else list.sort((a, b) => new Date(b.completedAt || b.missedAt || b.cancelledAt || 0) - new Date(a.completedAt || a.missedAt || a.cancelledAt || 0));
   const staff = seesAll(req.user) ? (await User.find({ role: ROLES.ASSISTANT_DOCTOR, isActive: { $ne: false } }).select('name').sort({ name: 1 }).lean()).map((u) => ({ id: String(u._id), name: u.name })) : [];
@@ -193,8 +193,8 @@ const getSession = asyncHandler(async (req, res) => {
 });
 
 const openOnly = (session) => { if (!C.isOpen(session)) fail(`This session is already ${session.status === 'completed' ? 'done' : session.status}`); };
-// A development tracker is sent and filled (no call time, no form).
-const NO_CALL_FOR_TRACKER = 'A development tracker has no call time or form: record when it was sent, then paste the link of the filled tracker';
+// A development tracker has no call time and no form: the filled tracker is uploaded (completeTracker).
+const NO_CALL_FOR_TRACKER = 'A development tracker has no call time or form: upload the filled tracker (with a note) to complete it';
 const notTracker = (session) => { if (session.kind === 'tracker') fail(NO_CALL_FOR_TRACKER); };
 // A call time: not in the past, not on a Wednesday or a clinic holiday.
 const callTime = async (value) => {
@@ -554,18 +554,15 @@ const completeSession = asyncHandler(async (req, res) => {
   await respond(req, res, session, { sentToDoctor: sent });
 });
 
-// ---- Handwritten notes ----------------------------------------------------------------------------------------------
-// @route POST /api/care/sessions/:id/notes  (multipart "files": photos from the camera / scans / PDFs)
-// Each file is kept on the session and added at the end of the patient's Records Room PDF (their newest Records Room
-// entry; one is made for the patient when they have none yet).
-const uploadNotes = asyncHandler(async (req, res) => {
-  const fs = require('fs');
-  const files = req.files || [];
-  const cleanup = () => Promise.all(files.map((file) => fs.promises.unlink(file.path).catch(() => {})));
-  let session;
-  try { session = await loadSession(req, { act: true }); } catch (error) { await cleanup(); throw error; }
-  if (!files.length) fail('Take a photo or choose the note to upload');
-  if (files.some((file) => !String(file.mimetype).startsWith('image/') && file.mimetype !== 'application/pdf')) { await cleanup(); fail('Only photos / images or PDF files'); }
+// ---- Files to the Records Room --------------------------------------------------------------------------------------
+// Uploaded files (photos from the camera / scans / PDFs, saved by uploadRecordRoomImages) go at the end of the patient's
+// Records Room PDF: their newest Records Room entry, or one made for the patient when they have none yet. Each file is
+// named "<label> <n>". Returns the Records Room entry; on a failure the files are removed and nothing is added.
+const removeUploads = (files) => Promise.all(files.map((file) => require('fs').promises.unlink(file.path).catch(() => {})));
+const onlyImagesOrPdf = async (files) => {
+  if (files.some((file) => !String(file.mimetype).startsWith('image/') && file.mimetype !== 'application/pdf')) { await removeUploads(files); fail('Only photos / images or PDF files'); }
+};
+const addToRecordRoom = async ({ session, files, label, user, now }) => {
   const Patient = require('../models/Patient');
   const RecordRoom = require('../models/RecordRoom');
   const { recordRoomConditions, looseSource } = require('../utils/recordRoomMatch');
@@ -577,57 +574,66 @@ const uploadNotes = asyncHandler(async (req, res) => {
   const records = await RecordRoom.find({ $or: recordRoomConditions({ patientRef: session.patient, patientCode: code, appointmentCodes: entries.map((e) => e.appointmentCode) }) });
   const rank = (r) => new Date(r.pdfUpdatedAt || r.updatedAt || 0).getTime() + (r.treatmentStatus === 'bought' ? 1e13 : 0);
   let record = records.sort((a, b) => rank(b) - rank(a))[0];
-  const now = new Date();
-  if (!record) record = new RecordRoom({ patient: session.patient, patientId: code, patientName: patient?.patientName || session.patientName, treatmentStatus: 'bought', firstReceivedAt: now, createdByName: req.user.name });
-  const label = `Handwritten note - ${session.code} ${session.title} (${C.dayOf(now)})`;
+  if (!record) record = new RecordRoom({ patient: session.patient, patientId: code, patientName: patient?.patientName || session.patientName, treatmentStatus: 'bought', firstReceivedAt: now, createdByName: user.name });
   const first = record.documents.length;
   try {
-    record.documents.push(...files.map((file, i) => ({ url: `/uploads/records/${file.filename}`, fileName: `${label}${files.length > 1 ? ` ${i + 1}` : ''}${require('path').extname(file.filename)}`, uploadedAt: now, uploadedByName: req.user.name })));
+    record.documents.push(...files.map((file, i) => ({ url: `/uploads/records/${file.filename}`, fileName: `${label}${files.length > 1 ? ` ${i + 1}` : ''}${require('path').extname(file.filename)}`, uploadedAt: now, uploadedByName: user.name })));
     await rebuildPdf(record);
     await record.save();
   } catch (error) {
     record.documents.splice(first);
-    await cleanup();
+    await removeUploads(files);
     throw error;
   }
+  return record;
+};
+const recordRoomOf = (record) => ({ id: String(record._id), pdfUrl: record.pdfUrl, pdfName: record.pdfName, pages: record.pdfPageCount });
+
+// ---- Handwritten notes ----------------------------------------------------------------------------------------------
+// @route POST /api/care/sessions/:id/notes  (multipart "files": photos from the camera / scans / PDFs)
+// Each file is kept on the session and added at the end of the patient's Records Room PDF.
+const uploadNotes = asyncHandler(async (req, res) => {
+  const files = req.files || [];
+  let session;
+  try { session = await loadSession(req, { act: true }); } catch (error) { await removeUploads(files); throw error; }
+  if (!files.length) fail('Take a photo or choose the note to upload');
+  await onlyImagesOrPdf(files);
+  const now = new Date();
+  const label = `Handwritten note - ${session.code} ${session.title} (${C.dayOf(now)})`;
+  const record = await addToRecordRoom({ session, files, label, user: req.user, now });
   files.forEach((file, i) => session.notes.push({ url: `/uploads/records/${file.filename}`, fileName: file.originalname || `${label} ${i + 1}`, mimeType: file.mimetype, at: now, byName: req.user.name, recordRoom: record._id, recordRoomPdf: record.pdfUrl, pdfPageCount: record.pdfPageCount }));
   note(session, req.user, `Handwritten note${files.length > 1 ? `s (${files.length})` : ''} uploaded and added to the Records Room PDF (${record.pdfPageCount} pages)`);
-  await respond(req, res, session, { recordRoom: { id: String(record._id), pdfUrl: record.pdfUrl, pdfName: record.pdfName, pages: record.pdfPageCount } });
+  await respond(req, res, session, { recordRoom: recordRoomOf(record) });
 });
 
 // ---- Development tracker --------------------------------------------------------------------------------------------
-const trackerOnly = (session) => { if (session.kind !== 'tracker') fail('Only a development tracker is sent and filled'); };
+// A development tracker (DT-01, DT-02) has no call time and no form. Done = the filled tracker uploaded (one or more
+// photos from the camera, scans or PDFs) with a note; the files also go at the end of the patient's Records Room PDF.
+// (Asked 2026-11-30: this replaced the earlier "tracker sent" time + link of the filled tracker.)
+const trackerOnly = (session) => { if (session.kind !== 'tracker') fail('Only a development tracker is completed this way'); };
 const plainOf = (value) => (value?.toObject ? value.toObject() : value || {});
-// @route POST /api/care/sessions/:id/tracker-sent  { sentAt }  - when the tracker was sent to the parents (it can be
-// corrected until the filled tracker comes).
-const trackerSent = asyncHandler(async (req, res) => {
-  const session = await loadSession(req, { act: true });
-  trackerOnly(session);
-  openOnly(session);
-  const sentAt = req.body?.sentAt ? new Date(req.body.sentAt) : null;
-  if (!sentAt || Number.isNaN(sentAt.getTime())) fail('Choose when the tracker was sent');
-  if (sentAt - Date.now() > 5 * 60000) fail('The sent time cannot be in the future');
-  const again = Boolean(session.tracker?.sentAt);
-  session.tracker = { ...plainOf(session.tracker), sentAt, sentByName: req.user.name, sentRecordedAt: new Date() };
-  note(session, req.user, `${again ? 'Tracker sent time changed' : 'Tracker sent'}: ${C.istText(sentAt)}`);
-  await respond(req, res, session);
-});
-// @route POST /api/care/sessions/:id/tracker-filled  { link }  - the link of the parents' filled tracker; this completes
-// the session.
-const trackerFilled = asyncHandler(async (req, res) => {
-  const session = await loadSession(req, { act: true });
-  trackerOnly(session);
-  openOnly(session);
-  if (!session.tracker?.sentAt) fail('First record when the tracker was sent');
-  const link = text(req.body?.link, 1000);
-  let web = false;
-  try { web = ['http:', 'https:'].includes(new URL(link).protocol); } catch { web = false; }
-  if (!web) fail('Paste the link of the filled tracker (it starts with https://)');
+// @route POST /api/care/sessions/:id/tracker  (multipart "files" + "note")  - completes the tracker.
+const completeTracker = asyncHandler(async (req, res) => {
+  const files = req.files || [];
+  let session;
+  try {
+    session = await loadSession(req, { act: true });
+    trackerOnly(session);
+    openOnly(session);
+  } catch (error) { await removeUploads(files); throw error; }
+  if (!files.length) fail('Upload the filled tracker: take its photos or choose the file');
+  await onlyImagesOrPdf(files);
+  const said = text(req.body?.note, 3000);
   const now = new Date();
-  session.tracker = { ...plainOf(session.tracker), filledLink: link, filledAt: now, filledByName: req.user.name };
+  const record = await addToRecordRoom({ session, files, label: `Development tracker - ${session.code} ${session.title} (${C.dayOf(now)})`, user: req.user, now });
+  session.tracker = {
+    ...plainOf(session.tracker), note: said,
+    files: files.map((file, i) => ({ url: `/uploads/records/${file.filename}`, fileName: file.originalname || `${session.code} tracker ${i + 1}`, mimeType: file.mimetype })),
+    recordRoom: record._id, recordRoomPdf: record.pdfUrl, pdfPageCount: record.pdfPageCount, filledAt: now, filledByName: req.user.name,
+  };
   Object.assign(session, { status: 'completed', completedAt: now, completedBy: req.user._id, completedByName: req.user.name });
-  note(session, req.user, `Tracker filled — done: ${link}`);
-  await respond(req, res, session);
+  note(session, req.user, `Tracker uploaded (${files.length} file${files.length === 1 ? '' : 's'}, added to the Records Room PDF) — done${said ? `: ${said.slice(0, 200)}` : ''}`);
+  await respond(req, res, session, { recordRoom: recordRoomOf(record) });
 });
 
 // ---- Reminders ------------------------------------------------------------------------------------------------------
@@ -853,5 +859,5 @@ module.exports = {
   calendar, markLeave, removeLeave,
   sessionPhoneCalls, sessionCallRecording,
   listSessions, patientSessions, getSession, setCallTime, reschedule, addAttempt, markMissed, cancelSession, reopenSession, listStaff, assignSession,
-  saveForm, completeSession, closeSession, careWork, viewOf, MISSED_REASONS, CLOSE_REASONS, ATTEMPT_LABEL, myReminders, remindersOf, trackerSent, trackerFilled,
+  saveForm, completeSession, closeSession, careWork, viewOf, MISSED_REASONS, CLOSE_REASONS, ATTEMPT_LABEL, myReminders, remindersOf, completeTracker,
 };

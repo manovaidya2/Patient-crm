@@ -225,23 +225,45 @@ test('the call time makes its own reminder 10 minutes before; a reschedule moves
   assert.deepEqual(c.remindersOf([mineToo]).map((r) => [r.kind, r.note]), [['note', 'Call after 6 pm']]);
 });
 
-test('development tracker: no call time or form; "tracker sent" (date & time), then the filled tracker link completes it', async () => {
+test('development tracker: no call time or form; the filled tracker uploaded (camera photos / PDF) with a note completes it and goes to the Records Room PDF', async () => {
+  const RecordRoom = require('../models/RecordRoom');
+  const recordRoom = require('./recordRoomController');
   const doc = aSession({ kind: 'tracker', seq: 1, code: 'DT-01', title: 'Development Tracker 01', day: 60, targetDate: '2099-01-05' });
   assert.equal(c.viewOf(doc.toObject()).state, 'upcoming', 'not "set call time"');
   assert.match((await call(c.setCallTime, { params: { id: String(doc._id) }, body: { callAt: notWednesday(3).toISOString() }, user: pcc })).error.message, /no call time or form/);
   assert.match((await call(c.completeSession, { params: { id: String(doc._id) }, body: { answers: {} }, user: pcc })).error.message, /no call time or form/);
-  assert.match((await call(c.trackerFilled, { params: { id: String(doc._id) }, body: { link: 'https://forms.example.com/r/1' }, user: pcc })).error.message, /First record when the tracker was sent/);
-  assert.match((await call(c.trackerSent, { params: { id: String(doc._id) }, body: {}, user: pcc })).error.message, /Choose when/);
-  assert.match((await call(c.trackerSent, { params: { id: String(doc._id) }, body: { sentAt: new Date(Date.now() + 3600000).toISOString() }, user: pcc })).error.message, /future/);
-  const sentAt = new Date(Date.now() - 3600000);
-  const sent = await call(c.trackerSent, { params: { id: String(doc._id) }, body: { sentAt: sentAt.toISOString() }, user: pcc });
-  assert.equal(sent.error, null);
-  assert.deepEqual([sent.body.session.state, sent.body.session.stateLabel, new Date(sent.body.session.tracker.sentAt).toISOString()], ['tracker_sent', 'Tracker sent · waiting', sentAt.toISOString()]);
-  assert.match((await call(c.trackerFilled, { params: { id: String(doc._id) }, body: { link: 'not a link' }, user: pcc })).error.message, /Paste the link/);
-  const done = await call(c.trackerFilled, { params: { id: String(doc._id) }, body: { link: 'https://forms.example.com/r/1' }, user: pcc });
-  assert.deepEqual([done.body.session.status, done.body.session.final, done.body.session.tracker.filledLink, done.body.session.completedByName], ['completed', 'Tracker filled', 'https://forms.example.com/r/1', pcc.name]);
-  assert.equal(new Date(done.body.session.tracker.sentAt).toISOString(), sentAt.toISOString(), 'the sent time is kept');
-  assert.match((await call(c.trackerSent, { params: { id: String(aSession()._id) }, body: { sentAt: sentAt.toISOString() }, user: pcc })).error.message, /Only a development tracker/);
+  // A "tracker sent" time saved with the earlier steps no longer changes where it stands: due by its day until uploaded.
+  assert.equal(c.viewOf({ ...doc.toObject(), tracker: { sentAt: new Date() } }).state, 'upcoming');
+  assert.equal(c.viewOf({ ...doc.toObject(), targetDate: '2020-01-05', tracker: { sentAt: new Date() } }).state, 'overdue');
+
+  mock.method(require('../models/Patient'), 'findById', () => chain({ patientName: 'Aarav', patientCode: 'A-1' }));
+  mock.method(require('../models/AppointmentManagementEntry'), 'find', () => chain([]));
+  const record = new RecordRoom({ patientName: 'Aarav', patientId: 'A-1', documents: [{ url: '/uploads/records/a.jpg', fileName: 'a.jpg' }] });
+  mock.method(record, 'save', async () => record);
+  mock.method(RecordRoom, 'find', async () => [record]);
+  mock.method(recordRoom, 'rebuildPdf', async (r) => { Object.assign(r, { pdfUrl: `/uploads/records/record-room-${r._id}.pdf`, pdfName: 'Aarav record room.pdf', pdfPageCount: r.documents.length }); });
+  const params = { id: String(doc._id) };
+  assert.match((await call(c.completeTracker, { params, files: [], body: { note: 'Filled by mother' }, user: pcc })).error.message, /Upload the filled tracker/);
+  assert.match((await call(c.completeTracker, { params, files: [{ filename: 'x.txt', mimetype: 'text/plain', path: '/tmp/none' }], user: pcc })).error.message, /Only photos/);
+  assert.equal(doc.status, 'pending', 'nothing done yet');
+
+  const files = [
+    { filename: '111-page1.jpg', originalname: 'IMG_1.jpg', mimetype: 'image/jpeg', path: '/tmp/none' },
+    { filename: '112-page2.jpg', originalname: 'IMG_2.jpg', mimetype: 'image/jpeg', path: '/tmp/none' },
+  ];
+  const done = await call(c.completeTracker, { params, files, body: { note: '  Filled by mother; speech better  ' }, user: pcc });
+  assert.equal(done.error, null);
+  const view = done.body.session;
+  assert.deepEqual([view.status, view.final, view.completedByName], ['completed', 'Tracker filled', pcc.name]);
+  assert.equal(view.tracker.note, 'Filled by mother; speech better');
+  assert.deepEqual(view.tracker.files.map((f) => [f.url, f.fileName]), [['/uploads/records/111-page1.jpg', 'IMG_1.jpg'], ['/uploads/records/112-page2.jpg', 'IMG_2.jpg']]);
+  assert.equal(view.tracker.recordRoomPdf, record.pdfUrl);
+  assert.equal(record.documents.length, 3, 'both photos added to the Records Room entry');
+  assert.match(record.documents[1].fileName, /^Development tracker - DT-01 Development Tracker 01 \(\d{4}-\d{2}-\d{2}\) 1\.jpg$/);
+  assert.deepEqual(done.body.recordRoom, { id: String(record._id), pdfUrl: record.pdfUrl, pdfName: 'Aarav record room.pdf', pages: 3 });
+  assert.match(view.log.slice(-1)[0].text, /Tracker uploaded \(2 files, added to the Records Room PDF\) — done: Filled by mother/);
+  assert.match((await call(c.completeTracker, { params, files, user: pcc })).error.message, /already done/);
+  assert.match((await call(c.completeTracker, { params: { id: String(aSession()._id) }, files, user: pcc })).error.message, /Only a development tracker/);
   // An old tracker with a call time: no call reminder pops up for it.
   const old = aSession({ kind: 'tracker', code: 'DT-01', callAt: new Date(Date.now() + 60000), status: 'scheduled' }).toObject();
   assert.equal(c.remindersOf([old]).length, 0);

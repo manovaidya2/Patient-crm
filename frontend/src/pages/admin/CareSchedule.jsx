@@ -31,7 +31,7 @@ function SessionRow({ s, onOpen, onQuery }) {
         <span className="block text-[11.5px] text-charcoal/55">{[s.patientCode, `Phase ${s.phase}`, `${s.title} · Day ${s.day}`].filter(Boolean).join(' · ')}</span>
       </span>
       <span className="text-[12.5px] text-charcoal/75">
-        {s.kind === 'tracker' ? <>Due <b>{fmtDay(s.targetDate)}</b><span className={`block text-[11px] ${s.tracker?.sentAt ? 'text-charcoal/55' : 'text-[#9A5B00]'}`}>{s.tracker?.filledLink ? 'Tracker filled' : s.tracker?.sentAt ? `Tracker sent ${fmtAt(s.tracker.sentAt)}` : 'Tracker not sent yet'}</span></>
+        {s.kind === 'tracker' ? <>Due <b>{fmtDay(s.targetDate)}</b><span className={`block text-[11px] ${s.status === 'completed' ? 'text-charcoal/55' : 'text-[#9A5B00]'}`}>{s.status === 'completed' ? 'Tracker uploaded' : 'Filled tracker not uploaded yet'}</span></>
           : s.callAt ? <><b>{fmtAt(s.callAt)}</b><span className="block text-[11px] text-charcoal/50">Due {fmtDay(s.targetDate)}</span></> : <>Due <b>{fmtDay(s.targetDate)}</b><span className="block text-[11px] text-[#9A5B00]">Call time not set</span></>}
       </span>
       <span className="text-[12px] text-charcoal/70">
