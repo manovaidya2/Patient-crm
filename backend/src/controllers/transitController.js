@@ -541,7 +541,8 @@ const listExplanations = asyncHandler(async (req, res) => {
     if (!stage.transit?.explanationScheduledAt || stage.transit.removedAt) continue;
     if (!isAdminLike(req.user) && explanationOwner(patient, stage) !== String(req.user._id)) continue;
     const item = await caseOf(patient, stage);
-    items.push(item);
+    // The PCC who owns this explanation (the one assigned to it, else the patient's PCC); the name is added below.
+    items.push({ ...item, explanationPcc: { id: explanationOwner(patient, stage) || null, name: '' } });
   }
   const MedicineJob = require('../models/MedicineJob');
   const jobs = items.length && mongoose.connection.readyState === 1 ? await MedicineJob.find({ patient: { $in: items.map((i) => i.patientId) } }).select('patient phase requestId photos formulation').lean() : [];
@@ -564,6 +565,11 @@ const listExplanations = asyncHandler(async (req, res) => {
   if (req.query.status === 'done') items = items.filter(item => item.activated && !startDue(item));
   else if (req.query.status !== 'all') items = items.filter(item => !item.activated || startDue(item));
   items.sort((a, b) => new Date(dayOfItem(a) || 0) - new Date(dayOfItem(b) || 0));
+  // The patients are read without their PCC filled in, so the card showed "PCC not assigned": look the names up once.
+  const pccIds = [...new Set(items.map((item) => item.explanationPcc.id).filter((id) => mongoose.isValidObjectId(id)))];
+  const pccs = pccIds.length && mongoose.connection.readyState === 1 ? await User.find({ _id: { $in: pccIds } }).select('name').lean() : [];
+  const pccName = new Map(pccs.map((u) => [String(u._id), u.name || '']));
+  items = items.map((item) => ({ ...item, explanationPcc: { ...item.explanationPcc, name: pccName.get(item.explanationPcc.id) || '' } }));
   res.json({ success: true, items });
 });
 

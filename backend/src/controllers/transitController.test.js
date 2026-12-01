@@ -300,7 +300,10 @@ test('deadline reminders go to In Transit and Medicine; explanation list and rem
   assert.deepEqual((await reminders({ ...user, role: 'medicine_department' })).map(r => r.type), ['medicine_due']);
   assert.deepEqual((await reminders(doctor)).map(r => r.type), ['explanation_today']);
   assert.equal((await reminders({ ...doctor, _id: new mongoose.Types.ObjectId() })).length, 0);
-  assert.equal((await invoke(listExplanations, patient, {}, doctor)).items.length, 1);
+  const listed = (await invoke(listExplanations, patient, {}, doctor)).items;
+  assert.equal(listed.length, 1);
+  // The card shows the PCC who owns the explanation (not "PCC not assigned").
+  assert.equal(listed[0].explanationPcc.id, String(doctor._id));
   assert.equal((await invoke(listExplanations, patient, {}, { ...doctor, _id: new mongoose.Types.ObjectId() })).items.length, 0);
 });
 

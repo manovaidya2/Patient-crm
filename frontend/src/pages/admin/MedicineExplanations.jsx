@@ -234,7 +234,7 @@ export default function MedicineExplanations() {
                         <div className="flex flex-col items-end gap-1 text-right">
                           <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${pillTone[state]}`} data-tone={tone[state]}>{text}</span>
                           <p className="flex items-center gap-1 text-[12px] font-semibold text-charcoal"><Clock3 size={13} className="text-sage" />{when(item.explanation.at)}</p>
-                          <p className="text-[11.5px] text-charcoal/60">{item.explanation.mode || 'phone'} · PCC {item.assignments.assistantDoctor?.name || 'not assigned'}</p>
+                          <p className="text-[11.5px] text-charcoal/60">{item.explanation.mode || 'phone'} · PCC {item.explanationPcc?.name || item.assignments?.assistantDoctor?.name || (item.pcc?.assigned ? 'assigned' : 'not assigned')}</p>
                         </div>
                       </div>
                       <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -252,7 +252,7 @@ export default function MedicineExplanations() {
                           <p className="mb-1 flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wide text-charcoal/60"><Package size={12} />How it reached the patient</p>
                           <Row label="Delivery" value={item.mode ? MODE_TEXT[item.mode] : ''} />
                           <Row label="Received" value={item.courier?.deliveredAt ? `${item.courier.receivedByName || ''} ${when(item.courier.deliveredAt)}`.trim() : item.courier?.status === 'dispatched' ? `Dispatched ${when(item.courier.dispatchedAt)} (${[item.courier.courierPartner, item.courier.trackingNumber].filter(Boolean).join(' / ')})` : ''} />
-                          <Row label="Assigned" value={item.pcc?.assigned ? `${when(item.pcc.at)} by ${item.pcc.byName}` : ''} />
+                          <Row label="Assigned" value={item.pcc?.assigned ? `${item.explanationPcc?.name ? `${item.explanationPcc.name} · ` : ''}${when(item.pcc.at)}${item.pcc.byName ? ` by ${item.pcc.byName}` : ''}` : ''} />
                           {(item.explanation.reschedules || []).length > 0 && <div className="rounded-lg bg-[#FBF7ED] px-2.5 py-1.5 text-[11.5px] text-charcoal/75"><p className="font-bold text-charcoal/80">Rescheduled {item.explanation.reschedules.length} time{item.explanation.reschedules.length === 1 ? '' : 's'}</p>{item.explanation.reschedules.slice().reverse().map((r, i) => <p key={i}>{when(r.from)} → {when(r.to)} · {(REASONS.find(([k]) => k === r.reason) || [])[1] || r.reason}{r.note ? ` · ${r.note}` : ''} · {r.byName}</p>)}</div>}
                           {item.explanation.completedAt && <><Row label="Explained" value={`${when(item.explanation.completedAt)} by ${item.explanation.completedBy}`} /><p className="break-words text-sm text-charcoal/80">{item.explanation.note}</p></>}
                         </div>
@@ -367,7 +367,7 @@ export default function MedicineExplanations() {
         </form>
       </Modal>
       <Modal open={Boolean(moving)} onClose={() => setMoving(null)} title="Reschedule medicine explanation" className="max-w-2xl">
-        {moving && <RescheduleForm item={moving} pccId={user?.role === ROLES.ASSISTANT_DOCTOR ? user._id || user.id : moving.assignments?.assistantDoctor?.id} onCancel={() => setMoving(null)} onDone={() => { setMoving(null); load(); }} />}
+        {moving && <RescheduleForm item={moving} pccId={user?.role === ROLES.ASSISTANT_DOCTOR ? user._id || user.id : moving.explanationPcc?.id || moving.assignments?.assistantDoctor?.id} onCancel={() => setMoving(null)} onDone={() => { setMoving(null); load(); }} />}
       </Modal>
       <Modal open={Boolean(selected)} onClose={() => !saving && setSelected(null)} title="Complete medicine explanation">
         <form onSubmit={complete} className="space-y-4">
