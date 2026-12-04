@@ -11,6 +11,11 @@ import { ROLES } from '../../constants/roles.js';
 const selectClass = 'w-full rounded-lg border border-cardline bg-offwhite-200 px-3.5 py-2.5 text-sm text-charcoal focus:border-sage focus:outline-none focus:ring-2 focus:ring-sage/20';
 // Set by the arrival step / Patient ID generator, so they are shown here but not edited here.
 const LOCKED_COLUMNS = new Set(['6ab7c235bf916b34dfda543c', '6aba53547172140c6badaf14', '6abb6329297d3a5387593670']);
+// "Upload Child Image" (a reception details column): required for Registration complete. Same rule as the backend
+// (utils/receptionFlow.childImageColumnId): this id, else a file column named "child image / photo".
+const CHILD_IMAGE_ID = '6acc887760e8e824dbf489ff';
+const childImageColumnOf = (columns) => columns.find((column) => column.id === CHILD_IMAGE_ID)
+  || columns.find((column) => column.type === 'file' && /child.*(image|photo|pic)/i.test(column.label || ''));
 
 // Step 2: registration details (sales details come in pre-filled) and "Registration complete" -> choose Post Counselor.
 const RegistrationModal = ({ row, onClose, onChanged }) => {
@@ -56,6 +61,8 @@ const RegistrationModal = ({ row, onClose, onChanged }) => {
   const missing = visibleDefs.filter((definition) => definition.required && !String(fields[definition.key] || '').trim()).map((definition) => definition.label);
 
   const detailColumns = (form?.columns || []).filter((column) => columnSection(column) === 'details');
+  const childImage = childImageColumnOf(detailColumns);
+  const childImageMissing = Boolean(childImage) && !String(details[childImage.id] || '').trim();
   // Reception details are saved one field at a time, only the ones that changed.
   const saveDetails = async () => {
     for (const column of detailColumns) {
@@ -83,7 +90,8 @@ const RegistrationModal = ({ row, onClose, onChanged }) => {
     finally { setBusy(false); }
   };
   const complete = () => {
-    if (missing.length) { setError(`Please fill: ${missing.join(', ')}`); return; }
+    const toFill = [...missing, ...(childImageMissing ? [childImage.label] : [])];
+    if (toFill.length) { setError(`Please fill: ${toFill.join(', ')}`); return; }
     setError(''); setStep('send');
   };
   const send = async () => {
@@ -180,10 +188,11 @@ const RegistrationModal = ({ row, onClose, onChanged }) => {
               <div className="grid gap-3 sm:grid-cols-2">
                 {detailColumns.map((column) => (
                   <div key={column.id} className="min-w-0">
-                    <p className="mb-1 text-xs font-semibold text-charcoal/80">{column.label}{column.required ? ' *' : ''}</p>
+                    <p className="mb-1 text-xs font-semibold text-charcoal/80">{column.label}{column.required || column.id === childImage?.id ? ' *' : ''}</p>
                     {locked || busy || LOCKED_COLUMNS.has(column.id) || !form.canEdit
                       ? <Value column={column} value={details[column.id] || ''} />
                       : <Field column={column} value={details[column.id] || ''} onChange={(next) => setDetails((old) => ({ ...old, [column.id]: next }))} onError={setError} onUploading={setUploading} />}
+                    {!sent && column.id === childImage?.id && childImageMissing && <p className="mt-1 text-[11.5px] font-semibold text-[#9A3412]">Required for Registration complete</p>}
                   </div>
                 ))}
               </div>

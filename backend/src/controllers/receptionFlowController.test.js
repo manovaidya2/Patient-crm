@@ -9,7 +9,7 @@ let tokenSeq = 0;
 const Patient = require('../models/Patient');
 const User = require('../models/User');
 const SalesSheetAudit = require('../models/SalesSheetAudit');
-const { SALES_IDS, RECEPTION_IDS, patientIdFor, istDate, categoryFromCase, missingForSend } = require('../utils/receptionFlow');
+const { SALES_IDS, RECEPTION_IDS, patientIdFor, istDate, categoryFromCase, missingForSend, CHILD_IMAGE_ID, childImageColumnId } = require('../utils/receptionFlow');
 
 const OID = 'a'.repeat(24);
 const COUNSELOR = 'b'.repeat(24);
@@ -162,7 +162,14 @@ test('send: needs arrival, required fields, an active Post Counselor, and only w
   await withStubs([[Management, 'findById', async () => entry()]], async () => {
     assert.equal((await call(controller.sendRegistration, { body: { fields, postCounselorId: COUNSELOR } })).error.statusCode, 400);
   });
-  const arrived = entry({ [RECEPTION_IDS.patientId]: 'V-171026-11' });
+  // The child image (reception details) is required too.
+  const noPhoto = entry({ [RECEPTION_IDS.patientId]: 'V-171026-11' });
+  await withStubs([[Management, 'findById', async () => noPhoto]], async () => {
+    const { error } = await call(controller.sendRegistration, { body: { fields, postCounselorId: COUNSELOR } });
+    assert.equal(error.statusCode, 400);
+    assert.match(error.message, /child image/);
+  });
+  const arrived = entry({ [RECEPTION_IDS.patientId]: 'V-171026-11', [CHILD_IMAGE_ID]: '/uploads/records/child.jpg' });
   await withStubs([[Management, 'findById', async () => arrived]], async () => {
     const noAge = await call(controller.sendRegistration, { body: { fields: { ...fields, age: '' }, postCounselorId: COUNSELOR } });
     assert.match(noAge.error.message, /Age/);
@@ -192,6 +199,14 @@ test('send: needs arrival, required fields, an active Post Counselor, and only w
     const again = await call(controller.sendRegistration, { body: { fields, postCounselorId: COUNSELOR } });
     assert.equal(again.error.statusCode, 409);
   });
+});
+
+test('child image column: its id, else an active file column named child image / photo; none means nothing is asked', () => {
+  assert.equal(childImageColumnId(null), CHILD_IMAGE_ID);
+  assert.equal(childImageColumnId([{ _id: 'x1', label: 'Token Number', type: 'text' }, { _id: CHILD_IMAGE_ID, label: 'Upload Child Image', type: 'file' }]), CHILD_IMAGE_ID);
+  assert.equal(childImageColumnId([{ _id: 'x2', label: 'Child Photo', type: 'file' }]), 'x2');
+  assert.equal(childImageColumnId([{ _id: CHILD_IMAGE_ID, label: 'Upload Child Image', type: 'file', isActive: false }, { _id: 'x3', label: 'screenshot', type: 'file' }]), '');
+  assert.equal(childImageColumnId([{ _id: 'x4', label: 'Child image note', type: 'text' }]), '');
 });
 
 test('post counseling list: a counselor only sees their own patients', async () => {
@@ -250,7 +265,7 @@ test('the Post Counselor sends a wrong registration back to reception with a not
   });
   // Reception corrects it and sends it again: the note is cleared and kept in the history as answered.
   const fields = { phase: '1', patientName: 'Vyom Sharma', nameMatchesAadhaar: 'Yes', age: '3', category: 'autism_adhd', patientHistoryBy: 'Mother', dateOfBirth: '2023-05-12', fatherName: 'Raj', fatherNumber: '9999999999' };
-  const returned = entry({ [RECEPTION_IDS.patientId]: 'V-171026-11' }, { registration: { status: 'draft', postCounselor: COUNSELOR, postCounselorName: 'Abhishek', fields: new Map(), consultationDate: '2026-10-17', returned: { reason: 'Wrong date of birth', at: new Date(), byName: 'Abhishek' }, returns: [{ reason: 'Wrong date of birth', at: new Date(), byName: 'Abhishek' }] } });
+  const returned = entry({ [RECEPTION_IDS.patientId]: 'V-171026-11', [CHILD_IMAGE_ID]: '/uploads/records/child.jpg' }, { registration: { status: 'draft', postCounselor: COUNSELOR, postCounselorName: 'Abhishek', fields: new Map(), consultationDate: '2026-10-17', returned: { reason: 'Wrong date of birth', at: new Date(), byName: 'Abhishek' }, returns: [{ reason: 'Wrong date of birth', at: new Date(), byName: 'Abhishek' }] } });
   let resend = null;
   await withStubs([
     [Management, 'findById', async () => returned],

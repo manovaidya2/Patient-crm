@@ -122,7 +122,22 @@ const defaultsFromSales = (salesValues = {}) => {
   };
 };
 
+// Reception's "Upload Child Image" (a reception details column, still added in the column settings). It must be
+// uploaded before "Registration complete" (user, 2026-12-04). The column with this id, else an active file column named
+// "child image / photo"; `columns` null (no database to read) means this id. '' when there is no such column: then
+// nothing is asked (it cannot be uploaded anywhere).
+const CHILD_IMAGE_ID = '6acc887760e8e824dbf489ff';
+const CHILD_IMAGE_LABEL = /child.*(image|photo|pic)/i;
+const childImageColumnId = (columns) => {
+  if (!columns) return CHILD_IMAGE_ID;
+  const active = columns.filter((column) => column.isActive !== false);
+  const found = active.find((column) => String(column._id || column.id) === CHILD_IMAGE_ID)
+    || active.find((column) => column.type === 'file' && CHILD_IMAGE_LABEL.test(column.label || ''));
+  return found ? String(found._id || found.id) : '';
+};
+
 module.exports = {
   SALES_IDS, RECEPTION_IDS, CATEGORY_LABEL, FIRST_SERIAL, TIME_PATTERN, REGISTRATION_FIELDS, FIELD_GROUPS,
   istDate, patientIdFor, categoryFromCase, cleanRegistration, missingForSend, defaultsFromSales, PHASE_OPTIONS,
+  CHILD_IMAGE_ID, childImageColumnId,
 };
