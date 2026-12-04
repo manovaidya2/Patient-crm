@@ -3,7 +3,8 @@
 // explanation. The plan of 2026-11-26 (the clinic's new templates):
 //   Foundation sessions  FCF-01 ... FCF-07  day 1-7: one a day on consecutive working days from the start date (day 1 =
 //                        the start date); a session that does not apply (FCF-04 with no nasya / oil / abhyang, FCF-05
-//                        closed as not prescribed) gives its day to the next one
+//                        closed as not prescribed) gives its day to the next one; FCF-08 (8th day, call + upload)
+//                        only when the doctor recommended an additional component (DOCTOR_DAY)
 //   Family sessions      FS-01 ... FS-03  day 15, 105, 165
 //   Medical follow-ups   FU-01 ... FU-06  day 20, 50, 80, 110, 140, 170
 //   Development trackers DT-01, DT-02    day 60, 120 (the day-180 tracker and the final review are in the clinic)
@@ -29,7 +30,14 @@ const PLAN = [
   kind, seq, day, code: `${PREFIX[kind]}-${String(seq).padStart(2, '0')}`,
   title: kind === 'foundation' ? `Foundation ${String(seq).padStart(2, '0')} · ${FOUNDATION_NAMES[seq - 1]}` : `${KIND_LABEL[kind]} ${String(seq).padStart(2, '0')}`,
 }));
-const PLAN_BY_CODE = Object.fromEntries(PLAN.map((item) => [item.code, item]));
+// The 8th foundation day (asked 2026-12-04): only for a phase whose post-counselling record has an "Other
+// doctor-recommended component" (the doctor's additional recommendation). It takes the working day after the rest of
+// the foundation week and has no form: the PCC calls the parents and uploads (careController.completeUpload). Without
+// that component the foundation week stays 7 days.
+const DOCTOR_DAY = { kind: 'foundation', seq: 8, day: 8, code: 'FCF-08', title: 'Foundation 08 · Doctor-Recommended Component' };
+const PLAN_WITH_DOCTOR_DAY = [...PLAN.filter((item) => item.kind === 'foundation'), DOCTOR_DAY, ...PLAN.filter((item) => item.kind !== 'foundation')];
+const isDoctorDay = (session) => session?.code === DOCTOR_DAY.code;
+const PLAN_BY_CODE = Object.fromEntries([...PLAN, DOCTOR_DAY].map((item) => [item.code, item]));
 const FOUNDATION_CODES = PLAN.filter((item) => item.kind === 'foundation').map((item) => item.code);
 // A session made on the earlier plan (FU-01 day 10 ... FU-07 day 170, DT-03 day 180): its code is not in the plan or
 // has another day there. It keeps its day and its earlier template.
@@ -62,12 +70,13 @@ const supplyDone = (plan) => Boolean(plan?.parts?.length) && coveredDays(plan.pa
 // The sessions one supply schedules: the plan days after `offsetDays`, up to the days it covers (never past day 180),
 // each dated from the supply's own start date. The foundation sessions (first supply only) take consecutive working
 // days from the start date itself; `skip`: foundation codes that do not apply (their day goes to the next one);
-// `holidays`: the clinic's holidays (closed like a Wednesday).
-const itemsForPart = ({ startDate, offsetDays = 0, days, skip = [], holidays }) => {
+// `holidays`: the clinic's holidays (closed like a Wednesday); `doctorDay`: the phase has the doctor's additional
+// component, so FCF-08 comes after the other foundation sessions.
+const itemsForPart = ({ startDate, offsetDays = 0, days, skip = [], holidays, doctorDay = false }) => {
   if (!validDay(startDate) || !(days > 0)) return [];
   const end = Math.min(PHASE_DAYS, offsetDays + days);
   let last = '';
-  return PLAN.filter((item) => item.day > offsetDays && item.day <= end && !(item.kind === 'foundation' && skip.includes(item.code)))
+  return (doctorDay ? PLAN_WITH_DOCTOR_DAY : PLAN).filter((item) => item.day > offsetDays && item.day <= end && !(item.kind === 'foundation' && skip.includes(item.code)))
     .map((item) => {
       if (item.kind !== 'foundation') return { ...item, targetDate: workingDay(addDays(startDate, item.day - offsetDays), holidays) };
       last = last ? workingDay(addDays(last, 1), holidays) : workingDay(startDate, holidays);
@@ -124,7 +133,7 @@ const dueDayOf = (session) => (session?.callAt ? dayOf(session.callAt) : session
 
 module.exports = {
   PHASE_DAYS, RESCHEDULE_LIMIT, OFF_WEEKDAYS, KIND_LABEL, KINDS, PLAN, PLAN_BY_CODE, FOUNDATION_CODES, OPEN, STATE_LABEL, NOT_APPLICABLE,
-  isLegacySession, notApplicable,
+  DOCTOR_DAY, isDoctorDay, isLegacySession, notApplicable,
   fail, dayOf, addDays, diffDays, weekdayOf, validDay, isOffDay, workingDay, atTime,
   supplyDays, coveredDays, supplyDone, itemsForPart, callTimeProblem, isOpen, stateOf, dueDayOf, missedCalls, CALL_LEAD_MS, istText,
 };

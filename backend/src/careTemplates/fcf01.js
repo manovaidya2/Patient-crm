@@ -135,7 +135,9 @@ module.exports = {
           ['05', 'Sensory Stimulation & Verbal Imitation Therapy', 'स्पर्श-बिंदु थेरेपी और पहली ध्वनियाँ सिखाना', 'Sensory · Verbal papers'],
           ['06', 'Neuro-Development Home Activity Training', 'घर पर खेल और रोज़ के कामों से सीखने के मौके', 'Home Activities'],
           ['07', 'Parent Guidance & Integrated Daily Routine', 'बच्चे को समझना, परिवार का व्यवहार, और सब कुछ एक दिनचर्या में', 'Parents Guidance + Routine Card'],
-        ] },
+        ],
+        // The 8th foundation day (FCF-08): only when the doctor recommended an additional component (CRM Auto).
+        more: [{ from: 'doctorComponent', row: ['08', 'Doctor-Recommended Additional Component (Doctor द्वारा अतिरिक्त)', '{value}', '—'] }] },
         { t: 'auto', id: 'sessionsApply', label: 'लागू (Auto) — इस बच्चे के Foundation सेशन (CRM schedule)', from: 'foundationStatus', hint: 'CRM Auto', long: true },
         { t: 'say', text: '“हर सेशन में हम उसी paper को आपके साथ खोलकर, एक-एक लाइन समझेंगे। आपको papers पहले से पढ़कर रखने की ज़रूरत नहीं।”' },
       ],

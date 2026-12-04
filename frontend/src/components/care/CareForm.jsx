@@ -79,15 +79,23 @@ function Block({ block, answers, set, context, disabled, onAction, code }) {
           {block.label && <b className="mr-1">{block.label}:</b>}<span className="whitespace-pre-line">{block.text}</span>
         </div>
       );
-    case 'info':
+    case 'info': {
+      // `more`: rows shown only when the CRM has the value (FCF-01: the 8th foundation day for the doctor's additional
+      // component); {value} in a cell is that value.
+      const more = (block.more || []).map(({ from, row }) => {
+        const found = String(contextValue(context, from) || '').trim();
+        return found ? { row: row.map((cell) => String(cell).replace('{value}', found)), added: true } : null;
+      }).filter(Boolean);
+      const rows = [...(block.rows || []).map((row) => ({ row, added: false })), ...more];
       return (
         <div className="overflow-x-auto rounded-lg border border-cardline">
           <table className="w-full min-w-[520px] text-left text-[12.5px]">
             {block.head && <thead className="bg-[#EEF3F0] text-[#1F4F3D]"><tr>{block.head.map((h) => <th key={h} className="px-3 py-1.5 font-bold">{h}</th>)}</tr></thead>}
-            <tbody className="divide-y divide-cardline">{(block.rows || []).map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j} className="px-3 py-1.5 align-top text-charcoal/80">{fillScript(cell, context)}</td>)}</tr>)}</tbody>
+            <tbody className="divide-y divide-cardline">{rows.map(({ row, added }, i) => <tr key={i} className={added ? 'bg-[#FFF7ED]' : undefined}>{row.map((cell, j) => <td key={j} className={`px-3 py-1.5 align-top ${added ? 'font-semibold text-[#9A3412]' : 'text-charcoal/80'}`}>{fillScript(cell, context)}</td>)}</tr>)}</tbody>
           </table>
         </div>
       );
+    }
     case 'response': {
       const options = responseOptions(block);
       return (

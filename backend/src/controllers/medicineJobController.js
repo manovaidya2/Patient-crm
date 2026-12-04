@@ -368,6 +368,11 @@ const approveScope = asyncHandler(async (req, res) => {
   const before = [...(record.components?.selected || [])];
   const changes = await saveScopeEdit(entry, edit, req.user, now);
   const edited = changes.length > 0;
+  // The doctor's additional component decides the 8th foundation day (FCF-08) of a phase already on the Care Schedule.
+  if (changes.some((line) => line.startsWith('Other doctor-recommended component'))) {
+    try { await require('../utils/careService').syncDoctorDay({ patientId: job.patient, phase: job.phase, component: edit.other, user: req.user, now }); }
+    catch (error) { console.error('Care Schedule FCF-08 could not be updated:', error.message); }
+  }
   // New ticks: noted on the patient's activity.
   const ticksChanged = before.length !== edit.selected.length || edit.selected.some((key) => !before.includes(key));
   if (ticksChanged && stage) {

@@ -25,7 +25,8 @@
 //   tasks   { id, rows }                    CRM task register (each row an issue, owner, due date, type, status)
 //   triage  { id, problem }                 triage level (Emergency / Urgent Doctor Review / Routine Support); an
 //                                           Emergency or Urgent answer sends the doctor an advice request
-//   info    { head: [...], rows: [[...]] }  read-only table (what to answer when the parent asks ...)
+//   info    { head: [...], rows: [[...]], more }  read-only table (what to answer when the parent asks ...); `more`:
+//                                           [{ from, row }] rows shown only when the CRM has `from` ({value} = it)
 //   link    { id, label, code, options }    status + date of another session of the schedule (filled from it)
 //   final   { id, label, options, req }     the final status (single choice)
 

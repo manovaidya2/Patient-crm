@@ -99,7 +99,7 @@ const buildContext = async (session, user, template = null) => {
   const Patient = require('../models/Patient');
   const CareSession = require('../models/CareSession');
   const patient = dbUp() ? await Patient.findById(session.patient)
-    .select('patientName patientCode age guardianName relativeName number category stages.number stages.age stages.transit.medicineStartDate stages.transit.explanationCompletedAt stages.transit.explanationCompletedByName stages.carePlan stages.poPaper stages.notes')
+    .select('patientName patientCode age guardianName relativeName number category stages.number stages.age stages.purchaseOrder stages.transit.medicineStartDate stages.transit.explanationCompletedAt stages.transit.explanationCompletedByName stages.carePlan stages.poPaper stages.notes')
     .lean() : null;
   const stage = (patient?.stages || []).find((s) => s.number === session.phase) || {};
   const [sessions, job, advice] = dbUp() ? await Promise.all([
@@ -143,10 +143,12 @@ const buildContext = async (session, user, template = null) => {
     doctorAssessment: stage.poPaper?.values?.diagnosis || '',
     sessionStaff: [fmt(due), session.assigneeName || session.ownerName].filter(Boolean).join(' · '),
   };
+  // The doctor's additional component (post-counselling record): row 08 of the FCF-01 table and the FCF-08 page.
+  values.doctorComponent = session.kind === 'foundation' && patient ? await require('./careService').doctorComponentOf({ stage }) : '';
   Object.entries(med).forEach(([slot, name]) => { values[`med:${slot}`] = name; });
   ['M1', 'M2', 'M3', 'M4', 'M5', 'M6'].forEach((slot) => { if (!values[`med:${slot}`] && job?.formulation) values[`med:${slot}`] = 'Not Prescribed'; });
-  // The foundation sessions' status, one per line (FCF-07 / FS-01 staff preparation).
-  const foundation = C.PLAN.filter((item) => item.kind === 'foundation').map((item) => {
+  // The foundation sessions' status, one per line (FCF-07 / FS-01 staff preparation); FCF-08 only when the phase has it.
+  const foundation = [...C.PLAN.filter((item) => item.kind === 'foundation'), ...(byCode.has(C.DOCTOR_DAY.code) ? [C.DOCTOR_DAY] : [])].map((item) => {
     const s = byCode.get(item.code);
     const state = !s ? 'Not scheduled' : C.notApplicable(s) ? 'Not applicable' : STATUS_TEXT[s.status] || s.status;
     const day = s ? C.dueDayOf(s) : '';

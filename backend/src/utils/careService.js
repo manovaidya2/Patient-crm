@@ -4,7 +4,9 @@ const mongoose = require('mongoose');
 const C = require('./careSchedule');
 const { requestKey, startRequestOf, MEDICINE_ACTIVE } = require('./transitFlow');
 
-const dbUp = () => mongoose.connection.readyState === 1;
+// No database (unit tests): nothing to look up. Tests may stand in for it (db.up).
+const db = { up: () => mongoose.connection.readyState === 1 };
+const dbUp = () => db.up();
 const plain = (value) => (value?.toObject ? value.toObject() : value || {});
 
 // The days of medicine one supply gives: its medicine request, else its purchase order, else what the PCC typed
@@ -59,12 +61,23 @@ const foundationSkips = async ({ patientId, phase, sessions = null }) => {
   return [...new Set(skip)];
 };
 
-// Insert the sessions one supply schedules (an existing code of the phase is never made twice).
+// The doctor's additional component of the phase: the "Other doctor-recommended component" of its post-counselling
+// record (found by the phase's PO, utils/treatmentScope.findScopeEntry). '' when there is none (or no database).
+const doctorComponentOf = async ({ stage, part = null }) => {
+  if (!dbUp()) return '';
+  const entry = await require('./treatmentScope').findScopeEntry([part?.poNumber, stage?.carePlan?.parts?.[0]?.poNumber, stage?.purchaseOrder]);
+  return String(entry?.postCounseling?.record?.otherComponent || '').replace(/\s+/g, ' ').trim();
+};
+
+// Insert the sessions one supply schedules (an existing code of the phase is never made twice). The first supply also
+// gets FCF-08 when the doctor recommended an additional component.
 const insertSessions = async ({ patient, stage, part, owner, user, now }) => {
   const CareSession = require('../models/CareSession');
-  const skip = Number(part.offsetDays || 0) === 0 ? await foundationSkips({ patientId: patient._id, phase: stage.number }) : [];
+  const first = Number(part.offsetDays || 0) === 0;
+  const skip = first ? await foundationSkips({ patientId: patient._id, phase: stage.number }) : [];
+  const component = first ? await doctorComponentOf({ stage, part }) : '';
   const holidays = await clinicHolidays();
-  const items = C.itemsForPart({ ...part, skip, holidays });
+  const items = C.itemsForPart({ ...part, skip, holidays, doctorDay: Boolean(component) });
   if (!items.length) return 0;
   const existing = await CareSession.find({ patient: patient._id, phase: stage.number, code: { $in: items.map((i) => i.code) } }).select('code').lean();
   const have = new Set(existing.map((s) => s.code));
@@ -72,7 +85,7 @@ const insertSessions = async ({ patient, stage, part, owner, user, now }) => {
     patient: patient._id, patientName: patient.patientName, patientCode: patient.patientCode || '', phase: stage.number,
     kind: item.kind, seq: item.seq, code: item.code, title: item.title, day: item.day, supplyKey: part.requestId, targetDate: item.targetDate,
     owner: owner.id, ownerName: owner.name, assignee: owner.id, assigneeName: owner.name,
-    log: [{ at: now, byName: user?.name || '', text: `Scheduled for ${item.targetDate} (day ${item.day}) from the medicine start date ${part.startDate}` }],
+    log: [{ at: now, byName: user?.name || '', text: `Scheduled for ${item.targetDate} (day ${item.day}) from the medicine start date ${part.startDate}${C.isDoctorDay(item) ? ` — the doctor recommended: ${component}` : ''}` }],
   }));
   if (docs.length) await CareSession.insertMany(docs, { ordered: false }).catch((error) => { if (error.code !== 11000 && !error.writeErrors) throw error; });
   return docs.length;
@@ -99,7 +112,7 @@ const moveSessions = async ({ patient, stage, part, before, user, now }) => {
   const sessions = await CareSession.find({ patient: patient._id, phase: stage.number, supplyKey: part.requestId, status: { $in: C.OPEN } });
   const skip = Number(part.offsetDays || 0) === 0 ? await foundationSkips({ patientId: patient._id, phase: stage.number }) : [];
   const holidays = await clinicHolidays();
-  const target = new Map(C.itemsForPart({ ...part, skip, holidays }).map((item) => [item.code, item.targetDate]));
+  const target = new Map(C.itemsForPart({ ...part, skip, holidays, doctorDay: sessions.some(C.isDoctorDay) }).map((item) => [item.code, item.targetDate]));
   for (const session of sessions) {
     // A session made on the earlier plan (FU-01 on day 10 ...) keeps its own day from the new start date.
     const day = C.isLegacySession(session) ? C.workingDay(C.addDays(part.startDate, Number(session.day) - Number(part.offsetDays || 0)), holidays) : target.get(session.code);
@@ -127,7 +140,7 @@ const repackFoundation = async ({ session, user, now = new Date() }) => {
   if (!part) return 0;
   const all = await CareSession.find({ patient: session.patient, phase: session.phase, kind: 'foundation' });
   const skip = await foundationSkips({ patientId: session.patient, phase: session.phase, sessions: all.map((s) => s.toObject()) });
-  const target = new Map(C.itemsForPart({ ...plain(part), skip, holidays: await clinicHolidays() }).map((item) => [item.code, item.targetDate]));
+  const target = new Map(C.itemsForPart({ ...plain(part), skip, holidays: await clinicHolidays(), doctorDay: all.some(C.isDoctorDay) }).map((item) => [item.code, item.targetDate]));
   let moved = 0;
   for (const s of all) {
     const day = target.get(s.code);
@@ -138,6 +151,56 @@ const repackFoundation = async ({ session, user, now = new Date() }) => {
     moved += 1;
   }
   return moved;
+};
+
+// The doctor added or removed the additional component after the phase's Care Schedule was made (the medicine job's
+// formulation step, utils/treatmentScope): FCF-08 is added (the working day after the foundation week, not before
+// today) or opened again, or an open FCF-08 is closed as not applicable. Before the schedule is made nothing is done
+// here: the component is read when the medicine start date is filled. Returns what was done ('' for nothing).
+const syncDoctorDay = async ({ patientId, phase, component, user, now = new Date() }) => {
+  if (!dbUp()) return '';
+  const CareSession = require('../models/CareSession');
+  const patient = await require('../models/Patient').findById(patientId).select('patientName patientCode assignedDoctor stages.number stages.transit.explanationDoctor stages.carePlan').lean();
+  const stage = (patient?.stages || []).find((s) => s.number === Number(phase));
+  const part = (stage?.carePlan?.parts || []).find((p) => Number(p.offsetDays || 0) === 0);
+  if (!part) return '';
+  const code = C.DOCTOR_DAY.code;
+  const said = String(component || '').replace(/\s+/g, ' ').trim();
+  const by = user?.name || '';
+  const session = await CareSession.findOne({ patient: patient._id, phase: stage.number, code });
+  const closedByRemoval = session?.status === 'cancelled' && session.closed?.reason === C.NOT_APPLICABLE;
+  if (said && (!session || closedByRemoval)) {
+    const holidays = await clinicHolidays();
+    const skip = (await foundationSkips({ patientId: patient._id, phase: stage.number })).filter((c) => c !== code);
+    const item = C.itemsForPart({ ...part, skip, holidays, doctorDay: true }).find(C.isDoctorDay);
+    if (!item) return '';
+    const today = C.workingDay(C.dayOf(now), holidays);
+    const targetDate = item.targetDate < today ? today : item.targetDate;
+    const line = { at: now, byName: by, text: `The doctor recommended an additional component (${said}): ${code} scheduled for ${targetDate}` };
+    if (session) {
+      Object.assign(session, { status: session.callAt ? 'scheduled' : 'pending', targetDate, closed: undefined, cancelledAt: null, cancelReason: '', cancelledByName: '' });
+      session.log.push(line);
+      await session.save();
+      return `${code} opened again for ${targetDate}`;
+    }
+    const owner = await ownerOf(patient, stage);
+    await CareSession.create({
+      patient: patient._id, patientName: patient.patientName, patientCode: patient.patientCode || '', phase: stage.number,
+      kind: item.kind, seq: item.seq, code, title: item.title, day: item.day, supplyKey: part.requestId, targetDate,
+      owner: owner.id, ownerName: owner.name, assignee: owner.id, assigneeName: owner.name, log: [line],
+    });
+    return `${code} added for ${targetDate}`;
+  }
+  if (!said && session && C.isOpen(session)) {
+    const details = 'The doctor removed the additional component';
+    Object.assign(session, { status: 'cancelled', cancelledAt: now, cancelReason: details, cancelledByName: by });
+    session.closed = { reason: C.NOT_APPLICABLE, details, missed: false, at: now, byName: by, attempts: C.missedCalls(session).length };
+    (session.reminders || []).forEach((r) => { if (!r.doneAt) Object.assign(r, { doneAt: now, doneByName: by }); });
+    session.log.push({ at: now, byName: by, text: `Closed: ${details}` });
+    await session.save();
+    return `${code} closed`;
+  }
+  return '';
 };
 
 // The first supply of a phase got its medicine start date (Medicine Explanations). A phase whose start date is filled
@@ -222,4 +285,7 @@ const leavesOf = async (userIds, from, to) => {
 };
 const leaveOn = (leaves, userId, day) => (leaves.get(String(userId || '')) || []).find((l) => l.from <= day && l.to >= day) || null;
 
-module.exports = { supplyLengthOf, ownerOf, insertSessions, moveSessions, startCarePlan, continueCarePlan, stampStart, leavesOf, leaveOn, syncCallReminder, foundationSkips, repackFoundation, clinicHolidays };
+module.exports = {
+  supplyLengthOf, ownerOf, insertSessions, moveSessions, startCarePlan, continueCarePlan, stampStart, leavesOf, leaveOn, syncCallReminder, foundationSkips, repackFoundation, clinicHolidays,
+  doctorComponentOf, syncDoctorDay, db,
+};

@@ -43,6 +43,18 @@ test('the foundation week: one a day on consecutive working days from the start 
   assert.deepEqual(C.itemsForPart({ startDate: '2026-11-23', offsetDays: 0, days: 30, skip: ['FU-01'] }).map((i) => i.code).slice(-1), ['FU-01'], 'only foundation codes can be skipped');
 });
 
+test('FCF-08: an 8th foundation day only when the doctor recommended an additional component, after the rest of the week', () => {
+  const week = (doctorDay, skip = []) => C.itemsForPart({ startDate: '2026-11-23', offsetDays: 0, days: 30, skip, doctorDay }).filter((i) => i.kind === 'foundation').map((i) => `${i.code} ${i.targetDate}`);
+  assert.equal(week(false).length, 7, 'no component: the week stays 7 days');
+  assert.deepEqual(week(true).slice(-2), ['FCF-07 2026-11-30', 'FCF-08 2026-12-01']);
+  assert.deepEqual(week(true, ['FCF-04']).slice(-2), ['FCF-07 2026-11-29', 'FCF-08 2026-11-30'], 'a session that does not apply gives its day on');
+  assert.deepEqual(codes(C.itemsForPart({ startDate: '2026-11-23', offsetDays: 30, days: 150, doctorDay: true })).filter((code) => code.startsWith('FCF')), [], 'a later supply has no foundation days');
+  assert.equal(C.PLAN.length, 18, 'FCF-08 is not in the plan of every phase');
+  assert.deepEqual([C.PLAN_BY_CODE['FCF-08'].day, C.PLAN_BY_CODE['FCF-08'].kind], [8, 'foundation']);
+  assert.equal(C.isLegacySession({ code: 'FCF-08', day: 8 }), false);
+  assert.ok(C.isDoctorDay({ code: 'FCF-08' }) && !C.isDoctorDay({ code: 'FCF-07' }));
+});
+
 test('dates count from the start date; a Wednesday moves to Thursday', () => {
   const items = C.itemsForPart({ startDate: '2026-11-20', offsetDays: 0, days: 180 });
   assert.equal(items.find((i) => i.code === 'FS-01').targetDate, '2026-12-05');

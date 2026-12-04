@@ -263,10 +263,66 @@ test('development tracker: no call time or form; the filled tracker uploaded (ca
   assert.deepEqual(done.body.recordRoom, { id: String(record._id), pdfUrl: record.pdfUrl, pdfName: 'Aarav record room.pdf', pages: 3 });
   assert.match(view.log.slice(-1)[0].text, /Tracker uploaded \(2 files, added to the Records Room PDF\) — done: Filled by mother/);
   assert.match((await call(c.completeTracker, { params, files, user: pcc })).error.message, /already done/);
-  assert.match((await call(c.completeTracker, { params: { id: String(aSession()._id) }, files, user: pcc })).error.message, /Only a development tracker/);
+  assert.match((await call(c.completeTracker, { params: { id: String(aSession()._id) }, files, user: pcc })).error.message, /Only a development tracker or FCF-08/);
   // An old tracker with a call time: no call reminder pops up for it.
   const old = aSession({ kind: 'tracker', code: 'DT-01', callAt: new Date(Date.now() + 60000), status: 'scheduled' }).toObject();
   assert.equal(c.remindersOf([old]).length, 0);
+});
+
+test('FCF-08: made only when the doctor recommended an additional component, on the working day after FCF-07', async () => {
+  const C = require('../utils/careSchedule');
+  const [MedicineJob, HrHoliday, Management] = ['MedicineJob', 'HrHoliday', 'AppointmentManagementEntry'].map((name) => require(`../models/${name}`));
+  // The database "is there" (every model it reads is mocked below).
+  mock.method(service.db, 'up', () => true);
+  mock.method(require('../utils/treatmentScope').db, 'ready', () => true);
+  let component = 'Yoga twice a week';
+  const inserted = [];
+  mock.method(CareSession, 'find', () => chain([]));
+  mock.method(CareSession, 'insertMany', async (docs) => { inserted.push(...docs); return docs; });
+  mock.method(MedicineJob, 'findOne', () => chain(null));
+  mock.method(HrHoliday, 'find', () => chain([]));
+  const poAsked = [];
+  mock.method(Management, 'findOne', (filter) => ({ select: async () => { poAsked.push(filter['postCounseling.purchase.values.poNo']); return { postCounseling: { record: { otherComponent: component } } }; } }));
+  const schedule = async () => {
+    inserted.length = 0;
+    const first = { requestId: 'r1', status: 'sent_to_courier', supplyPlan: '1+5', supplyPart: 'first', poNumber: 'PO-1', courier: { status: 'delivered', deliveredAt: new Date('2026-11-18') } };
+    const stage = { number: 1, purchaseOrder: 'PO-1', medicineRequests: [first], transit: { medicineStartDate: new Date('2026-11-20T00:00:00+05:30'), activatedAt: new Date(), explanationDoctor: pcc._id }, markModified() {} };
+    await service.startCarePlan({ patient: { _id: id(), patientName: 'Aarav', patientCode: 'A-1', assignedDoctor: { _id: pcc._id, name: pcc.name } }, stage, user: pcc, firstSave: true });
+    return inserted.filter((s) => s.kind === 'foundation').map((s) => `${s.code}@${s.targetDate}`);
+  };
+  assert.deepEqual((await schedule()).slice(-2), ['FCF-07@2026-11-27', 'FCF-08@2026-11-28']);
+  assert.equal(poAsked[0], 'PO-1', 'the record is found by the phase PO');
+  const fcf08 = inserted.find(C.isDoctorDay);
+  assert.deepEqual([fcf08.kind, fcf08.seq, fcf08.day, fcf08.title], ['foundation', 8, 8, C.DOCTOR_DAY.title]);
+  assert.match(fcf08.log[0].text, /the doctor recommended: Yoga twice a week$/);
+  component = '';
+  assert.equal((await schedule()).length, 7, 'no component: no FCF-08');
+});
+
+test('FCF-08: calls (call time, reschedule) but no form; the upload with a note completes it and goes to the Records Room PDF', async () => {
+  const C = require('../utils/careSchedule');
+  const RecordRoom = require('../models/RecordRoom');
+  const recordRoom = require('./recordRoomController');
+  const doc = aSession({ kind: 'foundation', seq: 8, code: 'FCF-08', title: C.DOCTOR_DAY.title, day: 8, targetDate: '2099-01-05' });
+  const params = { id: String(doc._id) };
+  assert.equal(c.viewOf(doc.toObject()).state, 'needs_time', 'a call is set for it');
+  assert.equal((await call(c.setCallTime, { params, body: { callAt: notWednesday(3).toISOString() }, user: pcc })).error, null);
+  assert.match((await call(c.saveForm, { params, body: { answers: {} }, user: pcc })).error.message, /FCF-08 has no form/);
+  assert.match((await call(c.completeSession, { params, body: { answers: {} }, user: pcc })).error.message, /FCF-08 has no form/);
+
+  mock.method(require('../models/Patient'), 'findById', () => chain({ patientName: 'Aarav', patientCode: 'A-1' }));
+  mock.method(require('../models/AppointmentManagementEntry'), 'find', () => chain([]));
+  const record = new RecordRoom({ patientName: 'Aarav', patientId: 'A-1', documents: [{ url: '/uploads/records/a.jpg', fileName: 'a.jpg' }] });
+  mock.method(record, 'save', async () => record);
+  mock.method(RecordRoom, 'find', async () => [record]);
+  mock.method(recordRoom, 'rebuildPdf', async (r) => { Object.assign(r, { pdfUrl: `/uploads/records/record-room-${r._id}.pdf`, pdfName: 'Aarav record room.pdf', pdfPageCount: r.documents.length }); });
+  assert.match((await call(c.completeUpload, { params, files: [], user: pcc })).error.message, /Upload the photos \/ files of this session/);
+  const done = await call(c.completeUpload, { params, files: [{ filename: '201-yoga.jpg', originalname: 'IMG_9.jpg', mimetype: 'image/jpeg', path: '/tmp/none' }], body: { note: 'Explained the yoga plan to the mother' }, user: pcc });
+  assert.equal(done.error, null);
+  const view = done.body.session;
+  assert.deepEqual([view.status, view.final, view.tracker.note], ['completed', 'Uploaded', 'Explained the yoga plan to the mother']);
+  assert.match(record.documents[1].fileName, /^Doctor-recommended component - FCF-08 Foundation 08 · Doctor-Recommended Component \(\d{4}-\d{2}-\d{2}\)\.jpg$/);
+  assert.match(view.log.slice(-1)[0].text, /^Uploaded \(1 file, added to the Records Room PDF\) — done: Explained/);
 });
 
 test('the Manager gives a session to another person (PCC on leave), and back; the PCC cannot', async () => {

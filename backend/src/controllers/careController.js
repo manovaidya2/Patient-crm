@@ -78,7 +78,7 @@ const viewOf = (s, { now = new Date(), leaves = new Map(), full = false } = {}) 
     calls: (s.attempts || []).length, talked: (s.attempts || []).length - C.missedCalls(s).length,
     lastAttempt: C.missedCalls(s).slice(-1)[0] || null,
     leave: leave ? { ...leave, text: `${s.assigneeName || s.ownerName || 'The PCC'} is on leave${leave.source === 'hr' ? ` (HR, ${leave.status === 'approved' ? 'approved' : 'requested'})` : ''} ${leave.from === leave.to ? leave.from : `${leave.from} to ${leave.to}`}` } : null,
-    final: s.form?.answers?.final || (s.status === 'completed' && (s.tracker?.files?.length || s.tracker?.filledLink) ? 'Tracker filled' : ''), hasDraft: Boolean(s.form?.savedAt) && s.status !== 'completed',
+    final: s.form?.answers?.final || (s.status === 'completed' && (s.tracker?.files?.length || s.tracker?.filledLink) ? (C.isDoctorDay(s) ? 'Uploaded' : 'Tracker filled') : ''), hasDraft: Boolean(s.form?.savedAt) && s.status !== 'completed',
     tracker: s.tracker || null,
     completedAt: s.completedAt, completedByName: s.completedByName || '', missedReason: s.missedReason || '', missedAt: s.missedAt, missedByName: s.missedByName || '',
     cancelReason: s.cancelReason || '', cancelledAt: s.cancelledAt, cancelledByName: s.cancelledByName || '',
@@ -193,9 +193,14 @@ const getSession = asyncHandler(async (req, res) => {
 });
 
 const openOnly = (session) => { if (!C.isOpen(session)) fail(`This session is already ${session.status === 'completed' ? 'done' : session.status}`); };
-// A development tracker has no call time and no form: the filled tracker is uploaded (completeTracker).
+// A development tracker has no call time and no form: the filled tracker is uploaded (completeUpload).
 const NO_CALL_FOR_TRACKER = 'A development tracker has no call time or form: upload the filled tracker (with a note) to complete it';
 const notTracker = (session) => { if (session.kind === 'tracker') fail(NO_CALL_FOR_TRACKER); };
+// FCF-08 (the doctor's additional component) has calls but no form: it is completed by its upload (completeUpload).
+const hasForm = (session) => {
+  notTracker(session);
+  if (C.isDoctorDay(session)) fail(`${session.code} has no form: call the parents, then upload (with a note) to complete it`);
+};
 // A call time: not in the past, not on a Wednesday or a clinic holiday.
 const callTime = async (value) => {
   const problem = C.callTimeProblem(value, new Date(), await require('../utils/careService').clinicHolidays());
@@ -532,7 +537,7 @@ const writeForm = (session, template, body, user) => {
 const saveForm = asyncHandler(async (req, res) => {
   const session = await loadSession(req, { act: true });
   openOnly(session);
-  notTracker(session);
+  hasForm(session);
   const template = templateFor(session);
   const answers = writeForm(session, template, req.body, req.user);
   const sent = await escalate(req, session, template, answers);
@@ -544,7 +549,7 @@ const saveForm = asyncHandler(async (req, res) => {
 const completeSession = asyncHandler(async (req, res) => {
   const session = await loadSession(req, { act: true });
   openOnly(session);
-  notTracker(session);
+  hasForm(session);
   const template = templateFor(session);
   const answers = writeForm(session, template, req.body, req.user);
   const sent = await escalate(req, session, template, answers);
@@ -610,29 +615,35 @@ const uploadNotes = asyncHandler(async (req, res) => {
 // A development tracker (DT-01, DT-02) has no call time and no form. Done = the filled tracker uploaded (one or more
 // photos from the camera, scans or PDFs) with a note; the files also go at the end of the patient's Records Room PDF.
 // (Asked 2026-11-30: this replaced the earlier "tracker sent" time + link of the filled tracker.)
-const trackerOnly = (session) => { if (session.kind !== 'tracker') fail('Only a development tracker is completed this way'); };
+// FCF-08 (the doctor's additional component, asked 2026-12-04) is done the same way, after its calls: the upload with a
+// note completes it. Both keep the upload in `session.tracker`.
+const uploadCompletes = (session) => session.kind === 'tracker' || C.isDoctorDay(session);
+const uploadOnly = (session) => { if (!uploadCompletes(session)) fail('Only a development tracker or FCF-08 is completed this way'); };
 const plainOf = (value) => (value?.toObject ? value.toObject() : value || {});
-// @route POST /api/care/sessions/:id/tracker  (multipart "files" + "note")  - completes the tracker.
-const completeTracker = asyncHandler(async (req, res) => {
+// @route POST /api/care/sessions/:id/upload-complete (and /tracker)  (multipart "files" + "note")  - completes it.
+const completeUpload = asyncHandler(async (req, res) => {
   const files = req.files || [];
   let session;
   try {
     session = await loadSession(req, { act: true });
-    trackerOnly(session);
+    uploadOnly(session);
     openOnly(session);
   } catch (error) { await removeUploads(files); throw error; }
-  if (!files.length) fail('Upload the filled tracker: take its photos or choose the file');
+  const doctorDay = C.isDoctorDay(session);
+  if (!files.length) fail(doctorDay ? 'Upload the photos / files of this session to complete it' : 'Upload the filled tracker: take its photos or choose the file');
   await onlyImagesOrPdf(files);
   const said = text(req.body?.note, 3000);
   const now = new Date();
-  const record = await addToRecordRoom({ session, files, label: `Development tracker - ${session.code} ${session.title} (${C.dayOf(now)})`, user: req.user, now });
+  const label = `${doctorDay ? 'Doctor-recommended component' : 'Development tracker'} - ${session.code} ${session.title} (${C.dayOf(now)})`;
+  const record = await addToRecordRoom({ session, files, label, user: req.user, now });
   session.tracker = {
     ...plainOf(session.tracker), note: said,
-    files: files.map((file, i) => ({ url: `/uploads/records/${file.filename}`, fileName: file.originalname || `${session.code} tracker ${i + 1}`, mimeType: file.mimetype })),
+    files: files.map((file, i) => ({ url: `/uploads/records/${file.filename}`, fileName: file.originalname || `${session.code} ${doctorDay ? 'upload' : 'tracker'} ${i + 1}`, mimeType: file.mimetype })),
     recordRoom: record._id, recordRoomPdf: record.pdfUrl, pdfPageCount: record.pdfPageCount, filledAt: now, filledByName: req.user.name,
   };
   Object.assign(session, { status: 'completed', completedAt: now, completedBy: req.user._id, completedByName: req.user.name });
-  note(session, req.user, `Tracker uploaded (${files.length} file${files.length === 1 ? '' : 's'}, added to the Records Room PDF) — done${said ? `: ${said.slice(0, 200)}` : ''}`);
+  if (doctorDay && !session.callAt) session.callAt = now;
+  note(session, req.user, `${doctorDay ? 'Uploaded' : 'Tracker uploaded'} (${files.length} file${files.length === 1 ? '' : 's'}, added to the Records Room PDF) — done${said ? `: ${said.slice(0, 200)}` : ''}`);
   await respond(req, res, session, { recordRoom: recordRoomOf(record) });
 });
 
@@ -859,5 +870,6 @@ module.exports = {
   calendar, markLeave, removeLeave,
   sessionPhoneCalls, sessionCallRecording,
   listSessions, patientSessions, getSession, setCallTime, reschedule, addAttempt, markMissed, cancelSession, reopenSession, listStaff, assignSession,
-  saveForm, completeSession, closeSession, careWork, viewOf, MISSED_REASONS, CLOSE_REASONS, ATTEMPT_LABEL, myReminders, remindersOf, completeTracker,
+  saveForm, completeSession, closeSession, careWork, viewOf, MISSED_REASONS, CLOSE_REASONS, ATTEMPT_LABEL, myReminders, remindersOf, completeUpload,
+  completeTracker: completeUpload,
 };

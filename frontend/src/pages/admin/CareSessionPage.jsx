@@ -33,6 +33,10 @@ const TABS = [
 ];
 // A development tracker has no form and no call time: its own tab instead (upload the filled tracker with a note).
 const TRACKER_TABS = [['tracker', 'Tracker', ClipboardCheck], ...TABS.filter(([key]) => !['form', 'reschedule'].includes(key))];
+// FCF-08 (the doctor's additional component, only when the doctor recommended one): no form, only the calls and the
+// upload (with a note) that completes it. It uses the tracker's upload panel.
+const DOCTOR_DAY = 'FCF-08';
+const DOCTOR_DAY_TABS = [['tracker', 'Upload', Upload], ...TABS.filter(([key]) => ['calls', 'reschedule', 'history'].includes(key))];
 const TRACKER_MAX_FILES = 20;
 const TRACKER_TYPES = /^(image\/|application\/pdf$)/;
 const input = 'mt-1 w-full rounded-lg border border-cardline bg-white px-2.5 py-1.5 text-[13px] outline-none focus:border-sage';
@@ -100,7 +104,9 @@ export default function CareSessionPage() {
 
   const s = data?.session;
   const isTracker = s?.kind === 'tracker';
-  const tabs = isTracker ? TRACKER_TABS : TABS;
+  const isDoctorDay = s?.code === DOCTOR_DAY;
+  const tabs = isTracker ? TRACKER_TABS : isDoctorDay ? DOCTOR_DAY_TABS : TABS;
+  const doctorComponent = data?.context?.values?.doctorComponent || '';
   const shownTab = tabs.some(([key]) => key === tab) ? tab : tabs[0][0];
   const isOpen = s && ['pending', 'scheduled'].includes(s.status);
   const canAct = Boolean(data?.canAct) && isOpen;
@@ -229,18 +235,18 @@ export default function CareSessionPage() {
     const ok = picked.filter((file) => TRACKER_TYPES.test(file.type));
     if (ok.length < picked.length) setError('Only photos / images or PDF files');
     const room = TRACKER_MAX_FILES - trackerFiles.length;
-    if (ok.length > room) setError(`Up to ${TRACKER_MAX_FILES} files for one tracker`);
+    if (ok.length > room) setError(`Up to ${TRACKER_MAX_FILES} files at a time`);
     const added = ok.slice(0, Math.max(room, 0)).map((file) => ({ file, key: `${file.name}-${file.size}-${file.lastModified}-${Math.random()}`, preview: file.type.startsWith('image/') ? URL.createObjectURL(file) : '' }));
     if (added.length) setTrackerFiles((current) => [...current, ...added]);
   };
   const removeTrackerFile = (key) => setTrackerFiles((current) => current.filter((f) => { if (f.key === key && f.preview) URL.revokeObjectURL(f.preview); return f.key !== key; }));
   const submitTracker = async () => {
-    if (!trackerFiles.length) { setError('Take the photos of the filled tracker or choose its file'); top(); return; }
+    if (!trackerFiles.length) { setError(isDoctorDay ? 'Take the photos or choose the files to upload' : 'Take the photos of the filled tracker or choose its file'); top(); return; }
     const body = new FormData();
     trackerFiles.forEach(({ file }) => body.append('files', file));
     body.append('note', trackerNote);
     setUploading(true);
-    const res = await run(() => api.post(`/care/sessions/${id}/tracker`, body), 'Tracker uploaded — done, and added to the Records Room PDF');
+    const res = await run(() => api.post(`/care/sessions/${id}/upload-complete`, body), `${isDoctorDay ? 'Uploaded' : 'Tracker uploaded'} — done, and added to the Records Room PDF`);
     setUploading(false);
     if (res) { clearTrackerFiles(); setTrackerNote(''); if (res.recordRoom) setLastRecord(res.recordRoom); }
   };
@@ -291,7 +297,7 @@ export default function CareSessionPage() {
           </p>
         )}
         {s.leave && <p className="mt-2 flex items-center gap-2 rounded-lg bg-[#FFF7E8] px-3 py-1.5 text-[12.5px] font-semibold text-[#7A4A06]"><UserX size={14} />{s.leave.text}{data.canManage ? ' — give it to someone else with Reassign in Call details' : ' — the Manager will assign it to someone else'}</p>}
-        {s.state === 'alert' && <p className="mt-2 flex items-center gap-2 rounded-lg bg-[#FDECEC] px-3 py-1.5 text-[12.5px] font-bold text-[#8A1C25]"><AlertTriangle size={14} />Rescheduled twice already — now fill the Form and complete it, or Close it above (with the reason).</p>}
+        {s.state === 'alert' && <p className="mt-2 flex items-center gap-2 rounded-lg bg-[#FDECEC] px-3 py-1.5 text-[12.5px] font-bold text-[#8A1C25]"><AlertTriangle size={14} />Rescheduled twice already — now {isDoctorDay ? 'upload and complete it' : 'fill the Form and complete it'}, or Close it above (with the reason).</p>}
         {s.status === 'completed' && <p className="mt-2 text-[12.5px] font-semibold text-[#1F4F3D]">Done by {s.completedByName} · {fmtAt(s.completedAt)}{s.final ? ` · ${s.final}` : ''}</p>}
         {['missed', 'cancelled'].includes(s.status) && (
           <div className={`mt-2 rounded-lg border px-3 py-2 text-[12.5px] ${s.status === 'missed' ? 'border-[#B4232F]/30 bg-[#FDF0F0] text-[#8A1C25]' : 'border-cardline bg-[#FAF8F2] text-charcoal/75'}`}>
@@ -327,10 +333,16 @@ export default function CareSessionPage() {
       {/* Development tracker: the filled tracker's photos (camera, one page at a time) or files with a note complete it;
           the files also go to the end of the patient's Records Room PDF. */}
       {shownTab === 'tracker' && (
-        <Panel title="Development tracker">
+        <Panel title={isDoctorDay ? 'Doctor-recommended additional component' : 'Development tracker'}>
+          {isDoctorDay && (
+            <div className="rounded-lg border border-[#FDBA74] bg-[#FFF7ED] px-3 py-2 text-[13px]">
+              <p className="text-[11px] font-bold uppercase text-[#9A3412]">The doctor recommended</p>
+              <p className="mt-0.5 whitespace-pre-line font-semibold text-charcoal">{doctorComponent || 'Not in the post-counselling record any more (the doctor removed it).'}</p>
+            </div>
+          )}
           {s.status === 'completed' && (s.tracker?.files?.length || s.tracker?.filledLink) ? (
             <div className="space-y-3">
-              <p className="text-[13px] font-semibold text-[#1F4F3D]">Tracker uploaded by {s.tracker.filledByName || s.completedByName} · {fmtAt(s.tracker.filledAt || s.completedAt)}</p>
+              <p className="text-[13px] font-semibold text-[#1F4F3D]">{isDoctorDay ? 'Uploaded' : 'Tracker uploaded'} by {s.tracker.filledByName || s.completedByName} · {fmtAt(s.tracker.filledAt || s.completedAt)}</p>
               {s.tracker.note && (
                 <div className="rounded-lg border border-cardline bg-[#FAF8F2] px-3 py-2 text-[13px]">
                   <p className="text-[11px] font-bold uppercase text-charcoal/55">Note</p>
@@ -343,7 +355,7 @@ export default function CareSessionPage() {
                     <li key={f.url} className="overflow-hidden rounded-lg border border-cardline bg-white">
                       <a href={fileUrl(f.url)} target="_blank" rel="noreferrer" className="block bg-[#FAF8F2]">
                         {String(f.mimeType).startsWith('image/') || /\.(jpe?g|png|webp|gif)$/i.test(f.url)
-                          ? <img src={fileUrl(f.url)} alt={`Tracker page ${i + 1}`} loading="lazy" className="h-40 w-full object-contain" />
+                          ? <img src={fileUrl(f.url)} alt={`${isDoctorDay ? 'Upload' : 'Tracker page'} ${i + 1}`} loading="lazy" className="h-40 w-full object-contain" />
                           : <span className="flex h-40 items-center justify-center gap-2 text-[13px] font-bold text-charcoal/60"><FileText size={22} />PDF</span>}
                       </a>
                       <p className="truncate px-2.5 py-1.5 text-[12px] font-semibold text-charcoal" title={f.fileName}>{i + 1}. {f.fileName}</p>
@@ -359,12 +371,14 @@ export default function CareSessionPage() {
             </div>
           ) : canAct ? (
             <div className="space-y-3">
-              <p className="text-[12.5px] text-charcoal/65">Upload the filled tracker to complete it: take a photo of each page with the camera (as many as needed) or choose the files (photos / scans / PDF), and write a note. The files are also added at the end of this patient's Records Room PDF.</p>
+              <p className="text-[12.5px] text-charcoal/65">{isDoctorDay
+                ? <>Call the parents about this (Call details tab), then upload to complete it: take photos with the camera (as many as needed) or choose the files (photos / scans / PDF), and write a note. The files are also added at the end of this patient's Records Room PDF.</>
+                : <>Upload the filled tracker to complete it: take a photo of each page with the camera (as many as needed) or choose the files (photos / scans / PDF), and write a note. The files are also added at the end of this patient's Records Room PDF.</>}</p>
               {s.tracker?.sentAt && <p className="text-[12px] text-charcoal/55">Earlier recorded: tracker sent {fmtAt(s.tracker.sentAt)}</p>}
               <div className="text-[12px] font-bold">
                 <span>Note</span>
                 <div className="relative">
-                  <textarea rows={4} className={`${input} pr-12`} placeholder="e.g. Filled by the mother; what changed since the last tracker" value={trackerNote} onChange={(e) => setTrackerNote(e.target.value)} />
+                  <textarea rows={4} className={`${input} pr-12`} placeholder={isDoctorDay ? 'e.g. Explained to the mother; she will start from Monday' : 'e.g. Filled by the mother; what changed since the last tracker'} value={trackerNote} onChange={(e) => setTrackerNote(e.target.value)} />
                   <DictationButton value={trackerNote} onChange={setTrackerNote} className="absolute bottom-2 right-2" />
                 </div>
               </div>
@@ -394,11 +408,11 @@ export default function CareSessionPage() {
               )}
               <div className="flex flex-wrap items-center justify-end gap-2">
                 {uploading && <span className="mr-auto text-[12.5px] font-semibold text-charcoal/60">Uploading and adding to the Records Room PDF…</span>}
-                <Button disabled={busy || uploading || !trackerFiles.length} onClick={submitTracker}><CheckCircle2 size={14} className="mr-1 inline" />{uploading ? 'Uploading…' : 'Upload & complete tracker'}</Button>
+                <Button disabled={busy || uploading || !trackerFiles.length} onClick={submitTracker}><CheckCircle2 size={14} className="mr-1 inline" />{uploading ? 'Uploading…' : isDoctorDay ? 'Upload & complete' : 'Upload & complete tracker'}</Button>
               </div>
             </div>
           ) : (
-            <Empty>{isOpen ? 'The filled tracker has not been uploaded yet.' : 'This tracker is closed.'}</Empty>
+            <Empty>{isOpen ? (isDoctorDay ? 'Nothing uploaded yet.' : 'The filled tracker has not been uploaded yet.') : `This ${isDoctorDay ? 'session' : 'tracker'} is closed.`}</Empty>
           )}
         </Panel>
       )}

@@ -34,8 +34,10 @@ router.post('/sessions/:id/reassign-request', c.requestReassign);
 router.post('/sessions/:id/reassign-request/decline', c.declineReassign);
 router.put('/sessions/:id/form', c.saveForm);
 router.post('/sessions/:id/complete', c.completeSession);
-// Development tracker: the filled tracker's photos / scans / PDFs with a note complete it (and go to the Records Room PDF).
-router.post('/sessions/:id/tracker', uploadRecordRoomImages.array('files', 20), optimizeRecordRoomImages, c.completeTracker);
+// Development tracker and FCF-08 (the doctor's additional component): photos / scans / PDFs with a note complete it (and
+// go to the Records Room PDF). /tracker is the earlier name of the same step.
+router.post('/sessions/:id/upload-complete', uploadRecordRoomImages.array('files', 20), optimizeRecordRoomImages, c.completeUpload);
+router.post('/sessions/:id/tracker', uploadRecordRoomImages.array('files', 20), optimizeRecordRoomImages, c.completeUpload);
 router.post('/sessions/:id/reminders', c.addReminder);
 // Handwritten notes: photos / scans / PDFs, added to the patient's Records Room PDF.
 router.post('/sessions/:id/notes', uploadRecordRoomImages.array('files', 10), optimizeRecordRoomImages, c.uploadNotes);
