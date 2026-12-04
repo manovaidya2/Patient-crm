@@ -325,6 +325,51 @@ test('FCF-08: calls (call time, reschedule) but no form; the upload with a note 
   assert.match(view.log.slice(-1)[0].text, /^Uploaded \(1 file, added to the Records Room PDF\) — done: Explained/);
 });
 
+test("query follow-up: the patient's PCC makes one by hand (what to confirm + the day); it has the call and the confirmation, no form", async () => {
+  const C = require('../utils/careSchedule');
+  const other = { _id: id(), name: 'PCC Other', role: 'assistant_doctor' };
+  const patient = { _id: id(), patientName: 'Aarav', patientCode: 'A-1', assignedDoctor: pcc._id, stages: [{ number: 1, carePlan: { parts: [{ startDate: '2026-11-20', offsetDays: 0, days: 180 }] } }] };
+  const fu02 = { _id: id(), kind: 'followup', seq: 2, code: 'FU-02', owner: pcc._id, ownerName: pcc.name, assignee: pcc._id };
+  mock.method(require('../models/Patient'), 'findById', () => chain(patient));
+  mock.method(CareSession, 'find', () => chain([fu02, { _id: id(), kind: 'query', seq: 1, code: 'QF-01', owner: pcc._id, ownerName: pcc.name, assignee: pcc._id }]));
+  mock.method(CareSession, 'findOne', () => chain({ _id: fu02._id, code: 'FU-02' }));
+  mock.method(CareSession.prototype, 'save', async function save() { return this; });
+  const day = C.dayOf(notWednesday(3));
+  let wed = 1; while (C.weekdayOf(C.addDays(C.dayOf(new Date()), wed)) !== 3) wed += 1;
+  const make = (body, user = pcc) => call(c.createQuery, { params: { patientId: String(patient._id) }, body: { phase: 1, topic: 'medicine', note: 'M3 stopped for fever - check it is started again', dueDate: day, ...body }, user });
+  assert.equal((await make({}, other)).error.statusCode, 403, 'another PCC cannot make one for this patient');
+  assert.match((await make({ topic: 'x' })).error.message, /what to confirm/);
+  assert.match((await make({ note: ' ' })).error.message, /Write what to confirm/);
+  assert.match((await make({ dueDate: C.addDays(C.dayOf(new Date()), -1) })).error.message, /past/);
+  assert.match((await make({ dueDate: C.addDays(C.dayOf(new Date()), wed) })).error.message, /closed that day/);
+
+  const made = await make({ fromSession: String(fu02._id) });
+  assert.equal(made.error, null);
+  assert.equal(made.status, 201);
+  const q = made.body.session;
+  assert.deepEqual([q.kind, q.code, q.title, q.targetDate, q.status, q.assigneeName, q.state], ['query', 'QF-02', 'Query Follow-up 02', day, 'pending', pcc.name, 'needs_time']);
+  assert.equal(q.day, C.diffDays(day, '2026-11-20') + 1, 'the day of the phase');
+  assert.deepEqual([q.query.topic, q.query.topicLabel, q.query.fromCode], ['medicine', 'Stopped medicine started again', 'FU-02']);
+  assert.match(q.log[0].text, /^Query follow-up made \(from FU-02\) for .*: Stopped medicine started again — M3 stopped/);
+  const timed = (await make({ callAt: notWednesday(3).toISOString() })).body.session;
+  assert.deepEqual([timed.status, timed.reminders.map((r) => r.kind)], ['scheduled', ['call']]);
+});
+
+test('query follow-up: confirmed yes / partly / no (details needed unless yes) completes it; the form steps are refused', async () => {
+  const doc = aSession({ kind: 'query', seq: 1, code: 'QF-01', title: 'Query Follow-up 01', day: 25, query: { topic: 'medicine', topicLabel: 'Stopped medicine started again', note: 'M3 stopped', byName: pcc.name } });
+  const params = { id: String(doc._id) };
+  assert.match((await call(c.completeSession, { params, body: { answers: {} }, user: pcc })).error.message, /query follow-up has no form/);
+  assert.match((await call(c.confirmQuery, { params, body: {}, user: pcc })).error.message, /Yes \/ Partly \/ No/);
+  assert.match((await call(c.confirmQuery, { params, body: { result: 'no' }, user: pcc })).error.message, /Write the details/);
+  const done = await call(c.confirmQuery, { params, body: { result: 'no', note: ' Mother forgot; will start tomorrow ' }, user: pcc });
+  assert.equal(done.error, null);
+  const view = done.body.session;
+  assert.deepEqual([view.status, view.final, view.confirmation.note, view.completedByName], ['completed', 'No — not started', 'Mother forgot; will start tomorrow', pcc.name]);
+  assert.ok(view.callAt, 'the call time is the confirmation time when none was set');
+  assert.match((await call(c.confirmQuery, { params, body: { result: 'yes' }, user: pcc })).error.message, /already done/);
+  assert.match((await call(c.confirmQuery, { params: { id: String(aSession()._id) }, body: { result: 'yes' }, user: pcc })).error.message, /Only a query follow-up/);
+});
+
 test('the Manager gives a session to another person (PCC on leave), and back; the PCC cannot', async () => {
   const doc = aSession();
   const cover = { _id: id(), name: 'PCC Cover', role: 'assistant_doctor', isActive: true };

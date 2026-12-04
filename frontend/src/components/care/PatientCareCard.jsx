@@ -1,15 +1,19 @@
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertTriangle, CalendarHeart, UserX } from 'lucide-react';
+import { AlertTriangle, CalendarHeart, MessageSquarePlus, UserX } from 'lucide-react';
 import useApiQuery from '../../api/useApiQuery.js';
 import { KIND_STYLE, STATE_STYLE, fmtAt, fmtDay } from './careUi.js';
+import QueryFollowupForm from './QueryFollowupForm.jsx';
 
 const lengthText = (days) => (days % 30 === 0 ? `${days / 30} month${days === 30 ? '' : 's'}` : `${days} days`);
 
 // Patient page: the Care Schedule of each phase - the 13 sessions from the medicine start date (only those the
 // medicine covers so far), where each stands, and the form of each one. Nothing shows for a patient without it.
+// The patient's PCC (and Admin / Manager / Doctor) makes a query follow-up for a phase here (what to confirm on a call).
 export default function PatientCareCard({ patientId }) {
   const { data } = useApiQuery(`/care/patients/${patientId}`, {}, { enabled: Boolean(patientId) });
   const navigate = useNavigate();
+  const [adding, setAdding] = useState(null);
   const phases = data?.phases || [];
   if (!phases.length) return null;
   return (
@@ -21,11 +25,21 @@ export default function PatientCareCard({ patientId }) {
       <div className="space-y-4 p-3">
         {phases.map((phase) => (
           <div key={phase.phase}>
-            <p className="mb-1.5 text-[12.5px] text-charcoal/65">
+            <div className="mb-1.5 flex flex-wrap items-start justify-between gap-2">
+            <p className="min-w-0 text-[12.5px] text-charcoal/65">
               <b className="text-charcoal">Phase {phase.phase}</b>
               {phase.plan?.parts?.map((p, i) => <span key={i}> · Supply {i + 1}: {lengthText(p.days)} from {fmtDay(p.startDate)}{p.poNumber ? ` (${p.poNumber})` : ''}</span>)}
               {phase.plan && phase.plan.coveredDays < phase.plan.phaseDays && <span className="text-[#9A5B00]"> · days {phase.plan.coveredDays + 1}–{phase.plan.phaseDays} come with the next supply</span>}
             </p>
+            {phase.canAddQuery && adding !== phase.phase && (
+              <button type="button" onClick={() => setAdding(phase.phase)} className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#C02669]/40 bg-white px-2.5 py-1 text-[12px] font-bold text-[#8A1C4F] hover:bg-[#FFF8FB]"><MessageSquarePlus size={13} />Query follow-up</button>
+            )}
+            </div>
+            {adding === phase.phase && (
+              <div className="mb-2">
+                <QueryFollowupForm patientId={patientId} phase={phase.phase} topics={data?.queryTopics} onCancel={() => setAdding(null)} onDone={(made) => { setAdding(null); if (made?.id) navigate(`/admin/care-schedule/session/${made.id}`); }} />
+              </div>
+            )}
             <div className="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-3">
               {phase.sessions.map((s) => {
                 const kind = KIND_STYLE[s.kind] || KIND_STYLE.followup;

@@ -18,6 +18,9 @@ router.post('/convert', c.convertRun);
 router.post('/leaves', c.markLeave);
 router.delete('/leaves/:id', c.removeLeave);
 router.get('/patients/:patientId', c.patientSessions);
+// Query follow-up: made by hand by the PCC (what to confirm on a call); confirmed (yes / partly / no + details) = done.
+router.post('/patients/:patientId/query', c.createQuery);
+router.post('/sessions/:id/confirm', c.confirmQuery);
 router.get('/sessions/:id', c.getSession);
 router.patch('/sessions/:id/call', c.setCallTime);
 router.post('/sessions/:id/reschedule', c.reschedule);

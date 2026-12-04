@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlarmClock, AlertTriangle, Bell, CalendarClock, Camera, FileText, NotebookPen, Upload, CheckCircle2, ClipboardList, History, Link2, Phone, Loader2, PhoneCall, PhoneOff, RotateCcw, Save, Smartphone, Stethoscope,
-  UserRoundCog, UserX, X, XCircle, ClipboardCheck,
+  UserRoundCog, UserX, X, XCircle, ClipboardCheck, MessageSquarePlus,
 } from 'lucide-react';
 import api from '../../api/axios.js';
 import useLiveEvent from '../../api/useLiveEvent.js';
@@ -12,6 +12,7 @@ import CareForm, { withContext } from '../../components/care/CareForm.jsx';
 import CallRecording from '../../components/calls/CallRecording.jsx';
 import ChatQueries from '../../components/teamChat/ChatQueries.jsx';
 import { KIND_STYLE, STATE_STYLE, fmtAt, fmtDay } from '../../components/care/careUi.js';
+import QueryFollowupForm from '../../components/care/QueryFollowupForm.jsx';
 
 const errorText = (error) => error?.response?.data?.message || error?.message || 'Something went wrong';
 const wednesday = (value) => value && new Date(value).getDay() === 3;
@@ -37,6 +38,8 @@ const TRACKER_TABS = [['tracker', 'Tracker', ClipboardCheck], ...TABS.filter(([k
 // upload (with a note) that completes it. It uses the tracker's upload panel.
 const DOCTOR_DAY = 'FCF-08';
 const DOCTOR_DAY_TABS = [['tracker', 'Upload', Upload], ...TABS.filter(([key]) => ['calls', 'reschedule', 'history'].includes(key))];
+// Query follow-up (made by hand by the PCC): only the call and the confirmation (yes / partly / no + details).
+const QUERY_TABS = [['confirm', 'Confirmation', CheckCircle2], ...TABS.filter(([key]) => ['calls', 'reschedule', 'history'].includes(key))];
 const TRACKER_MAX_FILES = 20;
 const TRACKER_TYPES = /^(image\/|application\/pdf$)/;
 const input = 'mt-1 w-full rounded-lg border border-cardline bg-white px-2.5 py-1.5 text-[13px] outline-none focus:border-sage';
@@ -64,6 +67,9 @@ export default function CareSessionPage() {
   const [fields, setFields] = useState({});
   const [staff, setStaff] = useState([]);
   const [closing, setClosing] = useState(false);
+  // "Query follow-up": a new one made from this session (what the parents asked here, to confirm on a later call).
+  const [addingQuery, setAddingQuery] = useState(false);
+  const navigate = useNavigate();
   const [uploading, setUploading] = useState(false);
   const [lastRecord, setLastRecord] = useState(null);
   // Development tracker: the photos / files picked for the upload (with a preview) and the note, until it is uploaded.
@@ -105,7 +111,8 @@ export default function CareSessionPage() {
   const s = data?.session;
   const isTracker = s?.kind === 'tracker';
   const isDoctorDay = s?.code === DOCTOR_DAY;
-  const tabs = isTracker ? TRACKER_TABS : isDoctorDay ? DOCTOR_DAY_TABS : TABS;
+  const isQuery = s?.kind === 'query';
+  const tabs = isTracker ? TRACKER_TABS : isDoctorDay ? DOCTOR_DAY_TABS : isQuery ? QUERY_TABS : TABS;
   const doctorComponent = data?.context?.values?.doctorComponent || '';
   const shownTab = tabs.some(([key]) => key === tab) ? tab : tabs[0][0];
   const isOpen = s && ['pending', 'scheduled'].includes(s.status);
@@ -274,9 +281,18 @@ export default function CareSessionPage() {
           <div className="text-right">
             <span className={`inline-block rounded-full px-3 py-1 text-xs font-bold ${STATE_STYLE[s.state] || ''}`}>{s.stateLabel}</span>
             <p className="mt-1 text-[12.5px] text-charcoal/70">{isTracker ? <>Tracker: <b>{s.tracker?.files?.length ? 'uploaded' : s.tracker?.filledLink ? 'filled (link)' : 'not uploaded yet'}</b></> : <>Call: <b>{s.callAt ? fmtAt(s.callAt) : 'not set'}</b></>}</p>
-            {canAct && <Button size="sm" variant="outline" className="mt-2 border-[#B4232F]/40 text-[#8A1C25]" onClick={() => setClosing(!closing)}><XCircle size={14} className="mr-1 inline" />{closing ? 'Keep open' : 'Close'}</Button>}
+            <div className="mt-2 flex flex-wrap justify-end gap-2">
+              {data.canAct && <Button size="sm" variant="outline" className="border-[#C02669]/40 text-[#8A1C4F]" onClick={() => setAddingQuery(!addingQuery)}><MessageSquarePlus size={14} className="mr-1 inline" />Query follow-up</Button>}
+              {canAct && <Button size="sm" variant="outline" className="border-[#B4232F]/40 text-[#8A1C25]" onClick={() => setClosing(!closing)}><XCircle size={14} className="mr-1 inline" />{closing ? 'Keep open' : 'Close'}</Button>}
+            </div>
           </div>
         </div>
+        {addingQuery && (
+          <div className="mt-3">
+            <QueryFollowupForm patientId={s.patientId} phase={s.phase} fromSession={s.id} fromCode={s.code} topics={data.queryTopics} onCancel={() => setAddingQuery(false)}
+              onDone={(made) => { setAddingQuery(false); if (made?.id) navigate(`/admin/care-schedule/session/${made.id}`); }} />
+          </div>
+        )}
         {canAct && closing && (
           <div className="mt-3 space-y-2 rounded-lg border border-[#B4232F]/25 bg-[#FFFAFA] p-3">
             <p className="text-[12.5px] font-bold text-[#8A1C25]">Close this {s.kindLabel?.toLowerCase() || 'session'}</p>
@@ -297,7 +313,7 @@ export default function CareSessionPage() {
           </p>
         )}
         {s.leave && <p className="mt-2 flex items-center gap-2 rounded-lg bg-[#FFF7E8] px-3 py-1.5 text-[12.5px] font-semibold text-[#7A4A06]"><UserX size={14} />{s.leave.text}{data.canManage ? ' — give it to someone else with Reassign in Call details' : ' — the Manager will assign it to someone else'}</p>}
-        {s.state === 'alert' && <p className="mt-2 flex items-center gap-2 rounded-lg bg-[#FDECEC] px-3 py-1.5 text-[12.5px] font-bold text-[#8A1C25]"><AlertTriangle size={14} />Rescheduled twice already — now {isDoctorDay ? 'upload and complete it' : 'fill the Form and complete it'}, or Close it above (with the reason).</p>}
+        {s.state === 'alert' && <p className="mt-2 flex items-center gap-2 rounded-lg bg-[#FDECEC] px-3 py-1.5 text-[12.5px] font-bold text-[#8A1C25]"><AlertTriangle size={14} />Rescheduled twice already — now {isDoctorDay ? 'upload and complete it' : isQuery ? 'confirm it (Confirmation)' : 'fill the Form and complete it'}, or Close it above (with the reason).</p>}
         {s.status === 'completed' && <p className="mt-2 text-[12.5px] font-semibold text-[#1F4F3D]">Done by {s.completedByName} · {fmtAt(s.completedAt)}{s.final ? ` · ${s.final}` : ''}</p>}
         {['missed', 'cancelled'].includes(s.status) && (
           <div className={`mt-2 rounded-lg border px-3 py-2 text-[12.5px] ${s.status === 'missed' ? 'border-[#B4232F]/30 bg-[#FDF0F0] text-[#8A1C25]' : 'border-cardline bg-[#FAF8F2] text-charcoal/75'}`}>
@@ -413,6 +429,45 @@ export default function CareSessionPage() {
             </div>
           ) : (
             <Empty>{isOpen ? (isDoctorDay ? 'Nothing uploaded yet.' : 'The filled tracker has not been uploaded yet.') : `This ${isDoctorDay ? 'session' : 'tracker'} is closed.`}</Empty>
+          )}
+        </Panel>
+      )}
+
+      {/* Query follow-up: what to confirm, then what the parents said (yes / partly / no + details) completes it. */}
+      {shownTab === 'confirm' && isQuery && (
+        <Panel title="Query follow-up — confirmation">
+          <div className="rounded-lg border border-[#C02669]/25 bg-[#FFF8FB] px-3 py-2 text-[13px]">
+            <p className="text-[11px] font-bold uppercase text-[#8A1C4F]">To confirm · {s.query?.topicLabel || 'Other'}</p>
+            <p className="mt-0.5 whitespace-pre-line font-semibold text-charcoal">{s.query?.note || '—'}</p>
+            <p className="mt-1 text-[11.5px] text-charcoal/55">Made by {s.query?.byName || '—'} · {fmtAt(s.query?.at)}{s.query?.fromSession ? <> · from <Link to={`/admin/care-schedule/session/${s.query.fromSession}`} className="font-bold text-[#1F5F4A] underline">{s.query.fromCode || 'session'}</Link></> : ''}</p>
+          </div>
+          {s.status === 'completed' && s.confirmation ? (
+            <div className={`rounded-lg border px-3 py-2 text-[13px] ${s.confirmation.result === 'yes' ? 'border-[#1F5F4A]/30 bg-[#F2F7F4]' : 'border-[#C2780C]/30 bg-[#FFF7E8]'}`}>
+              <p className="font-bold text-charcoal">{s.confirmation.label}</p>
+              {s.confirmation.note && <p className="mt-0.5 whitespace-pre-line text-charcoal/80">{s.confirmation.note}</p>}
+              <p className="mt-1 text-[11.5px] text-charcoal/55">{s.confirmation.byName} · {fmtAt(s.confirmation.at)}</p>
+            </div>
+          ) : canAct ? (
+            <div className="space-y-3">
+              <p className="text-[12.5px] text-charcoal/65">Call the parents (Call details tab records the calls), then choose what they said. The details are needed when it is not fully being done.</p>
+              <div className="flex flex-wrap gap-1.5">
+                {Object.entries(data.queryResults || {}).map(([key, label]) => (
+                  <button key={key} type="button" aria-pressed={fields.qResult === key} onClick={() => set('qResult', key)} className={`rounded-full border px-3 py-1 text-[12.5px] font-semibold ${fields.qResult === key ? (key === 'yes' ? 'border-[#1F5F4A] bg-[#1F5F4A] text-white' : 'border-[#C2780C] bg-[#C2780C] text-white') : 'border-cardline bg-white text-charcoal/75'}`}>{label}</button>
+                ))}
+              </div>
+              <div className="text-[12px] font-bold">
+                <span>Details{fields.qResult && fields.qResult !== 'yes' && <span className="text-[#B4232F]"> *</span>}</span>
+                <div className="relative">
+                  <textarea rows={3} className={`${input} pr-12`} placeholder="What the parents said — what is being done, what is not and why" value={fields.qNote || ''} onChange={(e) => set('qNote', e.target.value)} />
+                  <DictationButton value={fields.qNote || ''} onChange={(v) => set('qNote', v)} className="absolute bottom-2 right-2" />
+                </div>
+              </div>
+              <div className="flex justify-end">
+                <Button disabled={busy || !fields.qResult} onClick={() => run(() => api.post(`/care/sessions/${id}/confirm`, { result: fields.qResult, note: fields.qNote || '' }), 'Confirmed — query follow-up done')}><CheckCircle2 size={14} className="mr-1 inline" />Save &amp; complete</Button>
+              </div>
+            </div>
+          ) : (
+            <Empty>{isOpen ? 'Not confirmed yet.' : 'This query follow-up is closed.'}</Empty>
           )}
         </Panel>
       )}

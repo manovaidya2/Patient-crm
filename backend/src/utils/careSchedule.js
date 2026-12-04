@@ -18,8 +18,9 @@ const { supplyOption } = require('../constants/supplyPlans');
 const PHASE_DAYS = 180;
 const RESCHEDULE_LIMIT = 2;
 const OFF_WEEKDAYS = [3]; // Wednesday
-const KIND_LABEL = { foundation: 'Foundation Session', followup: 'Medical Follow-up', family: 'Family Session', tracker: 'Development Tracker' };
-const PREFIX = { foundation: 'FCF', followup: 'FU', family: 'FS', tracker: 'DT' };
+// query: the Query Follow-ups (QF-01 ...) the PCC makes by hand (careController.createQuery); never part of the plan.
+const KIND_LABEL = { foundation: 'Foundation Session', followup: 'Medical Follow-up', family: 'Family Session', tracker: 'Development Tracker', query: 'Query Follow-up' };
+const PREFIX = { foundation: 'FCF', followup: 'FU', family: 'FS', tracker: 'DT', query: 'QF' };
 const KINDS = Object.keys(KIND_LABEL);
 const FOUNDATION_NAMES = ['Welcome & Care Journey Orientation', 'Customised Medicine', 'Nutrition & Lifestyle', 'Panchakarma Home Care', 'Sensory & Verbal Imitation Therapy', 'Home Activity Training', 'Parent Guidance & Daily Routine'];
 const PLAN = [

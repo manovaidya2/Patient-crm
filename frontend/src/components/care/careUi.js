@@ -14,6 +14,7 @@ export const KIND_STYLE = {
   followup: { chip: 'bg-[#E6EEF8] text-[#24476F]', dot: 'bg-[#3B6EA8]', label: 'Follow-up' },
   family: { chip: 'bg-[#F1ECFA] text-[#4B2E83]', dot: 'bg-[#6B46C1]', label: 'Family session' },
   tracker: { chip: 'bg-[#FDF0E6] text-[#8A4B12]', dot: 'bg-[#C2620C]', label: 'Tracker' },
+  query: { chip: 'bg-[#FCE8F1] text-[#8A1C4F]', dot: 'bg-[#C02669]', label: 'Query follow-up' },
 };
 export const fmtDay = (day) => (day ? new Date(`${day}T00:00:00Z`).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', timeZone: 'UTC' }) : '');
 export const fmtAt = (value) => (value ? new Date(value).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '');

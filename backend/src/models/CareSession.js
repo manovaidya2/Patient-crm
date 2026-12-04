@@ -8,7 +8,7 @@ const mongoose = require('mongoose');
 // The call: the PCC sets the call time, may reschedule it (at most twice), records every call made (when, picked up or
 // not, how long, what was said), marks it missed by the parents or cancelled (with a reason), or fills the session's form and marks it done.
 const STATUSES = ['pending', 'scheduled', 'completed', 'missed', 'cancelled'];
-const KINDS = ['foundation', 'followup', 'family', 'tracker'];
+const KINDS = ['foundation', 'followup', 'family', 'tracker', 'query'];
 const ATTEMPTS = ['not_connected', 'busy', 'switched_off', 'wrong_number', 'callback', 'connected'];
 
 const by = {
@@ -89,6 +89,31 @@ const careSessionSchema = new mongoose.Schema(
         pdfPageCount: { type: Number, default: 0 },
         sentAt: { type: Date, default: null }, sentByName: { type: String, trim: true, default: '' }, sentRecordedAt: { type: Date, default: null },
         filledLink: { type: String, trim: true, default: '' }, filledAt: { type: Date, default: null }, filledByName: { type: String, trim: true, default: '' },
+      }, { _id: false }),
+      default: undefined,
+    },
+    // Query follow-up (QF-01 ..., kind "query", asked 2026-12-04; the earlier "short follow-up"): made by hand by the PCC
+    // with what to confirm on the call (is what the parents asked about at a follow-up being done, was a stopped medicine
+    // started again ...). No form: the call and the confirmation (yes / partly / no + details) complete it.
+    query: {
+      type: new mongoose.Schema({
+        topic: { type: String, trim: true, default: '' },
+        topicLabel: { type: String, trim: true, default: '' },
+        note: { type: String, trim: true, default: '' },
+        fromSession: { type: mongoose.Schema.Types.ObjectId, ref: 'CareSession', default: null },
+        fromCode: { type: String, trim: true, default: '' },
+        at: { type: Date, default: Date.now },
+        byName: { type: String, trim: true, default: '' },
+      }, { _id: false }),
+      default: undefined,
+    },
+    confirmation: {
+      type: new mongoose.Schema({
+        result: { type: String, trim: true, default: '' },
+        label: { type: String, trim: true, default: '' },
+        note: { type: String, trim: true, default: '' },
+        at: { type: Date, default: null },
+        byName: { type: String, trim: true, default: '' },
       }, { _id: false }),
       default: undefined,
     },

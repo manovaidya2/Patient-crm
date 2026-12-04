@@ -14,7 +14,7 @@ const VIEWS = [
   ['work', 'My work'], ['alert', 'Red alert'], ['overdue', 'Overdue'], ['today', 'Today'], ['needs_time', 'Set call time'], ['leave', 'PCC on leave'], ['requests', 'Reassign requests'],
   ['upcoming', 'Upcoming'], ['done', 'Done'], ['closed', 'Closed'],
 ];
-const KINDS = [['', 'All'], ['foundation', 'Foundation'], ['followup', 'Follow-ups'], ['family', 'Family sessions'], ['tracker', 'Trackers']];
+const KINDS = [['', 'All'], ['foundation', 'Foundation'], ['followup', 'Follow-ups'], ['family', 'Family sessions'], ['tracker', 'Trackers'], ['query', 'Query follow-ups']];
 const errorText = (error) => error?.response?.data?.message || error?.message || 'Something went wrong';
 
 // onQuery: the Manager / Admin raise a Team Chat query to the PCC about a delayed session (overdue / red alert).
@@ -29,6 +29,13 @@ function SessionRow({ s, onOpen, onQuery }) {
           <span className="truncate text-[13.5px] font-bold text-charcoal">{s.patientName}</span>
         </span>
         <span className="block text-[11.5px] text-charcoal/55">{[s.patientCode, `Phase ${s.phase}`, `${s.title} · Day ${s.day}`].filter(Boolean).join(' · ')}</span>
+        {/* Query follow-up: what to confirm on the call (and, once done, what the parents said). */}
+        {s.kind === 'query' && s.query && (
+          <span className="mt-1 block rounded-md border border-[#C02669]/20 bg-[#FFF8FB] px-2 py-1 text-[12px] text-charcoal" title={s.query.note}>
+            <b className="text-[#8A1C4F]">{s.query.topicLabel || 'To confirm'}{s.query.fromCode ? ` (from ${s.query.fromCode})` : ''}:</b> <span className="line-clamp-2 whitespace-pre-line">{s.query.note}</span>
+            {s.confirmation?.label && <span className="mt-0.5 block text-[11.5px] font-semibold text-[#1F4F3D]">{s.confirmation.label}{s.confirmation.note ? ` — ${s.confirmation.note}` : ''}</span>}
+          </span>
+        )}
       </span>
       <span className="text-[12.5px] text-charcoal/75">
         {s.kind === 'tracker' ? <>Due <b>{fmtDay(s.targetDate)}</b><span className={`block text-[11px] ${s.status === 'completed' ? 'text-charcoal/55' : 'text-[#9A5B00]'}`}>{s.status === 'completed' ? 'Tracker uploaded' : 'Filled tracker not uploaded yet'}</span></>

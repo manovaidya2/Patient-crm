@@ -55,6 +55,15 @@ const CLOSE_REASONS = [
   { label: C.NOT_APPLICABLE, missed: false, kinds: ['foundation'] },
 ];
 const closeReasonsFor = (session) => CLOSE_REASONS.filter((r) => !r.kinds || r.kinds.includes(session?.kind));
+// Query follow-up (QF-01 ..., asked 2026-12-04, the earlier "short follow-up"): the PCC makes one by hand with what to
+// confirm on a call. It has the call (call time, reschedule, call details) and the confirmation, no form.
+const QUERY_TOPICS = { advice: 'Query / advice being followed', medicine: 'Stopped medicine started again', other: 'Other' };
+const QUERY_RESULTS = {
+  advice: { yes: 'Yes — being followed', partly: 'Partly', no: 'No — not being followed' },
+  medicine: { yes: 'Yes — started again', partly: 'Not yet / irregular', no: 'No — not started' },
+  other: { yes: 'Yes — confirmed', partly: 'Partly', no: 'No' },
+};
+const isQuery = (s) => s?.kind === 'query';
 const ATTEMPT_LABEL = { not_connected: 'Not connected', busy: 'Busy — call later', switched_off: 'Switched off', wrong_number: 'Wrong number', callback: 'Asked to call back', connected: 'Picked up — talked' };
 const durationText = (sec) => {
   if (sec == null) return '';
@@ -78,8 +87,8 @@ const viewOf = (s, { now = new Date(), leaves = new Map(), full = false } = {}) 
     calls: (s.attempts || []).length, talked: (s.attempts || []).length - C.missedCalls(s).length,
     lastAttempt: C.missedCalls(s).slice(-1)[0] || null,
     leave: leave ? { ...leave, text: `${s.assigneeName || s.ownerName || 'The PCC'} is on leave${leave.source === 'hr' ? ` (HR, ${leave.status === 'approved' ? 'approved' : 'requested'})` : ''} ${leave.from === leave.to ? leave.from : `${leave.from} to ${leave.to}`}` } : null,
-    final: s.form?.answers?.final || (s.status === 'completed' && (s.tracker?.files?.length || s.tracker?.filledLink) ? (C.isDoctorDay(s) ? 'Uploaded' : 'Tracker filled') : ''), hasDraft: Boolean(s.form?.savedAt) && s.status !== 'completed',
-    tracker: s.tracker || null,
+    final: s.form?.answers?.final || s.confirmation?.label || (s.status === 'completed' && (s.tracker?.files?.length || s.tracker?.filledLink) ? (C.isDoctorDay(s) ? 'Uploaded' : 'Tracker filled') : ''), hasDraft: Boolean(s.form?.savedAt) && s.status !== 'completed',
+    tracker: s.tracker || null, query: s.query || null, confirmation: s.confirmation || null,
     completedAt: s.completedAt, completedByName: s.completedByName || '', missedReason: s.missedReason || '', missedAt: s.missedAt, missedByName: s.missedByName || '',
     cancelReason: s.cancelReason || '', cancelledAt: s.cancelledAt, cancelledByName: s.cancelledByName || '',
     closed: s.closed || null,
@@ -161,7 +170,7 @@ const listSessions = asyncHandler(async (req, res) => {
 const patientSessions = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.patientId)) fail('Patient not found', 404);
   const Patient = require('../models/Patient');
-  const patient = await Patient.findById(req.params.patientId).select('assignedDoctor stages.number stages.carePlan').lean();
+  const patient = await Patient.findById(req.params.patientId).select('assignedDoctor stages.number stages.carePlan stages.transit.explanationDoctor').lean();
   if (!patient) fail('Patient not found', 404);
   const rows = await CareSession.find({ patient: patient._id }).select('-form.answers -log').sort({ phase: 1, day: 1 }).lean();
   if (!seesAll(req.user) && req.user.role !== ROLES.ASSISTANT_DOCTOR && String(patient.assignedDoctor || '') !== String(req.user._id) && !rows.some((s) => mine(req.user, s))) fail('This patient is not yours', 403);
@@ -171,8 +180,9 @@ const patientSessions = asyncHandler(async (req, res) => {
     phase: s.number,
     plan: s.carePlan ? { startedAt: s.carePlan.startedAt, startedByName: s.carePlan.startedByName, parts: s.carePlan.parts || [], coveredDays: C.coveredDays(s.carePlan.parts || []), phaseDays: s.carePlan.phaseDays || C.PHASE_DAYS } : null,
     sessions: rows.filter((r) => r.phase === s.number).map((r) => viewOf(r, { now, leaves })),
+    canAddQuery: mayAddQuery(req.user, patient, s, rows.filter((r) => r.phase === s.number)),
   }));
-  res.json({ success: true, phases, canManage: manages(req.user) });
+  res.json({ success: true, phases, canManage: manages(req.user), queryTopics: QUERY_TOPICS });
 });
 
 // @route GET /api/care/sessions/:id  - the session with its form template, what the CRM fills in it and the
@@ -189,7 +199,80 @@ const getSession = asyncHandler(async (req, res) => {
     success: true, session: viewOf(session.toObject(), { leaves, full: true }), template, context,
     contact: contact ? { name: contact.patientName, code: contact.patientCode || '', phone: contact.number || '', alternate: contact.alternateNumber || '', parent: contact.guardianName || contact.relativeName || '', age: contact.age || '', category: contact.category || '' } : null,
     canAct: mayAct(req.user, session), canManage: manages(req.user), missedReasons: MISSED_REASONS, closeReasons: closeReasonsFor(session), attemptOutcomes: ATTEMPT_LABEL,
+    queryTopics: QUERY_TOPICS, queryResults: isQuery(session) ? QUERY_RESULTS[session.query?.topic] || QUERY_RESULTS.other : null,
   });
+});
+
+// ---- Query follow-ups -----------------------------------------------------------------------------------------------
+// Who makes one for a patient's phase: Admin, Manager, Doctor, and the patient's PCC (their PCC, the phase's explanation
+// PCC, or the one the phase's sessions are given to).
+const mayAddQuery = (user, patient, stage, sessions = []) => {
+  if (seesAll(user)) return true;
+  if (user?.role !== ROLES.ASSISTANT_DOCTOR) return false;
+  const pccs = [patient?.assignedDoctor, stage?.transit?.explanationDoctor].filter(Boolean).map((x) => String(x._id || x));
+  return pccs.includes(String(user._id)) || sessions.some((s) => mine(user, s));
+};
+
+// @route POST /api/care/patients/:patientId/query  { phase, topic, note, dueDate, callAt, fromSession }
+// A query follow-up made by hand: what to confirm on the call (topic + note), the day (or the call time) and, when it
+// comes from a session (e.g. the follow-up where the parents asked), that session. It is given to the PCC who makes it
+// (else the patient's PCC).
+const createQuery = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.patientId)) fail('Patient not found', 404);
+  const Patient = require('../models/Patient');
+  const patient = await Patient.findById(req.params.patientId).select('patientName patientCode assignedDoctor stages.number stages.carePlan stages.transit.explanationDoctor').lean();
+  if (!patient) fail('Patient not found', 404);
+  const phase = Number(req.body?.phase);
+  const stage = (patient.stages || []).find((s) => s.number === phase);
+  if (!stage) fail('Choose the phase');
+  const sessions = await CareSession.find({ patient: patient._id, phase }).select('kind seq code owner ownerName assignee').lean();
+  if (!mayAddQuery(req.user, patient, stage, sessions)) fail("Only this patient's PCC (or the Admin / Manager / Doctor) makes a query follow-up", 403);
+  const topic = QUERY_TOPICS[req.body?.topic] ? req.body.topic : '';
+  if (!topic) fail('Choose what to confirm');
+  const said = text(req.body?.note, 1000);
+  if (said.length < 3) fail('Write what to confirm on the call');
+  const callAt = req.body?.callAt ? await callTime(req.body.callAt) : null;
+  const day = callAt ? C.dayOf(callAt) : String(req.body?.dueDate || '');
+  if (!C.validDay(day)) fail('Choose the day of the call');
+  if (day < C.dayOf(new Date())) fail('The day cannot be in the past');
+  if (C.isOffDay(day, await require('../utils/careService').clinicHolidays())) fail('The clinic is closed that day (Wednesday / holiday). Choose another day.');
+  const from = mongoose.isValidObjectId(req.body?.fromSession) ? await CareSession.findOne({ _id: req.body.fromSession, patient: patient._id }).select('code').lean() : null;
+  const seq = Math.max(0, ...sessions.filter(isQuery).map((s) => Number(s.seq) || 0)) + 1;
+  const owned = sessions.find((s) => s.owner);
+  const owner = owned ? { id: owned.owner, name: owned.ownerName } : await require('../utils/careService').ownerOf(patient, stage);
+  const assignee = req.user.role === ROLES.ASSISTANT_DOCTOR || !owner.id ? { id: req.user._id, name: req.user.name } : owner;
+  const start = (stage.carePlan?.parts || []).find((p) => Number(p.offsetDays || 0) === 0)?.startDate;
+  const now = new Date();
+  const session = new CareSession({
+    patient: patient._id, patientName: patient.patientName, patientCode: patient.patientCode || '', phase,
+    kind: 'query', seq, code: `QF-${String(seq).padStart(2, '0')}`, title: `${C.KIND_LABEL.query} ${String(seq).padStart(2, '0')}`,
+    day: start ? Math.max(1, C.diffDays(day, start) + 1) : 0, supplyKey: '', targetDate: day, callAt, status: callAt ? 'scheduled' : 'pending',
+    owner: owner.id || assignee.id, ownerName: owner.id ? owner.name : assignee.name, assignee: assignee.id, assigneeName: assignee.name,
+    query: { topic, topicLabel: QUERY_TOPICS[topic], note: said, fromSession: from?._id || null, fromCode: from?.code || '', at: now, byName: req.user.name },
+    log: [{ at: now, byName: req.user.name, text: `Query follow-up made${from ? ` (from ${from.code})` : ''} for ${day}: ${QUERY_TOPICS[topic]} — ${said}` }],
+  });
+  if (callAt) syncCallReminder(session, req.user.name);
+  res.status(201);
+  await respond(req, res, session);
+});
+
+// @route POST /api/care/sessions/:id/confirm  { result: yes | partly | no, note }  - what the parents said on the call:
+// the query follow-up is done. The details are needed when it is not (fully) being done.
+const confirmQuery = asyncHandler(async (req, res) => {
+  const session = await loadSession(req, { act: true });
+  openOnly(session);
+  if (!isQuery(session)) fail('Only a query follow-up is confirmed this way');
+  const labels = QUERY_RESULTS[session.query?.topic] || QUERY_RESULTS.other;
+  const result = labels[req.body?.result] ? req.body.result : '';
+  if (!result) fail('Choose what the parents said (Yes / Partly / No)');
+  const said = text(req.body?.note, 2000);
+  if (result !== 'yes' && said.length < 3) fail('Write the details: what is not being done, and why');
+  const now = new Date();
+  session.confirmation = { result, label: labels[result], note: said, at: now, byName: req.user.name };
+  Object.assign(session, { status: 'completed', completedAt: now, completedBy: req.user._id, completedByName: req.user.name });
+  if (!session.callAt) session.callAt = now;
+  note(session, req.user, `Confirmed: ${labels[result]}${said ? ` — ${said.slice(0, 200)}` : ''}`);
+  await respond(req, res, session);
 });
 
 const openOnly = (session) => { if (!C.isOpen(session)) fail(`This session is already ${session.status === 'completed' ? 'done' : session.status}`); };
@@ -197,9 +280,11 @@ const openOnly = (session) => { if (!C.isOpen(session)) fail(`This session is al
 const NO_CALL_FOR_TRACKER = 'A development tracker has no call time or form: upload the filled tracker (with a note) to complete it';
 const notTracker = (session) => { if (session.kind === 'tracker') fail(NO_CALL_FOR_TRACKER); };
 // FCF-08 (the doctor's additional component) has calls but no form: it is completed by its upload (completeUpload).
+// A query follow-up has calls and its confirmation (confirmQuery), no form.
 const hasForm = (session) => {
   notTracker(session);
   if (C.isDoctorDay(session)) fail(`${session.code} has no form: call the parents, then upload (with a note) to complete it`);
+  if (isQuery(session)) fail('A query follow-up has no form: record the call, then confirm it (Confirmation tab)');
 };
 // A call time: not in the past, not on a Wednesday or a clinic holiday.
 const callTime = async (value) => {
@@ -871,5 +956,5 @@ module.exports = {
   sessionPhoneCalls, sessionCallRecording,
   listSessions, patientSessions, getSession, setCallTime, reschedule, addAttempt, markMissed, cancelSession, reopenSession, listStaff, assignSession,
   saveForm, completeSession, closeSession, careWork, viewOf, MISSED_REASONS, CLOSE_REASONS, ATTEMPT_LABEL, myReminders, remindersOf, completeUpload,
-  completeTracker: completeUpload,
+  completeTracker: completeUpload, createQuery, confirmQuery, QUERY_TOPICS, QUERY_RESULTS,
 };
