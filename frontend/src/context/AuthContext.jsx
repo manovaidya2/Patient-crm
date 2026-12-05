@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import api from '../api/axios.js';
+// The Super Admin's session works as the Operation Admin (role 'admin' + isSuperAdmin).
+import { toSessionUser } from '../constants/platform.js';
 
 const AuthContext = createContext(null);
 
@@ -14,12 +16,13 @@ export const AuthProvider = ({ children }) => {
 
       if (!token || !savedUser) { setLoading(false); return; }
       // Show the app at once with the saved login; check it with the server in the background.
-      try { setUser(JSON.parse(savedUser)); } catch { setUser(null); }
+      try { setUser(toSessionUser(JSON.parse(savedUser))); } catch { setUser(null); }
       setLoading(false);
       try {
         const { data } = await api.get('/auth/me');
-        setUser(data.user);
-        localStorage.setItem('crm_user', JSON.stringify(data.user));
+        const me = toSessionUser(data.user);
+        setUser(me);
+        localStorage.setItem('crm_user', JSON.stringify(me));
       } catch (err) {
         // Only a refused login logs out; a slow or offline server keeps the saved session.
         if (err.response?.status === 401) {
@@ -35,10 +38,11 @@ export const AuthProvider = ({ children }) => {
 
   const login = async (email, password) => {
     const { data } = await api.post('/auth/login', { email, password });
+    const signedIn = toSessionUser(data.user);
     localStorage.setItem('crm_token', data.token);
-    localStorage.setItem('crm_user', JSON.stringify(data.user));
-    setUser(data.user);
-    return data.user;
+    localStorage.setItem('crm_user', JSON.stringify(signedIn));
+    setUser(signedIn);
+    return signedIn;
   };
 
   const logout = () => {
@@ -53,8 +57,9 @@ export const AuthProvider = ({ children }) => {
   // After the signed-in user's own details change (e.g. the admin edits their login email).
   const refreshUser = (next) => {
     if (!next) return;
-    localStorage.setItem('crm_user', JSON.stringify(next));
-    setUser(next);
+    const updated = toSessionUser(next);
+    localStorage.setItem('crm_user', JSON.stringify(updated));
+    setUser(updated);
   };
 
   return (

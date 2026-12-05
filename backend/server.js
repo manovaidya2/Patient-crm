@@ -43,6 +43,9 @@ connectDB()
   .then(() => require('./src/utils/jobStageMigration').migrateJobStages())
   .then((count) => { if (count) console.log(`Medicine jobs moved to the current stage list: ${count}`); })
   .catch((error) => console.error(`Medicine job stages could not be updated: ${error.message}`))
+  .then(() => require('./src/utils/deletedPoJobs').cleanupDeletedPoJobs())
+  .then((count) => { if (count) console.log(`Deleted purchase order medicine jobs removed: ${count}`); })
+  .catch((error) => console.error(`Deleted PO medicine jobs could not be cleaned up: ${error.message}`))
   // Old medicine requests (before the fulfilment timeline) still waiting get their job, so they can be moved on.
   .then(() => require('./src/utils/oldRequestJobs').openJobsForOldRequests({ log: console.log }))
   .then(() => require('./src/utils/oldRequestJobs').settleOldJobs({ log: console.log }))
@@ -153,6 +156,8 @@ app.use('/api/post-counseling', postCounselingRoutes);
 app.use('/api/reception-registers', require('./src/routes/receptionRegisterRoutes'));
 app.use('/api/crm-history', require('./src/routes/crmHistoryRoutes'));
 app.use('/api/hr', require('./src/routes/hrRoutes'));
+// Super Admin: the business systems shown as tabs on top of the sidebar (Operation is the current CRM).
+app.use('/api/platform', require('./src/routes/platformRoutes'));
 
 // 404 handler for unknown routes
 app.use((req, res) => {

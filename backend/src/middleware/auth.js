@@ -3,6 +3,7 @@ const User = require('../models/User');
 const { isRetiredRole } = require('../constants/roles');
 const { tokenStillValid, PASSWORD_CHANGED_MESSAGE } = require('../utils/sessionGuard');
 const { attachCrmAudit } = require('./crmAudit');
+const { actAsOperationAdmin } = require('../constants/platform');
 
 // Verifies the JWT and attaches the logged-in user to req.user
 const protect = async (req, res, next) => {
@@ -38,7 +39,8 @@ const protect = async (req, res, next) => {
       return res.status(403).json({ success: false, message: 'The Psychologist role has been retired. Family sessions are now done by the PCC. Ask the admin to give your account a new role.' });
     }
 
-    req.user = user;
+    // The Super Admin works inside the Operation system as its Admin (only for this request; the stored role stays).
+    req.user = actAsOperationAdmin(user);
     attachCrmAudit(req, res);
     next();
   } catch (error) {

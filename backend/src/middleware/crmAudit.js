@@ -1,4 +1,5 @@
 const CrmAuditLog = require('../models/CrmAuditLog');
+const { accountRole } = require('../constants/platform');
 
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const SENSITIVE_KEYS = /password|token|secret|authorization|cookie|proof|file|image|document|attachment|screenshot|recording/i;
@@ -12,6 +13,7 @@ const LABELS = {
   'receptionist-checklist': 'Receptionist Checklist', 'record-room': 'Record Room',
   'sales-sheet': 'Appointments & Sales', schedule: 'Schedules', speech: 'Speech',
   users: 'Team Members', webhook: 'Webhook', worksheet: 'Worksheet', auth: 'Account Security',
+  platform: 'Business Systems',
 };
 
 const cleanPath = (req) => String(req.originalUrl || req.url || '').split('?')[0].slice(0, 500);
@@ -66,7 +68,7 @@ function attachCrmAudit(req, res) {
     CrmAuditLog.create({
       actor: req.user._id,
       actorName: req.user.name || 'Unknown user',
-      actorRole: req.user.role,
+      actorRole: accountRole(req.user), // 'superadmin' for the Super Admin (who works as the Admin)
       module,
       action,
       summary: describe(req, module, action, path),

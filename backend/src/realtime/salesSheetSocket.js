@@ -2,6 +2,7 @@ const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const { ROLES, ALL_ROLES } = require('../constants/roles');
 const { tokenStillValid } = require('../utils/sessionGuard');
+const { actAsOperationAdmin } = require('../constants/platform');
 
 const allowedRoles = [ROLES.ADMIN, ROLES.MANAGER, ROLES.SALES_TEAM, ROLES.RECEPTIONIST];
 const dateRoom = (date) => `sales-sheet:date:${date}`;
@@ -23,7 +24,8 @@ const registerSalesSheetSocket = (io) => {
       const token = socket.handshake.auth?.token;
       if (!token) return next(new Error('Authentication required'));
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
-      const user = await User.findById(decoded.id).select('role isActive passwordChangedAt');
+      // The Super Admin gets the Admin's live updates (they work as the Operation Admin).
+      const user = actAsOperationAdmin(await User.findById(decoded.id).select('role isActive passwordChangedAt'));
       if (!user?.isActive || !ALL_ROLES.includes(user.role)) return next(new Error('Access denied'));
       if (!tokenStillValid(user, decoded)) return next(new Error('Password changed'));
       socket.user = user;

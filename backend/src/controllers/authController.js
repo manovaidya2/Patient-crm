@@ -2,6 +2,7 @@ const User = require('../models/User');
 const generateToken = require('../utils/generateToken');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { ROLE_LABELS, isRetiredRole, isAdminLike } = require('../constants/roles');
+const { SUPER_ADMIN_LABEL, isSuperAdmin, accountRole } = require('../constants/platform');
 const CrmAuditLog = require('../models/CrmAuditLog');
 const { dropOtherSockets } = require('../utils/sessionGuard');
 // The token this request came with (this device stays signed in after its own password change).
@@ -11,8 +12,10 @@ const formatUser = (user) => ({
   id: user._id,
   name: user.name,
   email: user.email,
-  role: user.role,
-  roleLabel: ROLE_LABELS[user.role],
+  // The Super Admin keeps 'superadmin' here (the app then works as the Operation Admin for them).
+  role: accountRole(user),
+  roleLabel: isSuperAdmin(user) ? SUPER_ADMIN_LABEL : ROLE_LABELS[user.role],
+  ...(isSuperAdmin(user) ? { isSuperAdmin: true } : {}),
   phone: user.phone,
   isActive: user.isActive,
   deactivatedAt: user.deactivatedAt || null,

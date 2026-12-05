@@ -231,6 +231,24 @@ function customSheet({ ageBand, plan, part, months = PART_MONTHS[`${plan}:${part
   };
 }
 
+// A new (blank) sheet for any age group and supply: no medicines yet, every one is added for this patient.
+function blankSheetFor({ ageBand, plan, part }) {
+  const custom = customLength(plan);
+  const sheet = custom ? customSheet({ ageBand, plan, part: 'full', months: custom.total / 30, days: custom.total }) : customSheet({ ageBand, plan, part });
+  return { ...sheet, blank: true };
+}
+// An age group with no Formulation Master of its own (0-3 years) takes its development sheet from the nearest one.
+const SAMPLE_BAND = { '0-3': '3-4' };
+const sampleBandOf = (ageBand) => (BANDS.includes(ageBand) ? ageBand : SAMPLE_BAND[ageBand] || '');
+// A development sheet: the ready sheet of the Formulation Master (of the nearest age group when it has none), to correct.
+function templateSheetFor({ ageBand, plan, part }, master = null) {
+  const band = sampleBandOf(ageBand);
+  if (!band) return blankSheetFor({ ageBand, plan, part });
+  const sheet = formulationFor({ ageBand: band, plan, part }, master);
+  if (!sheet || band === ageBand) return sheet;
+  return { ...sheet, ageBand, ageBandLabel: AGE_BANDS[ageBand] || '', sampleFrom: { ageBand: band, label: AGE_BANDS[band] } };
+}
+
 // What has to be drawn from stock for this supply (stock code -> quantity in the stock item's unit), bottles included.
 function stockNeeds(formulation) {
   const needs = [];
@@ -291,7 +309,7 @@ function doseValues(input) {
     if ((!dose && input.doseEntries.length > 1) || dose.length > 500) fail('Complete every dose instruction (maximum 500 characters each)');
     const text = (key, max = 500) => String(entry[key] || '').trim().slice(0, max);
     const doseFieldLabels = Array.isArray(entry.doseFieldLabels) ? entry.doseFieldLabels.slice(0, 250).map((label) => String(label || '').trim().slice(0, 120)) : [];
-    return { id: text('id', 80), dose, doseTemplate: text('doseTemplate', 80), dosePattern: text('dosePattern'), doseSpoons: text('doseSpoons', 40), doseWaterCups: text('doseWaterCups', 40), customDose: text('customDose'), doseFieldLabels, doseQuantities: Array.isArray(entry.doseQuantities) ? entry.doseQuantities.slice(0, 250).map((q) => String(q).trim().slice(0, 40)) : [] };
+    return { id: text('id', 80), dose, doseTemplate: text('doseTemplate', 80), dosePattern: text('dosePattern'), doseSpoons: text('doseSpoons', 40), doseWaterCups: text('doseWaterCups', 40), customDose: text('customDose'), doseFieldLabels, ...(entry.doseEdited === true ? { doseEdited: true } : {}), doseQuantities: Array.isArray(entry.doseQuantities) ? entry.doseQuantities.slice(0, 250).map((q) => String(q).trim().slice(0, 40)) : [] };
   });
   return { doseEntries, dose: doseEntries.map((entry) => entry.dose).filter(Boolean).join('\n') };
 }
@@ -314,6 +332,16 @@ function normalizeExtraComponents(input, reference = []) {
   });
 }
 
+// Pack days as typed, any way ("15, 15", "15 15", "15+15", "4 chamaach"): the text is kept as typed (packsText, shown
+// on the sheet) and the numbers in it are the days of each pack (one chit each). Not required: empty, or no number in
+// it, is one pack for the whole supply.
+const packsTextOf = (raw) => String(Array.isArray(raw) ? raw.join(', ') : raw ?? '').trim().slice(0, 120);
+function packDaysOf(raw, wholeSupplyDays) {
+  const parts = Array.isArray(raw) ? raw : (String(raw ?? '').match(/\d+(?:\.\d+)?/g) || []);
+  const days = parts.map((d) => Math.round(Number(d))).filter((v) => Number.isFinite(v) && v > 0);
+  return days.length ? days : [wholeSupplyDays];
+}
+
 // A medicine added for this patient only (not in the master): name, timing, quantity, dose and packs.
 function addedLine(o, formulation, n, byName) {
   const variant = o.ghritVariantCode ? GHRIT_VARIANTS.find((v) => v.code === o.ghritVariantCode) : null;
@@ -326,12 +354,13 @@ function addedLine(o, formulation, n, byName) {
   const qty = numberOf(o.qty, `${name} quantity`);
   if (!(qty > 0)) fail(`Enter the total quantity of ${name}`);
   const days = formulation.days;
-  const containers = o.containers === undefined || o.containers === '' ? [days] : (Array.isArray(o.containers) ? o.containers : String(o.containers).split(/[,+]/)).map((d) => String(d).trim()).filter(Boolean).map((d) => { const v = Number(d); if (!Number.isInteger(v) || v <= 0) fail(`Pack days for ${name} must be whole days`); return v; });
+  const containers = packDaysOf(o.containers, days);
+  const packsText = packsTextOf(o.containers);
   const chitNo = Math.max(0, ...formulation.lines.map((l) => Number(l.chitNo) || 0)) + 1;
   const at = new Date().toISOString();
   return {
     n, key: `added-${Date.now().toString(36)}-${n}`, name, when: String(o.when || '').trim().slice(0, 80), qty, unit, packed: true, days,
-    containers: containers.length ? containers : [days], ...doseValues(o), chitNo,
+    containers: containers.length ? containers : [days], ...(packsText ? { packsText } : {}), ...doseValues(o), chitNo,
     stockCode: String(o.stockCode || '').trim().toUpperCase().slice(0, 40) || undefined,
     ...(o.extraComponents !== undefined ? { extraComponents: normalizeExtraComponents(o.extraComponents) } : {}),
     ...(variant ? { ghritVariantCode: variant.code, bottles: bottles(qty) } : {}),
@@ -367,6 +396,28 @@ function unlinkedLines(formulation) {
     .filter((l) => l.packed && !l.fromHome && !l.removed && !l.components && !l.stockCode)
     .map((l) => ({ key: l.key, name: l.name, qty: l.qty, unit: l.unit, when: l.when || '' }));
 }
+
+// A medicine added at serial number N goes to that place on the sheet: the medicine that was N becomes N + 1 and every
+// one below it moves down one (numbers set by hand too). A number past the end puts it last.
+function placeAt(lines, line, serial) {
+  const before = sheetNumbers({ lines });
+  const target = Math.min(serial, before.size + 1);
+  const want = new Map([...before].map(([key, n]) => [key, n >= target ? n + 1 : n]));
+  want.set(line.key, target);
+  // In the list it goes just before the medicine that had that number (or the next one after it).
+  const anchor = lines.filter((l) => !l.removed && before.get(l.key) >= target).sort((a, b) => before.get(a.key) - before.get(b.key))[0];
+  const at = anchor ? lines.indexOf(anchor) : lines.length;
+  const next = [...lines.slice(0, at), line, ...lines.slice(at)];
+  // Where the sheet order alone (ghrit first, numbers set by hand) would not give these numbers, they are kept by hand.
+  const got = sheetNumbers({ lines: next });
+  return next.map((l) => (want.has(l.key) && got.get(l.key) !== want.get(l.key) ? { ...l, displayNumber: want.get(l.key) } : l));
+}
+const serialOf = (value) => {
+  if (value === undefined || value === null || value === '') return null;
+  const serial = Number(value);
+  if (!Number.isSafeInteger(serial) || serial < 1 || serial > 9999) fail('Enter a serial number from 1 to 9999');
+  return serial;
+};
 
 function applyOverrides(formulation, overrides = [], { byName = '' } = {}) {
   if (!formulation) fail('There is no formulation sheet to edit');
@@ -426,25 +477,36 @@ function applyOverrides(formulation, overrides = [], { byName = '' } = {}) {
       if (code !== (line.stockCode || '')) { next.stockCode = code || undefined; changes.push(code ? `stock item ${code}` : 'not from Stocks'); }
     }
     if (o.containers !== undefined) {
-      const containers = (Array.isArray(o.containers) ? o.containers : String(o.containers).split(/[,+]/)).map((d) => String(d).trim()).filter(Boolean).map((d) => { const n = Number(d); if (!Number.isInteger(n) || n <= 0) fail(`Pack days for ${line.name} must be whole days`); return n; });
-      if (!containers.length) fail(`Enter the pack days for ${line.name}`);
-      if (containers.join('+') !== (line.containers || []).join('+')) { next.containers = containers; changes.push('packs'); }
+      const containers = packDaysOf(o.containers, line.days || formulation.days);
+      const typed = packsTextOf(o.containers);
+      // What the box showed before: the text typed last time, else the pack days.
+      const shownBefore = line.packsText ?? (line.containers || []).join(', ');
+      const daysChanged = containers.join('+') !== (line.containers || []).join('+');
+      if (daysChanged) next.containers = containers;
+      if (typed !== shownBefore) next.packsText = typed;
+      if (daysChanged || typed !== shownBefore) changes.push('packs');
     }
     if (line.components) {
       if (Array.isArray(o.components)) {
         const byCode = new Map(o.components.map((c) => [c.code, c]));
         next.components = line.components.map((c) => {
           const edit = byCode.get(c.code);
-          if (!edit || edit.qty === undefined || edit.qty === '') return c;
-          const qty = numberOf(edit.qty, `${c.name} quantity`);
-          if (qty === c.qty) return c;
-          changes.push(c.name);
+          if (!edit) return c;
+          if (edit.name !== undefined && (typeof edit.name !== 'string' || !edit.name.trim() || edit.name.trim().length > 120)) {
+            fail('Enter a component name of 1 to 120 characters');
+          }
+          const name = edit.name === undefined ? c.name : edit.name.trim();
+          const qty = edit.qty === undefined || edit.qty === '' ? c.qty : numberOf(edit.qty, `${name} quantity`);
+          if (name !== c.name) changes.push(`component name: ${c.name} → ${name}`);
+          if (qty === c.qty) return name === c.name ? c : { ...c, name };
+          changes.push(name);
           const perTablet = c.qty && c.grams ? c.grams / c.qty : TABLET_GRAMS_BY_CODE[c.code];
-          return { ...c, qty, grams: perTablet ? round(qty * perTablet) : c.grams, pinches: c.pinches !== undefined ? qty * 30 : undefined };
+          return { ...c, name, qty, grams: perTablet ? round(qty * perTablet) : c.grams, pinches: c.pinches !== undefined ? qty * 30 : undefined };
         });
+      }
+      if (o.extraComponents !== undefined || next.components.some((component, index) => component.qty !== line.components[index].qty)) {
         next.qty = round([...next.components, ...(next.extraComponents || [])].reduce((sum, c) => sum + (c.grams || 0), 0));
       }
-      if (o.extraComponents !== undefined) next.qty = round([...next.components, ...(next.extraComponents || [])].reduce((sum, c) => sum + (c.grams || 0), 0));
     } else if (o.qty !== undefined && o.qty !== '' && line.unit) {
       const qty = numberOf(o.qty, `${line.name} quantity`);
       if (qty !== line.qty) { next.qty = qty; changes.push('quantity'); if (line.bottles !== undefined) { next.bottles = bottles(qty); delete next.bottlesBy; } }
@@ -453,8 +515,14 @@ function applyOverrides(formulation, overrides = [], { byName = '' } = {}) {
     next.edited = { byName, at: new Date().toISOString(), changes };
     return next;
   });
-  list.filter((o) => o.add).forEach((o) => lines.push(addedLine(o, { ...formulation, lines }, lines.length + 1, byName)));
-  return { ...formulation, lines, edited: lines.some((l) => l.edited), pending: lines.map((l) => l.pending).filter(Boolean) };
+  // Added medicines go last, or at the serial number given (the ones from there move down one).
+  let sheet = lines;
+  list.filter((o) => o.add).forEach((o) => {
+    const serial = serialOf(o.serialNumber);
+    const line = addedLine(o, { ...formulation, lines: sheet }, sheet.length + 1, byName);
+    sheet = serial ? placeAt(sheet, line, serial) : [...sheet, line];
+  });
+  return { ...formulation, lines: sheet, edited: sheet.some((l) => l.edited), pending: sheet.map((l) => l.pending).filter(Boolean) };
 }
 
-module.exports = { codeInName, linkByName, applyOverrides, formulationFor, stockNeeds, unlinkedLines, chitsFor, sheetNumbers, defaultMasterFor, normalizeMaster, BANDS, CUSTOM_BANDS, MASTER_ITEMS, MASTER_DOSES, SPLIT_DAYS, PENDING_KEYS, SIX_MONTH, STOCK, TREATMENT_PAPERS, SHIVA_LEH_SPLIT, PART_FRACTION, NOTE_WATER };
+module.exports = { packDaysOf, packsTextOf, codeInName, linkByName, applyOverrides, formulationFor, blankSheetFor, templateSheetFor, sampleBandOf, stockNeeds, unlinkedLines, chitsFor, sheetNumbers, defaultMasterFor, normalizeMaster, BANDS, CUSTOM_BANDS, MASTER_ITEMS, MASTER_DOSES, SPLIT_DAYS, PENDING_KEYS, SIX_MONTH, STOCK, TREATMENT_PAPERS, SHIVA_LEH_SPLIT, PART_FRACTION, NOTE_WATER };

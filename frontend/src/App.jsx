@@ -3,6 +3,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import Login from './pages/Login.jsx';
 import AdminLayout from './pages/admin/AdminLayout.jsx';
 import EnquiryNotifications from './components/EnquiryNotifications.jsx';
+import { superAdminRoutes } from './pages/superadmin/superAdminRoutes.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import { useAuth } from './context/AuthContext.jsx';
 import { ADMIN_LAYOUT_ROLES, HR_ACCESS_ROLES, PATIENT_ACCESS_ROLES, ROLES, getDefaultRoute, isAdminLike } from './constants/roles.js';
@@ -154,6 +155,8 @@ function App() {
         <Route path="hr/incidents"element={<ProtectedRoute roles={HR_ACCESS_ROLES}><HrIncidents /></ProtectedRoute>} />
         <Route path="hr/expenses"element={<ProtectedRoute roles={HR_ACCESS_ROLES}><HrClinicExpenses /></ProtectedRoute>} />
         <Route path="hr/reports"element={<ProtectedRoute roles={HR_ACCESS_ROLES}><HrReports /></ProtectedRoute>} />
+        {/* Super Admin: Business Systems settings and each system's pages. */}
+        {superAdminRoutes}
         <Route
           index
           element={

@@ -47,7 +47,6 @@ function ChitCard({ chit, patientName, checked, onToggle, disabled }) {
       <p className="mt-2 rounded-full border border-[#8A8494] px-3 py-0.5 text-xs">नाम &nbsp;{patientName || chit.patientName || '______________'}</p>
       <p className="my-1 text-center text-base">{chit.when}</p>
       <p className="whitespace-pre-line text-sm leading-relaxed">{chit.dose}</p>
-      <p className="text-right"><b className="text-lg" style={{ fontFamily: 'system-ui, sans-serif' }}>{chit.days}</b> दिवस</p>
       {chit.note && <p className="text-center text-[9px]">{chit.note}</p>}
       <p className="mt-1 flex items-center justify-between font-mono text-[10px] text-[#8A8494]"><span>{chit.name} · पैक {chit.n}/{chit.of}</span><span className="flex items-center gap-1 font-sans text-xs font-semibold text-charcoal"><input type="checkbox" className="h-4 w-4 accent-emerald-600" checked={checked} disabled={disabled} onChange={onToggle} />Chit on pack</span></p>
     </label>
@@ -95,7 +94,13 @@ function sheetChanges(f) {
     if (o.qty !== undefined && o.qty !== l.qty) parts.push(`quantity ${num(o.qty)} → ${num(l.qty)} ${unit(l)}`);
     if (o.dose !== undefined && (o.dose || '') !== (l.dose || '')) parts.push(`dose: "${o.dose || '-'}" → "${l.dose || '-'}"`);
     if (o.containers && (o.containers || []).join('+') !== (l.containers || []).join('+')) parts.push(`packs ${o.containers.join(' + ')} → ${(l.containers || []).join(' + ')} दिन`);
-    (l.components || []).forEach((c) => { const oc = (o.components || []).find((x) => x.code === c.code); if (oc && oc.qty !== c.qty) parts.push(`${c.name} ${num(oc.qty)} → ${num(c.qty)} ${c.unit}`); });
+    if (l.packsText && l.packsText !== (o.containers || l.containers || []).join(', ')) parts.push(`packs: "${l.packsText}"`);
+    (l.components || []).forEach((c) => {
+      const original = (o.components || []).find((item) => item.code === c.code);
+      if (!original) return;
+      if (original.name !== undefined && original.name !== c.name) parts.push(`${original.name} → ${c.name}`);
+      if (original.qty !== c.qty) parts.push(`${c.name} ${num(original.qty)} → ${num(c.qty)} ${c.unit}`);
+    });
     if (o.packed !== undefined && o.packed !== l.packed) parts.push(l.packed ? 'packed' : 'not packed');
     if (!parts.length && l.edited?.changes?.length) parts.push(l.edited.changes.join(', '));
     return { kind: 'changed', title: `Changed: ${l.name}`, detail: parts.join(' · '), by };
@@ -141,6 +146,33 @@ function DoneList({ stage, job }) {
           <li key={i} className="flex gap-2">
             <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded bg-emerald-600 text-white" role="img" aria-label="Done"><Check size={12} strokeWidth={3} /></span>
             <span className="min-w-0"><span className="font-semibold text-emerald-900">{item.text}</span>{item.sub && <span className="block text-xs text-emerald-800/75">{item.sub}</span>}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// What earlier fulfilment steps wrote - the doctor's remarks, QC findings, remarks and notes of any step - in every
+// later step, so the next person reads them before working. (The In Transit request's notes are not repeated here.)
+const doctorRemarksOf = (job) => String(job.stages.find((s) => s.key === 'formula')?.values?.remarks || '').trim();
+function EarlierNotes({ job, stage }) {
+  const at = job.stages.findIndex((s) => s.key === stage.key);
+  const rows = [];
+  job.stages.slice(0, Math.max(at, 0)).forEach((s) => {
+    if (s.state !== 'done') return;
+    (s.fields || []).filter((f) => f.type === 'textarea' && String(s.values?.[f.key] ?? '').trim()).forEach((f) => rows.push({ key: `${s.key}-${f.key}`, step: `${s.n} · ${s.label}`, label: f.label, text: s.values[f.key], by: s.doneByName, at: s.doneAt }));
+    if (String(s.notes || '').trim()) rows.push({ key: `${s.key}-notes`, step: `${s.n} · ${s.label}`, label: 'Notes', text: s.notes, by: s.doneByName, at: s.doneAt });
+  });
+  if (!rows.length) return null;
+  return (
+    <div className="rounded-lg border-2 border-sky-200 bg-sky-50 p-3">
+      <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-sky-900">Remarks &amp; notes from earlier steps</p>
+      <ul className="space-y-1.5">
+        {rows.map((r) => (
+          <li key={r.key} className="rounded-md bg-white/80 px-3 py-2 text-sm">
+            <p className="text-[11px] font-semibold text-sky-900/80">{r.step} · {r.label}{r.by ? ` · ${r.by}` : ''}{r.at ? ` · ${dateTime(r.at)}` : ''}</p>
+            <p className="whitespace-pre-line text-charcoal">{r.text}</p>
           </li>
         ))}
       </ul>
@@ -255,6 +287,8 @@ function StageWork({ job, stage, canAct, onDone, onError }) {
   const [paperRows, setPaperRows] = useState([]);
   const [removedPapers, setRemovedPapers] = useState([]);
   const [busy, setBusy] = useState(false);
+  // The formulation sheet above is open for editing / has unsaved changes: the stage waits until it is saved.
+  const [sheetUnsaved, setSheetUnsaved] = useState(false);
   useEffect(() => {
     setChecks({}); setNotes(''); setConsumption({}); setUnlinkedPick({}); setChits({}); setFiles({}); setPaperRows([]); setRemovedPapers([]);
     setFields(stage.key === 'accept' ? { readyByDate: inputDay(job.readyByDate) } : {});
@@ -263,6 +297,7 @@ function StageWork({ job, stage, canAct, onDone, onError }) {
   // Step 2: the treatment components (section C of the purchase) are approved before the formulation is sent.
   const scopePending = stage.key === 'formula' && Boolean(job.treatmentScope) && !job.treatmentScope.missing && !job.treatmentScope.approval;
   const submit = async () => {
+    if (sheetUnsaved) { report('पहले Formulation sheet save करें, फिर stage पूरा करें।'); return; }
     if (stage.key === 'photos') {
       const missing = paperRows.findIndex((r, i) => !r.name.trim() || !(files[`paper_${i}`] || []).length);
       if (missing >= 0) { report(paperRows[missing].name.trim() ? `Upload the pages of "${paperRows[missing].name.trim()}"` : 'Enter the name of each paper you added'); return; }
@@ -300,8 +335,23 @@ function StageWork({ job, stage, canAct, onDone, onError }) {
     return <FieldLabel key={f.key} label={f.label} required={f.required}><input className={poInput} type={f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text'} {...(f.type === 'number' ? { min: 0, step: f.step || 'any', inputMode: 'decimal' } : {})} value={v} onChange={(e) => set(e.target.value)} disabled={!canAct || fixed} />{fixed && <FixedNote />}</FieldLabel>;
   };
   const endDate = job.readyByDate && job.formulation ? new Date(new Date(job.readyByDate).getTime() + job.formulation.days * 86400000) : null;
+  const unticked = stage.checks.filter((_, i) => !checks[i]).length;
+  const missingFields = stage.fields.filter((f) => f.required && !String(fields[f.key] ?? '').trim()).map((f) => f.label);
+  // A photo uploaded earlier (e.g. before a revert) counts.
+  const missingFiles = (stage.files || []).filter((f) => f.required && !(files[f.key] || []).length && !(f.key === 'photoA' && (job.photos?.overview || []).length)).map((f) => f.label);
+  const chitsLeft = stage.key === 'fill' ? (job.chits || []).filter((c) => !c.confirmed && !chits[c.key]).length : 0;
+  const notDone = [
+    sheetUnsaved && 'पहले ऊपर की Formulation sheet save करें (Save) या Cancel करें। उसके बाद ही यह stage पूरा होकर अगले stage पर जाएगा।',
+    scopePending && 'ऊपर के Treatment & support components approve करें (जैसे हैं, या ticks बदलकर), तब formulation भेजी जाएगी।',
+    unticked > 0 && `Checklist: ${unticked} point${unticked > 1 ? 's' : ''} पर tick बाकी है (${stage.checks.length - unticked} of ${stage.checks.length} ticked)।`,
+    missingFields.length > 0 && `भरें: ${missingFields.join(', ')}`,
+    missingFiles.length > 0 && `Photo upload करें: ${missingFiles.join(', ')}`,
+    chitsLeft > 0 && `${chitsLeft} chit${chitsLeft > 1 ? 's' : ''} पर tick बाकी है (pack पर लगने के बाद tick करें)।`,
+  ].filter(Boolean);
+  const doctorRemarks = doctorRemarksOf(job);
   return (
     <div className="space-y-4">
+      <EarlierNotes job={job} stage={stage} />
       {stage.key === 'formula' && (
         <p className="rounded-lg border border-sage/30 bg-sage/10 px-3 py-2 text-sm text-charcoal/80">Changes made here (dose, quantity, a medicine added or removed) are for <b>{job.patientName}</b>'s request only. The Formulation Master is not changed.</p>
       )}
@@ -324,7 +374,7 @@ function StageWork({ job, stage, canAct, onDone, onError }) {
         </div>
       )}
       {stage.key === 'review' && <p className="rounded-lg border border-sage/30 bg-sage/10 px-3 py-2 text-sm text-charcoal/80">The formulation exactly as the doctor sent it. Work from it as it is; anything unclear goes back to the doctor (Hold).</p>}
-      {['review', 'formula'].includes(stage.key) && <FormulationSheet showSelectedGhrits f={job.formulation} patientName={job.patientName} patientCode={job.patientCode} canEdit={stage.key === 'formula' && roleAllowed([ROLES.ADMIN, ROLES.DOCTOR], user)} jobId={job.id} stockOptions={job.stockOptions || []} onSaved={onDone} onError={report} />}
+      {['review', 'formula'].includes(stage.key) && <FormulationSheet showSelectedGhrits remarks={stage.key === 'formula' ? String(fields.remarks ?? '').trim() : doctorRemarks} f={job.formulation} patientName={job.patientName} patientCode={job.patientCode} canEdit={stage.key === 'formula' && roleAllowed([ROLES.ADMIN, ROLES.DOCTOR], user)} jobId={job.id} stockOptions={job.stockOptions || []} onSaved={onDone} onError={report} onUnsavedChange={setSheetUnsaved} />}
       {stage.key === 'formula' && <TreatmentScopeCard job={job} canEdit={canAct && roleAllowed([ROLES.ADMIN, ROLES.DOCTOR], user)} onSaved={onDone} onError={report} />}
       {['review', 'stock', 'prepare'].includes(stage.key) && <BottleEditor job={job} canEdit={canAct && roleAllowed([ROLES.ADMIN, ROLES.MEDICINE_DEPARTMENT], user)} onSaved={onDone} onError={report} />}
       {stage.key === 'qc' && job.preparerName && (
@@ -357,7 +407,7 @@ function StageWork({ job, stage, canAct, onDone, onError }) {
       {stage.key === 'final' && <VerifySteps job={job} />}
       {stage.key === 'release' && job.payment && (
         <div className={`rounded-lg px-3 py-2 text-sm ${job.payment.releasable ? 'bg-emerald-50 text-emerald-900' : 'bg-amber-50 text-amber-900'}`}>
-          <b>{job.payment.releasable ? 'Payment cleared by In Transit.' : 'Release blocked.'}</b> Phase {job.phase}: {money(job.payment.amountPaid)} verified of {money(job.payment.totalAmount)}{job.payment.remaining > 0 ? `, balance ${money(job.payment.remaining)}` : ''}{job.payment.pendingCount ? `, ${job.payment.pendingCount} payment(s) pending verification` : ''}{!job.payment.patientApproved ? ', patient not approved' : ''}{job.payment.hold ? ', phase on hold' : ''}.
+          <b>{job.payment.waived && job.payment.releasable ? 'Payment waived (Known person).' : job.payment.releasable ? 'Payment cleared by In Transit.' : 'Release blocked.'}</b> Phase {job.phase}: {money(job.payment.amountPaid)} verified of {money(job.payment.totalAmount)}{job.payment.remaining > 0 ? `, balance ${money(job.payment.remaining)}` : ''}{job.payment.pendingCount ? `, ${job.payment.pendingCount} payment(s) pending verification` : ''}{!job.payment.patientApproved ? ', patient not approved' : ''}{job.payment.hold ? ', phase on hold' : ''}.
         </div>
       )}
       <div>
@@ -365,10 +415,14 @@ function StageWork({ job, stage, canAct, onDone, onError }) {
         <ul className="space-y-1.5">{stage.checks.map((c, i) => <li key={i}><label className={`flex items-start gap-2.5 rounded-[10px] border px-3 py-2.5 text-[13px] ${checks[i] ? 'border-[#A7D3B8] bg-[#F6FBF7] text-charcoal/60 line-through decoration-[#A7D3B8]' : 'border-[#EFE3CF] bg-[#FBF7ED] text-charcoal'} ${canAct ? 'cursor-pointer hover:border-[#DED2BD]' : ''}`}><input type="checkbox" className="mt-0.5 h-[18px] w-[18px] shrink-0 accent-sage" checked={Boolean(checks[i])} disabled={!canAct} onChange={(e) => setChecks((o) => ({ ...o, [i]: e.target.checked }))} />{c}</label></li>)}</ul>
       </div>
       {stage.fields.length > 0 && <div className="grid gap-3 sm:grid-cols-2">{stage.fields.map(field)}</div>}
-      <FieldLabel label="Stage notes"><input className={poInput} value={notes} onChange={(e) => setNotes(e.target.value)} disabled={!canAct} /></FieldLabel>
       <ErrorText>{err}</ErrorText>
-      {canAct && scopePending && <p className="flex items-center gap-2 rounded-lg border border-[#FDBA74] bg-[#FFF7ED] px-3 py-2 text-sm font-semibold text-[#C2410C]"><ShieldCheck size={15} />Approve the treatment &amp; support components above (as they are, or after changing the ticks) to send the formulation.</p>}
-      {canAct ? <Button disabled={busy || !allChecked || scopePending} onClick={submit}><Check size={15} />{busy ? 'Saving...' : stage.key === 'release' ? 'Release to In Transit' : stage.key === 'final' ? 'Mark medicine ready' : 'Complete stage'}</Button>
+      {canAct && notDone.length > 0 && (
+        <div role="alert" className="rounded-lg border border-[#FDBA74] bg-[#FFF7ED] px-3 py-2 text-sm text-[#9A3412]">
+          <p className="flex items-center gap-2 font-bold text-[#C2410C]"><Lock size={15} />Stage अभी complete नहीं होगा:</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-6">{notDone.map((reason) => <li key={reason}>{reason}</li>)}</ul>
+        </div>
+      )}
+      {canAct ? <Button disabled={busy || !allChecked || scopePending || sheetUnsaved} onClick={submit}><Check size={15} />{busy ? 'Saving...' : stage.key === 'release' ? 'Release to In Transit' : stage.key === 'final' ? 'Mark medicine ready' : 'Complete stage'}</Button>
         : <p className="flex items-center gap-2 text-sm text-charcoal/55"><Lock size={14} />This stage is completed by {stage.roles.map((r) => ROLE_LABELS[r]).join(' / ')}.</p>}
     </div>
   );
@@ -399,7 +453,9 @@ export default function MedicineJobPage() {
   useEffect(() => { load(); }, [load]);
   // Live: when anyone changes this job (the doctor's sheet edit or sign-off, a stage done), this page reloads at once.
   useLiveEvent('medicine-job:changed', (payload) => { if (!payload || payload.id === id) load(); });
-  useEffect(() => { if (job) setSupply({ ageBand: job.ageBand, supplyKey: supplyKeyOf(job.supplyPlan, job.supplyPart) }); }, [job?.id, job?.ageBand, job?.supplyPlan, job?.supplyPart]); // eslint-disable-line react-hooks/exhaustive-deps
+  // How the sheet starts: as chosen, or (older jobs) a blank one when the sheet was made empty, else the ready template.
+  const sheetStartOf = (j) => j?.sheetStart || (j?.formulation?.custom ? 'blank' : 'template');
+  useEffect(() => { if (job) setSupply({ ageBand: job.ageBand, supplyKey: supplyKeyOf(job.supplyPlan, job.supplyPart), sheet: sheetStartOf(job) }); }, [job?.id, job?.ageBand, job?.supplyPlan, job?.supplyPart, job?.sheetStart]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!notice) return undefined; const t = setTimeout(() => setNotice(''), 5000); return () => clearTimeout(t); }, [notice]);
   const done = (next, message) => { setJob(next); setNotice(message); setView(null); setHoldOpen(false); setHoldText(''); };
   const act = async (path, body) => { setError(''); try { const { data } = await api.post(`/medicine-jobs/${id}/${path}`, body); done(data.job, path === 'hold' ? 'Job put on hold.' : path === 'return' ? 'Sent back to In Transit with your note.' : path === 'ring-transit' ? 'Alarm rung.' : 'Job resumed.'); } catch (err) { setError(err.response?.data?.message || 'Could not save'); } };
@@ -412,7 +468,7 @@ export default function MedicineJobPage() {
     catch (err) { setError(err.response?.data?.message || 'Could not revert this stage'); }
   };
   const saveSupply = async () => {
-    if (job.formulation?.edited && !window.confirm('Changing the age group or supply rebuilds this patient\'s formulation and replaces the current medicine, dose and quantity edits. Continue?')) return;
+    if ((job.formulation?.edited || (supply.sheet === 'blank' && job.formulation?.lines?.length)) && !window.confirm('This rebuilds this patient\'s formulation sheet and replaces the medicines, doses and quantities on it now. Continue?')) return;
     setSavingSupply(true); setError('');
     try { const { data } = await api.patch(`/medicine-jobs/${id}/supply`, supply); done(data.job, 'Age group and supply saved; formulation rebuilt.'); }
     catch (err) { setError(err.response?.data?.message || 'Could not change the supply'); }
@@ -537,7 +593,7 @@ export default function MedicineJobPage() {
                       : <button type="button" className="inline-flex items-center gap-1 text-xs font-semibold text-[#8C3B2E] hover:underline" title="Undo this stage and every stage after it" onClick={() => { setRevertKey(shown.key); setRevertReason(''); }}><RotateCcw size={12} />Revert</button>)}
                   </div>
                   <DoneList stage={shown} job={job} />
-                  {['review', 'formula'].includes(shown.key) && <FormulationSheet showSelectedGhrits f={job.formulation} patientName={job.patientName} patientCode={job.patientCode} />}
+                  {['review', 'formula'].includes(shown.key) && <FormulationSheet showSelectedGhrits remarks={doctorRemarksOf(job)} f={job.formulation} patientName={job.patientName} patientCode={job.patientCode} />}
                   {shown.key === 'formula' && <TreatmentScopeCard job={job} done />}
                   {shown.key === 'stock' && (
                     <div className="space-y-1.5">
@@ -561,8 +617,14 @@ export default function MedicineJobPage() {
                       <p className="mb-2 text-xs font-bold uppercase tracking-wide text-charcoal/50">Age group &amp; supply (choose as per the prescription)</p>
                       <div className="flex flex-wrap gap-1.5">{AGE_BANDS.map((b) => <Chip key={b.value} active={supply.ageBand === b.value} disabled={ageLocked && supply.ageBand !== b.value} onClick={() => !ageLocked && setSupply((s) => ({ ...s, ageBand: b.value }))}>{b.label}</Chip>)}</div>
                       <div className="mt-2"><SupplyChips value={supply.supplyKey} onChange={(key) => setSupply((s) => ({ ...s, supplyKey: key }))} locked={supplyLocked} /></div>
-                      <p className="mt-2 text-xs text-charcoal/60">Doctor/Admin can correct the age group and supply before sending the formulation. Saving rebuilds the sheet for the new selection.</p>
-                      {(supply.ageBand !== job.ageBand || supply.supplyKey !== supplyKeyOf(job.supplyPlan, job.supplyPart)) && <Button size="sm" className="mt-2" disabled={savingSupply} onClick={saveSupply}>{savingSupply ? 'Saving...' : 'Save age group & supply'}</Button>}
+                      <p className="mb-1.5 mt-3 text-xs font-bold uppercase tracking-wide text-charcoal/50">Formulation sheet</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        <Chip active={supply.sheet === 'template'} title="The Formulation Master's ready sheet for this age group and supply, to correct for this patient" onClick={() => setSupply((s) => ({ ...s, sheet: 'template' }))}>Development sheet (ready template)</Chip>
+                        <Chip active={supply.sheet === 'blank'} title="An empty sheet: every medicine is added for this patient" onClick={() => setSupply((s) => ({ ...s, sheet: 'blank' }))}>New sheet (blank)</Chip>
+                      </div>
+                      <p className="mt-1.5 text-xs text-charcoal/60">{supply.sheet === 'blank' ? 'Starts empty: add every medicine for this patient with "Create formulation" / "Add medicine".' : supply.ageBand === '0-3' ? 'There is no Formulation Master for 0-3 years: the sheet starts from the 3-4 years master. Check every medicine and dose.' : 'Starts from the Formulation Master for this age group and supply (scaled to the days of a custom supply). Remove, add or correct medicines as needed.'}</p>
+                      <p className="mt-2 text-xs text-charcoal/60">Doctor/Admin can correct the age group, supply and sheet before sending the formulation. Saving rebuilds the sheet for the new selection.</p>
+                      {(supply.ageBand !== job.ageBand || supply.supplyKey !== supplyKeyOf(job.supplyPlan, job.supplyPart) || supply.sheet !== sheetStartOf(job)) && <Button size="sm" className="mt-2" disabled={savingSupply} onClick={saveSupply}>{savingSupply ? 'Saving...' : 'Save & build the sheet'}</Button>}
                     </div>
                   )}
                   {shown.key !== 'release' && !stageCanAct && !job.hold && job.status !== 'released' && <p className="mb-3 flex items-center gap-2 rounded-lg bg-offwhite-200 px-3 py-2 text-sm font-semibold text-charcoal/70"><Lock size={14} />View only: this stage is filled by {shown.roles.map((r) => ROLE_LABELS[r]).join(' / ')}.</p>}

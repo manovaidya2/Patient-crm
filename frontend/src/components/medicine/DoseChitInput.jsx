@@ -14,16 +14,14 @@ const BUILTIN_DOSES = [
   { id: 'morning-evening-before-meals', text: 'सुबह ___ — शाम ___, दोनों समय खाना खाने से पहले।', labels: ['सुबह की मात्रा', 'शाम की मात्रा'] },
 ];
 const instruction = (spoons, cups) => `सुबह खाली पेट: ${spoons || '___'} चम्मच दवा को ${cups || '___'} कप पानी में डालकर अच्छी तरह उबालें। जब पानी थोड़ा कम रह जाए, तब छानकर हल्का गुनगुना सेवन करें।`;
-const positive = (value) => {
-  const text = String(value ?? '').trim();
-  const decimal = '(?:\\d+(?:\\.\\d*)?|\\.\\d+)';
-  if (!new RegExp(`^${decimal}(?:\\s*/\\s*${decimal})?$`).test(text)) return false;
-  const [numerator, denominator = 1] = text.split('/').map(Number);
-  return Number.isFinite(numerator) && Number.isFinite(denominator) && numerator > 0 && denominator > 0;
-};
+// A quantity is anything written in its box (1, 1/2, 2-3, आधा ...): numbers are not required.
+const positive = (value) => String(value ?? '').trim() !== '';
 const patternParts = (text) => String(text || '').split(/[-_]{2,}/g);
 const fillPattern = (text, amounts = [], preview = false) => patternParts(text).map((part, i) => `${i ? amounts[i - 1] || (preview ? '___' : '') : ''}${part}`).join('');
+// A chosen instruction edited by hand for this medicine: complete when written out, with no blank (___) left.
+const hasBlank = (text) => /[-_]{2,}/.test(String(text || ''));
 const singleDoseComplete = (value) => {
+  if (value.doseEdited) return Boolean(String(value.dose || '').trim()) && !hasBlank(value.dose);
   if (value.doseTemplate === DECOCTION) return positive(value.doseSpoons) && positive(value.doseWaterCups);
   if (BUILTIN_DOSES.some((t) => t.id === value.doseTemplate) || value.doseTemplate?.startsWith('saved:')) return Boolean(value.dosePattern) && patternParts(value.dosePattern).slice(1).every((_, i) => positive(value.doseQuantities?.[i]));
   return true;
@@ -51,6 +49,23 @@ function DoseQuantityField({ label, onRename, children }) {
       <div className="flex gap-2"><Button size="sm" disabled={!draft.trim()} onClick={save}>Save name</Button><Button size="sm" variant="outline" onClick={() => setEditing(false)}>Cancel</Button></div>
     </div>}
     {cloneElement(children, { id })}
+  </div>;
+}
+
+// The chosen instruction as it goes on the chit, editable for this medicine only (the dropdown option stays as it is).
+// Until it is typed in, the quantity boxes fill it; once edited by hand the text is kept as written.
+function EditableDoseText({ value, onChange, preview, reset }) {
+  const id = useId();
+  const text = value.doseEdited ? value.dose || '' : preview;
+  return <div className="space-y-1">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <label htmlFor={id} className="text-xs font-semibold text-charcoal/70">इस दवा का dose / chit text (यहीं बदल सकते हैं)</label>
+      {value.doseEdited && <button type="button" className="text-xs font-semibold text-sage hover:underline" onClick={reset}>Dropdown वाला text वापस लाएँ</button>}
+    </div>
+    <textarea id={id} className={poInput} rows={Math.min(6, Math.max(2, String(text).split('\n').length + 1))} maxLength={500} value={text} onChange={(e) => onChange({ dose: e.target.value, doseEdited: true })} />
+    {value.doseEdited && (hasBlank(value.dose)
+      ? <p className="text-xs font-semibold text-[#8C3B2E]">खाली जगह (___) में मात्रा लिखें या उसे हटा दें।</p>
+      : <p className="text-xs text-charcoal/55">सिर्फ़ इस दवा के लिए बदला गया है; dropdown का option वैसा ही रहेगा।</p>)}
   </div>;
 }
 
@@ -83,9 +98,9 @@ function DoseInstructionInput({ value, onChange }) {
     const customDose = selected === 'custom' ? value.dose : value.customDose || '';
     const saved = BUILTIN_DOSES.find((t) => t.id === template) || templates.find((t) => `saved:${t.id}` === template);
     if (saved) {
-      onChange({ doseTemplate: template, customDose, doseFieldLabels: [], dosePattern: saved.text, doseQuantities: [], dose: patternParts(saved.text).length === 1 ? saved.text : '' });
+      onChange({ doseTemplate: template, customDose, doseFieldLabels: [], dosePattern: saved.text, doseQuantities: [], doseEdited: false, dose: patternParts(saved.text).length === 1 ? saved.text : '' });
     } else {
-      onChange({ doseTemplate: template, customDose, doseFieldLabels: [], dose: template === DECOCTION ? (positive(value.doseSpoons) && positive(value.doseWaterCups) ? instruction(value.doseSpoons, value.doseWaterCups) : '') : template === 'custom' ? customDose : '' });
+      onChange({ doseTemplate: template, customDose, doseFieldLabels: [], doseEdited: false, dose: template === DECOCTION ? (positive(value.doseSpoons) && positive(value.doseWaterCups) ? instruction(value.doseSpoons, value.doseWaterCups) : '') : template === 'custom' ? customDose : '' });
     }
   };
   const saveNewTemplate = async () => {
@@ -94,7 +109,7 @@ function DoseInstructionInput({ value, onChange }) {
       const { data } = await api.post('/formulation-master/dose-templates', { text: newText.trim() });
       const saved = data.template;
       setTemplates((previous) => [...previous.filter((t) => t.id !== saved.id), saved]);
-      onChange({ doseTemplate: `saved:${saved.id}`, customDose: selected === 'custom' ? value.dose : value.customDose || '', doseFieldLabels: [], dosePattern: saved.text, doseQuantities: [], dose: patternParts(saved.text).length === 1 ? saved.text : '' });
+      onChange({ doseTemplate: `saved:${saved.id}`, customDose: selected === 'custom' ? value.dose : value.customDose || '', doseFieldLabels: [], dosePattern: saved.text, doseQuantities: [], doseEdited: false, dose: patternParts(saved.text).length === 1 ? saved.text : '' });
       setAdding(false); setNewText('');
       window.dispatchEvent(new Event('crm:dose-templates-changed'));
     } catch (err) { setError(err.response?.data?.message || 'Could not save the dose instruction'); }
@@ -121,25 +136,25 @@ function DoseInstructionInput({ value, onChange }) {
       {error && <p role="alert" className="text-xs text-[#8C3B2E]">{error}</p>}
       {adding && <div className="space-y-2 rounded-lg border border-cardline bg-white p-3">
         <FieldLabel label="Dropdown में नई Dose / chit text जोड़ें" required><textarea className={poInput} rows={3} maxLength={500} value={newText} disabled={busy} onChange={(e) => setNewText(e.target.value)} /></FieldLabel>
-        <p className="text-xs text-charcoal/55">जहाँ मात्रा भरनी हो वहाँ ___ या ---- लिखें। चुनने पर हर खाली जगह की मात्रा अलग भर सकेंगे, जैसे 1/2 या 1/3।</p>
+        <p className="text-xs text-charcoal/55">जहाँ मात्रा भरनी हो वहाँ ___ या ---- लिखें। चुनने पर हर खाली जगह की मात्रा अलग भर सकेंगे, जैसे 1/2, 2-3 या आधा।</p>
         <div className="flex gap-2"><Button size="sm" disabled={busy || !newText.trim()} onClick={saveNewTemplate}>{busy ? 'Saving...' : 'Save & select instruction'}</Button><Button size="sm" variant="outline" disabled={busy} onClick={() => { setAdding(false); setNewText(''); }}>Cancel</Button></div>
       </div>}
       {selected === DECOCTION && <>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <DoseQuantityField label={value.doseFieldLabels?.[0] || 'दवा की मात्रा (चम्मच)'} onRename={(label) => renameField(0, label)}><input className={poInput} type="text" value={value.doseSpoons || ''} placeholder="जैसे 1/2, 1/3 या 0.5" onChange={(e) => setQuantity('doseSpoons', e.target.value)} /></DoseQuantityField>
+        {!value.doseEdited && <div className="grid gap-2 sm:grid-cols-2">
+          <DoseQuantityField label={value.doseFieldLabels?.[0] || 'दवा की मात्रा (चम्मच)'} onRename={(label) => renameField(0, label)}><input className={poInput} type="text" value={value.doseSpoons || ''} placeholder="जैसे 1/2, 1 या आधा" onChange={(e) => setQuantity('doseSpoons', e.target.value)} /></DoseQuantityField>
           <DoseQuantityField label={value.doseFieldLabels?.[1] || 'पानी की मात्रा (कप)'} onRename={(label) => renameField(1, label)}><input className={poInput} type="text" value={value.doseWaterCups || ''} placeholder="जैसे 1/2, 1 या 2" onChange={(e) => setQuantity('doseWaterCups', e.target.value)} /></DoseQuantityField>
-        </div>
-        <p className="rounded-lg border border-cardline bg-offwhite-100 p-3 text-sm text-charcoal/80">{instruction(value.doseSpoons, value.doseWaterCups)}</p>
-        {!doseTemplateComplete(value) && <p className="text-xs text-charcoal/55">दोनों मात्रा भरें (जैसे 1/2 या 1/3); मात्रा शून्य से अधिक होनी चाहिए।</p>}
+        </div>}
+        <EditableDoseText value={value} onChange={onChange} preview={instruction(value.doseSpoons, value.doseWaterCups)} reset={() => onChange({ doseEdited: false, dose: positive(value.doseSpoons) && positive(value.doseWaterCups) ? instruction(value.doseSpoons, value.doseWaterCups) : '' })} />
+        {!value.doseEdited && !doseTemplateComplete(value) && <p className="text-xs text-charcoal/55">दोनों मात्रा भरें (जैसे 1/2, 2-3 या आधा) — या ऊपर का पूरा text खुद लिख दें।</p>}
       </>}
       {(builtin || selected.startsWith('saved:')) && <>
-        {patternParts(value.dosePattern).length > 1 && <div className="grid gap-2 sm:grid-cols-2">{patternParts(value.dosePattern).slice(1).map((_, i) => <DoseQuantityField key={`${selected}-${i}`} label={value.doseFieldLabels?.[i] || builtin?.labels[i] || `मात्रा ${i + 1}`} onRename={(label) => renameField(i, label)}><input className={poInput} type="text" placeholder="जैसे 1/2, 1/3 या 1" value={value.doseQuantities?.[i] || ''} onChange={(e) => {
+        {!value.doseEdited && patternParts(value.dosePattern).length > 1 && <div className="grid gap-2 sm:grid-cols-2">{patternParts(value.dosePattern).slice(1).map((_, i) => <DoseQuantityField key={`${selected}-${i}`} label={value.doseFieldLabels?.[i] || builtin?.labels[i] || `मात्रा ${i + 1}`} onRename={(label) => renameField(i, label)}><input className={poInput} type="text" placeholder="जैसे 1/2, 2-3 या आधा" value={value.doseQuantities?.[i] || ''} onChange={(e) => {
           const amounts = [...(value.doseQuantities || [])]; amounts[i] = e.target.value;
           const next = { ...value, doseQuantities: amounts };
           onChange({ doseQuantities: amounts, dose: doseTemplateComplete(next) ? fillPattern(value.dosePattern, amounts) : '' });
         }} /></DoseQuantityField>)}</div>}
-        <p className="whitespace-pre-line rounded-lg border border-cardline bg-offwhite-100 p-3 text-sm text-charcoal/80">{fillPattern(value.dosePattern, value.doseQuantities, true)}</p>
-        {!doseTemplateComplete(value) && <p className="text-xs text-charcoal/55">हर मात्रा भरें (जैसे 1/2 या 1/3); मात्रा शून्य से अधिक होनी चाहिए।</p>}
+        <EditableDoseText value={value} onChange={onChange} preview={fillPattern(value.dosePattern, value.doseQuantities, true)} reset={() => onChange({ doseEdited: false, dose: doseTemplateComplete({ ...value, doseEdited: false }) ? fillPattern(value.dosePattern, value.doseQuantities) : '' })} />
+        {!value.doseEdited && !doseTemplateComplete(value) && <p className="text-xs text-charcoal/55">हर खाली जगह की मात्रा भरें (जैसे 1/2, 2-3 या आधा) — या ऊपर का पूरा text खुद लिख दें।</p>}
       </>}
       {selected === 'custom' && <textarea aria-label="Custom dose / chit text" className={poInput} rows={2} value={value.dose || ''} onChange={(e) => onChange({ dose: e.target.value, customDose: e.target.value })} />}
     </div>
@@ -150,7 +165,7 @@ const entryOf = (value) => ({
   id: value.id || crypto.randomUUID(), dose: value.dose || '', doseTemplate: value.doseTemplate || (value.dose ? 'custom' : ''),
   doseSpoons: value.doseSpoons || '', doseWaterCups: value.doseWaterCups || '',
   dosePattern: value.dosePattern || '', doseQuantities: value.doseQuantities || [], customDose: value.customDose || '',
-  doseFieldLabels: value.doseFieldLabels || [],
+  doseFieldLabels: value.doseFieldLabels || [], doseEdited: Boolean(value.doseEdited),
 });
 
 export default function DoseChitInput({ value, onChange }) {
