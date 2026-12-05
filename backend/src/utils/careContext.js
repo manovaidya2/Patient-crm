@@ -8,6 +8,16 @@ const fmt = (day) => (day ? new Date(`${day}T00:00:00Z`).toLocaleDateString('en-
 const fmtAt = (value) => (value ? new Date(value).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '');
 const NONE = 'CRM में दर्ज नहीं';
 const STATUS_TEXT = { pending: 'Pending (time not set)', scheduled: 'Scheduled', completed: 'Completed', missed: 'Missed by parents', cancelled: 'Cancelled' };
+const componentDetailsOf = (stage) => {
+  const selected = new Set(stage?.delivery?.components || []);
+  const { COMPONENTS } = require('./postCounselingRecord');
+  const rows = COMPONENTS.filter((component) => selected.has(component.key));
+  return {
+    labels: rows.map((component) => component.label).join(', '),
+    details: rows.map((component) => `${component.label} — ${component.scope}`).join('\n'),
+    therapy: rows.filter((component) => /sensory|therapy/i.test(component.label)).map((component) => component.label).join(', '),
+  };
+};
 
 // The prescription slots of the forms (M1 ... M6) from the formulation sheet lines of the medicine job.
 const slotOf = (line) => {
@@ -92,6 +102,13 @@ const answerOf = (from, byCode) => {
   }
   return '';
 };
+const priorAnswerOf = (from, byCode, current) => {
+  const code = String(from).split(':')[1];
+  const previous = byCode.get(code);
+  if (!previous || String(previous._id) === String(current._id) || !previous.form?.answers) return '';
+  if (previous.completedAt && current.callAt && new Date(previous.completedAt) > new Date(current.callAt)) return '';
+  return answerOf(from, byCode);
+};
 // The "from" keys a template uses.
 const fromKeysOf = (template) => (template?.sections || []).flatMap((section) => (section.blocks || []).flatMap((b) => [b.from, ...(Array.isArray(b.rows) ? b.rows : []).map((r) => r.from)])).filter(Boolean);
 
@@ -99,16 +116,17 @@ const buildContext = async (session, user, template = null) => {
   const Patient = require('../models/Patient');
   const CareSession = require('../models/CareSession');
   const patient = dbUp() ? await Patient.findById(session.patient)
-    .select('patientName patientCode age guardianName relativeName number category stages.number stages.age stages.purchaseOrder stages.transit.medicineStartDate stages.transit.explanationCompletedAt stages.transit.explanationCompletedByName stages.carePlan stages.poPaper stages.notes')
+    .select('patientName patientCode age guardianName relativeName number category stages.number stages.age stages.purchaseOrder stages.transit.medicineStartDate stages.transit.explanationCompletedAt stages.transit.explanationCompletedByName stages.carePlan stages.poPaper stages.notes stages.delivery.components')
     .lean() : null;
   const stage = (patient?.stages || []).find((s) => s.number === session.phase) || {};
   const [sessions, job, advice] = dbUp() ? await Promise.all([
-    CareSession.find({ patient: session.patient, phase: session.phase }).select('code kind day title status targetDate callAt completedAt closed form').lean(),
+    CareSession.find({ patient: session.patient, phase: session.phase }).select('code kind day title status targetDate callAt completedAt closed form').sort({ completedAt: 1, day: 1 }).lean(),
     require('../models/MedicineJob').findOne({ patient: session.patient, phase: session.phase, formulation: { $ne: null } }).sort({ createdAt: -1 }).select('formulation').lean(),
     require('../models/AdviceRequest').find({ patient: session.patient, resolvedAt: null }).select('query status resolvedAt').lean(),
   ]) : [[], null, []];
   const byCode = new Map(sessions.map((s) => [s.code, s]));
   const { med, text } = prescriptionOf(job?.formulation);
+  const components = componentDetailsOf(stage);
   const start = stage.transit?.medicineStartDate ? C.dayOf(stage.transit.medicineStartDate) : '';
   const plan = stage.carePlan || {};
   const covered = C.coveredDays(plan.parts || []);
@@ -138,6 +156,13 @@ const buildContext = async (session, user, template = null) => {
     journeyGoal: '', journeyPurpose: '', goals: '', trackerSummary: '',
     homeTherapy: actionsOf([...sessions].filter((s) => s.code.startsWith('FS') && s.status === 'completed').pop()),
     issuedPapers: (job?.formulation?.papers || []).map((p) => (typeof p === 'string' ? p : p?.label || p?.name || '')).filter(Boolean).join(', '),
+    selectedComponents: components.labels,
+    componentDetails: components.details,
+    selectedTherapy: components.therapy,
+    selectedDietPlan: '',
+    selectedMarma: '',
+    doctorInterimActivity: '',
+    medicineDeliveryStatus: stage.transit?.explanationCompletedAt ? 'Medicine explanation completed' : 'Medicine explanation pending',
     clinicalConcerns: stage.poPaper?.values?.problem || stage.poPaper?.values?.complaint || stage.notes || '',
     initialConcerns: stage.poPaper?.values?.problem || '',
     doctorAssessment: stage.poPaper?.values?.diagnosis || '',
@@ -155,7 +180,7 @@ const buildContext = async (session, user, template = null) => {
     return `${item.code} ${item.title.replace(/^Foundation \d+ · /, '')}: ${state}${day ? ` (${fmt(day)})` : ''}`;
   });
   values.foundationStatus = sessions.some((s) => s.kind === 'foundation') ? foundation.join('\n') : '';
-  fromKeysOf(template).filter((from) => String(from).startsWith('ans:')).forEach((from) => { values[from] = answerOf(from, byCode); });
+  fromKeysOf(template).filter((from) => String(from).startsWith('ans:')).forEach((from) => { values[from] = priorAnswerOf(from, byCode, session); });
   // Every code of the plan, and the phase's sessions made on the earlier plan (FU-07, DT-03 ...).
   const codes = [...new Set([...C.PLAN.map((item) => item.code), ...sessions.map((s) => s.code)])];
   const sessionsInfo = Object.fromEntries(codes.map((code) => {
@@ -184,4 +209,4 @@ const valueOf = (context, from) => {
   return context.values[from] ?? '';
 };
 
-module.exports = { buildContext, valueOf, prescriptionOf, slotOf, openIssuesOf, answerText, answerOf };
+module.exports = { buildContext, valueOf, prescriptionOf, slotOf, openIssuesOf, answerText, answerOf, priorAnswerOf, componentDetailsOf };

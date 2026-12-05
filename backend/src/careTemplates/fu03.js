@@ -45,14 +45,14 @@ module.exports = {
       title: 'BEFORE CALL — STAFF PREPARATION (1–2 मिनट)',
       blocks: [
         { t: 'facts', id: 'prep', rows: [
-          { id: 'dietPlan', label: 'Diet Plan (approved)', from: '', hint: 'CRM Auto' },
+          { id: 'dietPlan', label: 'Diet Plan (approved)', from: 'selectedDietPlan', hint: 'Treatment & PO / Diet Paper' },
           { id: 'dietDifficulty', label: 'FS-01 में Diet की कठिनाई (Parent Guidance की ज़रूरत ✓)', from: 'ans:FS-01:guidanceNeeds', hint: 'CRM Auto' },
           { id: 'nasya', label: 'Prescribed Procedure: Nasya (M5)', from: 'med:M5', hint: 'Medicine Record' },
           { id: 'nasyaHome', label: 'Nasya Home Start Allowed', from: 'ans:FCF-04:nasyaHomeStart', hint: 'FCF-04' },
           { id: 'oil', label: 'Prescribed Procedure: तेल / अभ्यंग (M6)', from: 'med:M6', hint: 'Medicine Record' },
-          { id: 'marma', label: 'Prescribed Procedure: Marma (slot)', from: '', hint: 'Medicine Record' },
+          { id: 'marma', label: 'Prescribed Procedure: Marma (slot)', from: 'selectedMarma', hint: 'Treatment & PO' },
           { id: 'tracker', label: 'Tracker-01 Status (Completed / Pending)', from: 'status:DT-01', hint: 'CRM Auto' },
-          { id: 'interim', label: 'Doctor ने Tracker-01 review के बाद कोई interim activity दी? (हाँ / नहीं)', from: '', hint: 'Clinical Record' },
+          { id: 'interim', label: 'Doctor ने Tracker-01 review के बाद कोई interim activity दी? (हाँ / नहीं)', from: 'doctorInterimActivity', hint: 'Clinical Record' },
           { id: 'practice', label: 'Practice status (FU-02)', from: 'ans:FU-02:practiceStep', hint: 'FU-02' },
           { id: 'medicine', label: 'Medicine Schedule', from: 'prescription', hint: 'CRM Auto' },
           { id: 'dispatch', label: 'Refill तारीख', from: 'nextDispatch', hint: 'CRM Auto' },
