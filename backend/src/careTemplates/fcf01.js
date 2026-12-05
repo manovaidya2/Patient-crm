@@ -98,7 +98,6 @@ module.exports = {
     {
       title: 'STEP 02 — Foundation Program क्यों — एक दिन, एक विषय',
       blocks: [
-        { t: 'note', tone: 'info', label: 'उद्देश्य', text: 'Parent को premium, व्यक्तिगत और बिना बोझ वाला अनुभव महसूस हो।' },
         { t: 'say', text: [
           '“मैम, आपको आज दवाइयों के साथ कई papers मिले हैं — दवा, आहार, और बाकी guidance के। अक्सर परिवारों को सब एक साथ मिलने पर उलझन होती है कि क्या पहले करें, क्या बाद में।”',
           '“इसलिए Manovaidya में हम पहले हफ़्ते में Family Care Foundation Program चलाते हैं — इसमें हर paper का अपना अलग सेशन होता है। एक दिन, एक विषय — ताकि आप पर सब एक साथ याद रखने का दबाव न हो, और हर चीज़ [Child Name] के लिए सही तरीके से शुरू हो।”',
@@ -109,7 +108,6 @@ module.exports = {
       title: 'STEP 03 — बीज से वृक्ष — पूरी यात्रा का पहला उदाहरण',
       time: '2–3 मिनट',
       blocks: [
-        { t: 'note', tone: 'info', label: 'उद्देश्य', text: 'Parents को पहले दिन से ही पूरी यात्रा की तस्वीर दिखाना, और दवा को जादू नहीं, यात्रा का एक हिस्सा दिखाना।' },
         { t: 'note', tone: 'info', label: 'FUTURE VISION POINT — बीज से वृक्ष का पहला उदाहरण', text: '2–3 मिनट · सिर्फ़ आज पूरा; आगे के सेशन में छोटे points' },
         { t: 'say', text: '“मैम, एक छोटे उदाहरण से [Child Name] की पूरी यात्रा समझाना चाहूँगी। जब हम कोई बीज ज़मीन में लगाते हैं — सबसे पहले क्या होता है?”' },
         { t: 'note', tone: 'rule', text: '(parent को जवाब देने दें)' },
@@ -125,7 +123,6 @@ module.exports = {
     {
       title: 'STEP 04 — आपके 7 सेशन — क्या, कब, किस paper से',
       blocks: [
-        { t: 'note', tone: 'info', label: 'उद्देश्य', text: 'हर सेशन का नाम premium रूप में + एक लाइन में क्या मिलेगा। जो सेशन बच्चे पर लागू नहीं, उसका नाम न लें (CRM Auto)।' },
         { t: 'say', text: '“मैम, अब मैं आपको बता देती हूँ कि अगले कुछ दिनों में आपके कौन-कौन से सेशन होंगे —”' },
         { t: 'info', head: ['#', 'सेशन', 'इसमें आपको क्या मिलेगा', 'Paper'], rows: [
           ['01', 'Welcome & Care Journey Orientation (आज)', 'पूरी यात्रा की तस्वीर और आगे के सेशन', '—'],
@@ -145,7 +142,6 @@ module.exports = {
     {
       title: 'STEP 05 — Papers की पहचान — सब मिल गए?',
       blocks: [
-        { t: 'note', tone: 'info', label: 'उद्देश्य', text: 'सिर्फ़ गिनती और पहचान — कोई paper आज विस्तार से नहीं।' },
         { t: 'say', text: '“मैम, बस एक बार देख लेते हैं कि सारे papers आपके पास हैं — इन्हें एक फ़ोल्डर या लिफ़ाफ़े में अलग रख लीजिए, ताकि हर सेशन में वही paper आसानी से निकल सके।”' },
         { t: 'auto', id: 'papersIssued', label: 'Issued papers (CRM Auto)', from: 'issuedPapers', hint: 'Treatment Delivery Record' },
         { t: 'grid', id: 'papersHeld', label: 'Paper (Issued — Auto) — Parent के पास है?', rows: [
@@ -164,7 +160,6 @@ module.exports = {
     {
       title: 'STEP 06 — सेशन कैसे होंगे',
       blocks: [
-        { t: 'note', tone: 'info', label: 'उद्देश्य', text: 'Parent को पता हो कि उससे क्या अपेक्षा है — इससे घबराहट कम होती है।' },
         { t: 'say', text: [
           '“• हर सेशन call या video call पर होगा — लगभग 10–20 मिनट; आख़िरी वाला थोड़ा लंबा।',
           '• रोज़ एक सेशन — बुधवार को clinic बंद रहता है, उस दिन सेशन नहीं।',
@@ -184,7 +179,6 @@ module.exports = {
     {
       title: 'STEP 07 — आज से कल तक — दवा के बारे में',
       blocks: [
-        { t: 'note', tone: 'info', label: 'उद्देश्य', text: 'Doctor के निर्देश के अनुसार — CRM में ‘दवा कब से शुरू’ Auto।' },
         { t: 'auto', id: 'medStartNow', label: 'दवा कब से शुरू (CRM Auto — Medicine Start Date)', from: 'treatmentStart', hint: 'CRM Auto' },
         { t: 'say', text: [
           '“[अगर doctor ने आज से दवा शुरू करने को कहा है:] मैम, doctor ने दवा आज से शुरू करने को कहा है — chart पर जैसा लिखा है वैसे दीजिए; हर दवा का पूरा तरीका कल के Medicine सेशन में साथ बैठकर समझेंगे।”',
@@ -197,7 +191,6 @@ module.exports = {
     {
       title: 'STEP 08 — Foundation के बाद — एक लाइन में आगे की यात्रा',
       blocks: [
-        { t: 'note', tone: 'info', label: 'उद्देश्य', text: 'पूरा schedule Session 07 में; आज सिर्फ़ झलक।' },
         { t: 'say', text: '“Foundation के सात सेशन के बाद लगभग Day 15 पर पहला Family Session होगा, फिर हर महीने Medical Follow-up, और लगभग हर दो महीने में Development Tracker से बच्चे की समीक्षा। पूरा schedule हम आख़िरी Foundation सेशन में आपको Journey Card के साथ देंगे।”' },
       ],
     },
@@ -211,7 +204,6 @@ module.exports = {
     {
       title: 'STEP 10 — आपका समय तय करें + सवाल',
       blocks: [
-        { t: 'note', tone: 'info', label: 'उद्देश्य', text: 'सभी आगे के सेशन का रोज़ का एक तय समय — reminders Auto।' },
         { t: 'time', id: 'sessionTime', label: '“अगले सेशन के लिए रोज़ कौन-सा समय आपके लिए सबसे अच्छा रहेगा?” — समय (FCF-02…07 का Schedule)' },
         { t: 'one', id: 'sessionSlot', label: 'सुबह / दोपहर / शाम', options: ['सुबह', 'दोपहर', 'शाम'] },
         { t: 'one', id: 'familyMembers', label: '“सेशन में मुख्य रूप से कौन रहेगा — जो रोज़ बच्चे की दवा और activities सँभालेगा?” (मुख्य caregiver)', options: ['माँ', 'पिता', 'दादा-दादी / नाना-नानी', 'अन्य'], other: 'अन्य' },

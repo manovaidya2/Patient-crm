@@ -188,7 +188,6 @@ module.exports = {
     {
       title: 'STEP 02 — Parent की सोच — विकास का मतलब सिर्फ़ बोलना नहीं',
       blocks: [
-        { t: 'note', tone: 'info', label: 'उद्देश्य', text: 'Parent की अपेक्षा सही दिशा में; ‘पढ़ाना / test लेना’ की जगह ‘मौके देना’।' },
         { t: 'say', text: [
           '“मैम, बच्चे के विकास का मतलब सिर्फ़ बोलना शुरू कर देना नहीं है। बच्चा अपनी ज़रूरत कैसे बताता है, दूसरों से कैसे जुड़ता है, नकल करता है, खेलता है, और धीरे-धीरे रोज़ के छोटे काम खुद करने लगता है — ये सब विकास के हिस्से हैं।”',
           '“इन activities का मकसद बच्चे से हर हाल में ‘सही जवाब’ दिलवाना नहीं, बल्कि मिलकर संवाद और सीखने के सुखद मौके बढ़ाना है। बच्चे को हर समय पढ़ाना या उसका test लेना ज़रूरी नहीं — और दूसरे बच्चों से तुलना बिल्कुल नहीं।”',
@@ -215,7 +214,6 @@ module.exports = {
     {
       title: 'STEP 03 — बच्चे के goals और चुनी गई activities',
       blocks: [
-        { t: 'note', tone: 'info', label: 'उद्देश्य', text: 'सिर्फ़ approved goals और assigned activities — counsellor अपने से नई activity नहीं जोड़ेगा।' },
         { t: 'say', text: '“Doctor और हमारी developmental team के assessment के अनुसार अभी [Child Name] की मुख्य प्राथमिकताएँ हैं — [Goal 1], [Goal 2], [Goal 3]। इन्हीं के लिए paper की 12 activities में से ये चुनी गई हैं —”' },
         { t: 'many', id: 'assignedActs', label: 'Assigned Activities (Therapy Module से, paper नंबर) — Step 05 में सिर्फ़ यही activities दिखेंगी', options: ACT_OPTIONS },
         { t: 'matrix', id: 'assignedTable', label: 'Assigned Activity — किस goal के लिए, Level', columns: [
@@ -249,7 +247,6 @@ module.exports = {
     {
       title: 'STEP 05 — Activity Training — एक-एक करके (सिर्फ़ assigned)',
       blocks: [
-        { t: 'note', tone: 'info', label: 'उद्देश्य', text: 'हर activity के 5 हिस्से: सामान · कैसे कराएँ · क्या देखें · अगला कदम · क्या न करें। हर activity के बाद parent से करके दिखवाएँ।' },
         { t: 'note', tone: 'rule', text: 'नीचे सिर्फ़ वही activities दिखती हैं जो Step 03 में Assigned चुनी गईं (Therapy Module के paper नंबर से) — बाकी छिपी रहती हैं। हर activity में ‘Explained’, ‘Parent ने करके दिखाया’ और ‘Parent Concern’ भरें।' },
       ],
     },
@@ -351,7 +348,6 @@ module.exports = {
     {
       title: 'STEP 12 — कौन करवाएगा और कब',
       blocks: [
-        { t: 'note', tone: 'info', label: 'उद्देश्य', text: 'यही जानकारी आगे Daily Routine सेशन और Family Session 01 में Auto जाएगी (Carry Forward)।' },
         { t: 'one', id: 'activityPerson', label: '“घर पर ये activities मुख्य रूप से कौन करवाएगा?” (Carry Forward)', options: PERSON, other: 'अन्य' },
         { t: 'time', id: 'activityTime', label: '“दिन का कौन-सा समय सबसे सुविधाजनक रहेगा, जब बच्चा थका या भूखा न हो?” — समय (Carry Forward)' },
         { t: 'one', id: 'activitySlot', label: 'सुबह / दोपहर / शाम (ध्वनि-अनुकरण के 3 समय के साथ जोड़ सकते हैं)', options: ['सुबह', 'दोपहर', 'शाम'] },

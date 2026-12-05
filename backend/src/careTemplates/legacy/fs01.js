@@ -87,7 +87,6 @@ module.exports = {
       title: 'STEP 02 — PARENT की परेशानी समझना',
       time: 'Target: 3 मिनट',
       blocks: [
-        { t: 'note', label: 'Purpose', tone: 'info', text: 'परिवार की सबसे ज़रूरी वर्तमान कठिनाई (1-2 बातें) समझना — पूरी history दोबारा लेना नहीं। Parent का जवाब पूरा सुनें।' },
         { t: 'say', text: '“सबसे पहले मैं आपकी एक ज़रूरी बात समझना चाहूँगी। अभी बच्चे की देखभाल या जो home activities दी गई हैं, उनमें आपको सबसे बड़ी एक-दो परेशानियाँ क्या आ रही हैं?”\n“हम इन्हीं पर पहले बात करेंगे, ताकि आपको स्पष्ट guidance मिल सके। यदि कोई दूसरी ज़रूरी समस्या है, तो उसके लिए संबंधित टीम की सहायता भी तय करेंगे।”' },
         { t: 'one', id: 'concern1', label: 'Q1 Parent की एक-दो मुख्य परेशानियाँ — मुख्य परेशानी 1 (Primary Concern)', options: CONCERN_AREAS, other: 'Other', req: true },
         { t: 'text', id: 'concernDetails', label: 'Parent के अपने शब्दों में (Concern Details)', long: true },
@@ -111,7 +110,6 @@ module.exports = {
       title: 'STEP 03 — DEVELOPMENTAL JOURNEY: आज से आगे तक',
       time: 'Target: 3 मिनट',
       blocks: [
-        { t: 'note', label: 'Purpose', tone: 'info', text: 'Parent को पहली बार पूरी यात्रा दिखाना — आज की ज़रूरत → अगला developmental लक्ष्य → रोज़मर्रा में स्वायत्तता। हर skill को उसके दैनिक जीवन के उद्देश्य से जोड़ें, ताकि Parent समझें कि आज की activity किस बड़े लक्ष्य की नींव है।' },
         { t: 'say', text: [
           '“[Parent Name], हर बच्चे की यात्रा छोटे-छोटे skills से बनती है। पहले हम बच्चे की आज की सबसे ज़रूरी skill पर काम करते हैं, फिर उसी की नींव पर अगली skill जोड़ते हैं, और धीरे-धीरे रोज़मर्रा में बच्चे की भागीदारी और स्वायत्तता बढ़ाने की दिशा में बढ़ते हैं।”',
           '“अभी डॉक्टर ने [Current Goal] को प्राथमिकता दी है। हम इस पर इसलिए काम कर रहे हैं ताकि बच्चे को [Functional Purpose] में सहायता मिल सके। जब बच्चे की readiness और अगली review इसके अनुरूप होगी, तब टीम [Possible Next Skill] पर भी विचार कर सकती है।”',
@@ -135,7 +133,6 @@ module.exports = {
       title: 'STEP 04 — बच्चे की Developmental Priorities',
       time: 'Target: 3 मिनट',
       blocks: [
-        { t: 'note', label: 'Purpose', tone: 'info', text: 'समझाना कि अभी कौन-सी skills प्राथमिकता पर हैं। CRM में approved priorities अपने-आप दिखेंगी — सिर्फ़ वही लिखें जो CRM में दिख रही हैं। Approved goal न हो तो अपने अनुमान से goal न समझाएँ और session पूरा करने के लिए कोई goal न लिखें — दो काउंसलर एक बच्चे के लिए अलग goals न बताएँ।' },
         { t: 'auto', id: 'goalsNow', label: 'Approved goals (CRM)', from: 'goals', hint: 'CRM' },
         { t: 'say', text: '“डॉक्टर और हमारी टीम के assessment के अनुसार अभी [Child Name] के लिए इन बातों पर काम करना प्राथमिकता है।”' },
         { t: 'matrix', id: 'priorities', label: 'Priorities', columns: [
@@ -233,7 +230,6 @@ module.exports = {
       title: 'STEP 07 — FAMILY ROUTINE & CAREGIVER SUPPORT',
       time: 'Target: 2 मिनट',
       blocks: [
-        { t: 'note', label: 'Purpose', tone: 'info', text: 'यह समझना कि घर पर दी गई instructions लागू करना वास्तव में संभव है या नहीं।' },
         { t: 'one', id: 'q10', label: 'Q10 “बच्चे के साथ ये activities घर पर मुख्य रूप से कौन करवाएगा — मम्मी, पापा या परिवार का कोई और सदस्य?”', options: ['Mother', 'Father', 'Both', 'Other Caregiver'], other: 'Other Caregiver' },
         { t: 'text', id: 'preferredTime', label: 'Q11 “उस व्यक्ति के लिए दिन में कौन सा समय सबसे सुविधाजनक रहेगा, जिसमें बच्चे के mood और routine के अनुसार activity हो सके?” — Preferred Time' },
         { t: 'text', id: 'mainBarrier', label: 'Main Barrier' },

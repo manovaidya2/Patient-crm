@@ -72,7 +72,6 @@ module.exports = {
       title: 'STEP 03 — TRACKER 01–02 के मुख्य निष्कर्ष',
       time: 'Target: 5 मिनट',
       blocks: [
-        { t: 'note', label: 'Purpose', tone: 'info', text: 'पिछली दोनों Tracker reports की approved मुख्य बातें समझाना। Day 180 का अंतिम Tracker अभी बाकी है — उसके परिणाम पहले से न बताएँ।' },
         { t: 'say', text: '“आपके बच्चे के दो Development Tracker हो चुके हैं। उनमें निर्धारित goals की व्यवस्थित समीक्षा हुई है। आज मैं उनकी मुख्य बातें और घर की गतिविधियों से उनका संबंध समझाऊँगी। अंतिम Tracker उसके बाद आएगा।”' },
         { t: 'matrix', id: 'trackerFindings', label: 'Tracker 01–02 findings', columns: [
           { id: 'domain', label: 'Domain / Goal', type: 'text' },
@@ -107,7 +106,6 @@ module.exports = {
       title: 'STEP 05 — अगली Developmental Skills की तैयारी',
       time: 'Target: 6 मिनट',
       blocks: [
-        { t: 'note', label: 'Purpose', tone: 'info', text: 'उम्र और ज़रूरत के अनुसार अगली महत्वपूर्ण skills की पहचान। ये सभी लक्ष्य हर बच्चे के लिए अनिवार्य नहीं हैं — सिर्फ़ clinician-approved सूची में से ही बताएँ; Counsellor खुद लक्ष्य नहीं चुनेगा।' },
         { t: 'say', text: '“अब हम अगले developmental लक्ष्यों की planning की ओर बढ़ रहे हैं। आपके लिए बच्चे की communication, daily living, participation या कोई और क्षमता सबसे महत्वपूर्ण होगी? आपकी प्राथमिकताओं को हम Final Tracker और Doctor Review में शामिल करेंगे, ताकि आगे की ज़रूरत के अनुसार उपयुक्त care plan तय हो सके।”' },
         { t: 'matrix', id: 'q5', label: 'Q5 “स्कूल, घर या दैनिक जीवन में अगली कौन सी skill परिवार के लिए सबसे उपयोगी होगी?” (Parent Priority • Multi-select)', columns: [
           { id: 'approved', label: 'Clinician Approved', type: 'check' },

@@ -92,7 +92,6 @@ module.exports = {
     {
       title: 'STEP 01 — सेशन की शुरुआत',
       blocks: [
-        { t: 'note', tone: 'info', label: 'उद्देश्य', text: 'Parent को बताना कि treatment journey structured sessions में चलेगी, और आज का विषय सिर्फ़ औषधि है।' },
         { t: 'say', text: [
           '“नमस्ते मैम/सर, मैं MANOVAIDYA Clinic की Medical Care Team से [Counsellor Name] बोल रही/रहा हूँ। क्या मेरी बात [Child Name] के मम्मी या पापा से हो रही है?”',
           '“आज आपके बच्चे का Customised Medicine Formulation & Administration Session है। आज हम विशेष रूप से आपके बच्चे की medicines समझेंगे — कौन-सी दवाई कब देनी है, कितनी मात्रा में, किसके साथ, और पूरे दिन इसका ध्यान कैसे रखना है।”',
@@ -111,7 +110,6 @@ module.exports = {
     {
       title: 'STEP 02 — Medicine Paper और Medicines की जाँच',
       blocks: [
-        { t: 'note', tone: 'info', label: 'उद्देश्य', text: 'सुनिश्चित करना कि parent के पास सही medicines और chart हैं — गलत या कम medicine पर बात आगे न बढ़े।' },
         { t: 'say', text: '“मैम, सबसे पहले आप वह औषधि सेवन चार्ट सामने रख लीजिए जो medicines के साथ दिया गया है। हो सके तो सभी medicines भी सामने रख लीजिए। हम एक-एक medicine साथ में देखेंगे, ताकि बाद में याद रखने में परेशानी न हो।”' },
         { t: 'one', id: 'medsReceived', label: '“आपको सभी medicines और Medicine Chart मिल गए हैं?”', options: ['सब मिल गया', 'कोई medicine कम / अलग लगी', 'Chart नहीं मिला'] },
         { t: 'one', id: 'labelsClear', label: '“पैकेट पर medicine number (M1, M2…) और नाम साफ़ दिख रहे हैं?”', options: ['हाँ', 'नहीं / मिट गया'] },
@@ -124,7 +122,6 @@ module.exports = {
       title: 'STEP 03 — FUTURE VISION — दवा: यात्रा का एक हिस्सा',
       time: '30–60 सेकंड',
       blocks: [
-        { t: 'note', tone: 'info', label: 'उद्देश्य', text: 'Parents को याद दिलाना कि दवा जादू नहीं, यात्रा का एक हिस्सा है।' },
         { t: 'note', tone: 'info', label: 'FUTURE VISION POINT — बीज से वृक्ष — मिट्टी और पोषण', text: '30–60 सेकंड' },
         { t: 'say', text: '“मैम, कल हमने बीज से वृक्ष का उदाहरण देखा था। ये औषधियाँ उस पौधे की मिट्टी और पोषण की देखभाल जैसी हैं — ज़रूरी, पर अकेले काफ़ी नहीं। साथ में रोज़ का पानी और धूप — यानी घर का अभ्यास और आपका साथ — भी चाहिए। इसलिए दवा को जादू नहीं, यात्रा का एक हिस्सा मानिए, और उसे नियम से, सही तरीके से दीजिए।”' },
         { t: 'check', id: 'fvSpoken', label: 'बोला गया' },
@@ -133,7 +130,6 @@ module.exports = {
     {
       title: 'STEP 04 — हर Medicine — एक-एक करके',
       blocks: [
-        { t: 'note', tone: 'info', label: 'उद्देश्य', text: 'Prescription में जितनी medicines हैं, उतने block। नीचे Manovaidya के मानक चार्ट M1–M4 की स्क्रिप्ट है।' },
         { t: 'note', tone: 'rule', label: 'Note', text: 'हर medicine की row (No., नाम, Slot, मात्रा, अनुपान) Prescription Module से ऊपर Section A में दिख रही है — स्क्रिप्ट में [Dose], [Anupan], [Slot] वहीं से बोलें। हर medicine के नीचे ‘Explained ✓’ और ‘Parent Concern’ अलग भरें। जो slot Prescription में ‘Not Prescribed’ है, उसका block छोड़ दें।' },
       ],
     },
@@ -159,7 +155,6 @@ module.exports = {
     {
       title: 'STEP 05 — पूरे दिन का Medicine क्रम',
       blocks: [
-        { t: 'note', tone: 'info', label: 'उद्देश्य', text: 'सारी medicines को एक दिनचर्या में जोड़ना — ताकि parent को अलग-अलग याद न रखना पड़े।' },
         { t: 'say', text: '“मैम, अब पूरे दिन का क्रम एक बार आसान तरीके से देख लेते हैं। अगर शुरू से ही दवाइयाँ बच्चे की रोज़ की दिनचर्या से जुड़ जाएँ, तो नियमित देना बहुत आसान हो जाता है।”' },
         { t: 'auto', id: 'prescriptionNow', label: 'मात्रा · अनुपान (Prescription — CRM Auto)', from: 'prescription', hint: 'Prescription Module', long: true },
         { t: 'matrix', id: 'medicineTimes', label: 'समय (Slot) · Medicine — Parent का तय समय', columns: [
@@ -178,7 +173,6 @@ module.exports = {
     {
       title: 'STEP 06 — 180 Days Medicine Tracker',
       blocks: [
-        { t: 'note', tone: 'info', label: 'उद्देश्य', text: 'Tracker का सही उपयोग — यह दवा देने का record है, improvement नापने का नहीं।' },
         { t: 'say', text: [
           '“अब chart का दूसरा पेज देखिए — इसमें 180 दिन का Medicine Tracker है। जब भी बच्चे को कोई medicine दें, उसी समय उसके सामने टिक लगा दीजिए।”',
           '“इससे घर में दो लोग गलती से एक ही दवा दोबारा नहीं देंगे, और जब हमारी टीम आपसे बात करेगी, आपको भी याद रहेगा। यह tracker बच्चे का improvement नापने के लिए नहीं है — यह सिर्फ़ दवा देने का record है।”',
@@ -189,7 +183,6 @@ module.exports = {
     {
       title: 'STEP 07 — ज़रूरी सावधानियाँ',
       blocks: [
-        { t: 'note', tone: 'info', label: 'उद्देश्य', text: 'सुरक्षा के नियम साफ़ शब्दों में — डर पैदा किए बिना।' },
         { t: 'say', text: [
           '“मैम, medicine के बारे में कुछ बातें हमेशा याद रखिए —',
           '• दवा की मात्रा खुद न बढ़ाएँ, न घटाएँ।',
@@ -204,7 +197,6 @@ module.exports = {
     {
       title: 'STEP 08 — Parent Understanding Check (Teach-Back)',
       blocks: [
-        { t: 'note', tone: 'info', label: 'उद्देश्य', text: 'Parent से उनके शब्दों में पूरा क्रम सुनना — यह ‘समझ आया?’ पूछने से कहीं ज़्यादा भरोसेमंद है।' },
         { t: 'say', text: '“मैम, मैंने सब समझा दिया है। अब बस यह सुनिश्चित करना चाहूँगी कि मेरी तरफ़ से कोई बात समझाने में रह तो नहीं गई — आप अपने शब्दों में बता दीजिए कि सुबह उठने से रात तक आप [Child Name] को कौन-कौन सी medicine कब देंगी?”' },
         { t: 'text', id: 'teachBackText', label: 'Teach-Back — सुबह से रात तक का medicine क्रम: Parent ने अपने शब्दों में क्या बताया', long: true },
         { t: 'one', id: 'teachBack', label: 'Teach-Back Result', options: ['सही बताया', 'आंशिक — दोबारा समझाया', 'समझ नहीं आया → Repeat Explanation Task'] },

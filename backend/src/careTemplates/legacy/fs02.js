@@ -72,7 +72,6 @@ module.exports = {
       title: 'STEP 03 — TRACKER 01 की प्राथमिकताएँ सरल भाषा में',
       time: 'Target: 5 मिनट',
       blocks: [
-        { t: 'note', label: 'Purpose', tone: 'info', text: 'Day 60 के Development Tracker में पहचानी गई प्राथमिकताओं और बाकी ज़रूरतों को सरल भाषा में समझाना। सिर्फ़ approved summary बोलें — score की व्याख्या, नई diagnosis या prognosis नहीं।' },
         { t: 'auto', id: 'trackerNow', label: 'Tracker 01 Summary (CRM)', from: 'trackerSummary:DT-01', hint: 'Development Tracker' },
         { t: 'say', text: '“आपके बच्चे का पहला Development Tracker हो चुका है। उसमें डॉक्टर और टीम ने देखा कि अभी किन skills पर ज़्यादा ध्यान देना सबसे उपयोगी रहेगा। हर बच्चे में अलग skills पर अलग गति से काम होता है। आज मैं उसी रिपोर्ट की मुख्य बातें समझाऊँगी।”' },
         { t: 'matrix', id: 'priorities', label: 'Tracker 01 Priorities', columns: [

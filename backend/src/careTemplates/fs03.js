@@ -130,7 +130,6 @@ module.exports = {
       title: 'STEP 03 — TRACKER 01–02 के मुख्य निष्कर्ष',
       time: 'Target: 5 मिनट',
       blocks: [
-        { t: 'note', label: 'Purpose', tone: 'info', text: 'पिछली दोनों Tracker reports की approved मुख्य बातें समझाना। Tracker-02 का result सिर्फ़ इसी सेशन में समझाया जाता है। Day 180 का अंतिम Tracker अभी बाकी है — उसके परिणाम पहले से न बताएँ।' },
         { t: 'say', text: '“आपके बच्चे के दो Development Tracker हो चुके हैं। उनमें निर्धारित goals की व्यवस्थित समीक्षा हुई है। आज मैं उनकी मुख्य बातें और घर की गतिविधियों से उनका संबंध समझाऊँगी। अंतिम Tracker उसके बाद आएगा।”' },
         { t: 'matrix', id: 'trackerFindings', columns: [
           { id: 'domain', label: 'Domain / Goal', type: 'text' },
@@ -186,7 +185,6 @@ module.exports = {
           '“Tracker 02 के अनुसार [Child Name] [क्षेत्र] में [Phase] पर है। आपका सपना था — [Parent’s Future Vision]। उस दिशा में अगला कदम क्या हो सकता है, यह Day 180 के Final Review में डॉक्टर स्पष्ट करेंगे — आज हम सिर्फ़ आपकी प्राथमिकताएँ समझ रहे हैं।”',
         ].join('\n') },
         { t: 'one', id: 'futureCareStatus', label: 'Future Care Discussion Status', options: ['Introduction Completed', 'Future Goals Explained', 'Clinical Review Required', 'Care Options Discussed', 'Pending'] },
-        { t: 'note', label: 'Purpose', tone: 'info', text: 'उम्र और ज़रूरत के अनुसार अगली महत्वपूर्ण skills की पहचान। ये सभी लक्ष्य हर बच्चे के लिए अनिवार्य नहीं हैं — सिर्फ़ clinician-approved सूची में से ही बताएँ; Counsellor खुद लक्ष्य नहीं चुनेगा।' },
         { t: 'say', text: '“अब हम अगले developmental लक्ष्यों की planning की ओर बढ़ रहे हैं। आपके लिए बच्चे की communication, daily living, participation या कोई और क्षमता सबसे महत्वपूर्ण होगी? आपकी प्राथमिकताओं को हम Final Tracker और Doctor Review में शामिल करेंगे, ताकि आगे की ज़रूरत के अनुसार उपयुक्त care plan तय हो सके।”' },
         { t: 'info', head: ['क्षेत्र', 'संभावित भविष्य का लक्ष्य'], rows: [
           ['Communication', 'ज़रूरत बताना, functional communication, AAC जहाँ उपयुक्त'],

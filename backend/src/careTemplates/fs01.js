@@ -116,7 +116,6 @@ module.exports = {
       title: 'STEP 02 — PARENT की परेशानी और बच्चे में देखी गई बातें',
       time: 'Target: 4 मिनट',
       blocks: [
-        { t: 'note', label: 'Purpose', tone: 'info', text: 'परिवार की सबसे ज़रूरी वर्तमान कठिनाई (1–2 बातें) समझना और बच्चे में दिख रही कमियाँ दर्ज करना — पूरी history दोबारा लेना नहीं। Parent का जवाब पूरा सुनें।' },
         { t: 'note', label: 'Pre-filled', tone: 'info', text: 'Foundation Program (FCF-07) में parent ने जो ‘खास स्थिति’ बताई थी, वह यहाँ Auto दिखेगी — उसी से शुरू करें: “पिछले सेशन में आपने [Situation] के बारे में बताया था…”' },
         { t: 'auto', id: 'situationNow', label: 'Parent की ‘खास स्थिति’ (Foundation Program)', from: 'ans:FCF-07|FCF-06:specialSituation', hint: 'Carry Forward', long: true },
         { t: 'say', text: [
@@ -158,7 +157,6 @@ module.exports = {
       title: 'STEP 03 — DEVELOPMENTAL JOURNEY: विकास कैसे होता है, आज से आगे तक',
       time: 'Target: 4 मिनट',
       blocks: [
-        { t: 'note', label: 'Purpose', tone: 'info', text: 'Future Vision Reinforcement — बीज से वृक्ष की भाषा में आज की activity को जीवन से जोड़ना (पूरी journey FCF-07 में बताई जा चुकी है) — आज की ज़रूरत → अगला developmental लक्ष्य → रोज़मर्रा में स्वायत्तता। हर skill को उसके दैनिक जीवन के उद्देश्य से जोड़ें।' },
         { t: 'say', text: [
           '“[Parent Name], बच्चे का Foundation Session में हमने बीज से वृक्ष का उदाहरण देखा था — बच्चे का विकास भी चरणों में होता है, और हर क्षेत्र की अपनी गति होती है।”',
           '“अभी डॉक्टर ने [Current Goal] को प्राथमिकता दी है। हम इस पर इसलिए काम कर रहे हैं ताकि बच्चे को [Functional Purpose] में सहायता मिल सके। जब बच्चे की readiness और अगली review इसके अनुरूप होगी, तब टीम [Possible Next Skill] पर भी विचार कर सकती है।”',
@@ -190,7 +188,6 @@ module.exports = {
       title: 'STEP 04 — बच्चे की Developmental Priorities',
       time: 'Target: 3 मिनट',
       blocks: [
-        { t: 'note', label: 'Purpose', tone: 'info', text: 'समझाना कि अभी कौन-सी skills प्राथमिकता पर हैं। CRM में approved priorities अपने-आप दिखेंगी — सिर्फ़ वही लिखें जो CRM में दिख रही हैं। Approved goal न हो तो अपने अनुमान से goal न समझाएँ।' },
         { t: 'say', text: '“डॉक्टर और हमारी टीम के assessment के अनुसार अभी [Child Name] के लिए इन बातों पर काम करना प्राथमिकता है।”' },
         { t: 'matrix', id: 'priorities', label: 'Priority', columns: [
           { id: 'goal', label: 'Approved Goal (CRM से)', type: 'text' },
@@ -270,7 +267,6 @@ module.exports = {
       title: 'STEP 07 — FAMILY ROUTINE & CAREGIVER SUPPORT',
       time: 'Target: 2 मिनट',
       blocks: [
-        { t: 'note', label: 'Purpose', tone: 'info', text: 'यह समझना कि घर पर दी गई instructions लागू करना वास्तव में संभव है या नहीं।' },
         { t: 'note', label: 'Carry Forward', tone: 'info', text: 'Activity करवाने वाला व्यक्ति और समय Foundation Program (FCF-06) में दर्ज है — CRM में Auto दिखेगा। Q8–Q9 सिर्फ़ confirm करें।' },
         { t: 'facts', id: 'carryForward', rows: [
           { id: 'person', label: 'Activity करवाने वाला', from: 'ans:FCF-06:activityPerson', hint: 'Carry Forward' },
