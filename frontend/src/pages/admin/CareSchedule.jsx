@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, ArrowRightLeft, MessageCirclePlus, CalendarDays, CalendarHeart, ChevronLeft, ChevronRight, History, ListChecks, Search, Trash2, UserX } from 'lucide-react';
+import { AlertTriangle, ArrowRightLeft, CheckCircle2, MessageCircle, MessageCirclePlus, CalendarDays, CalendarHeart, ChevronLeft, ChevronRight, History, ListChecks, Search, Trash2, UserX } from 'lucide-react';
 import api from '../../api/axios.js';
 import useApiQuery from '../../api/useApiQuery.js';
 import { PageHeader } from '../../components/ui/Layout.jsx';
 import Button from '../../components/ui/Button.jsx';
 import ConvertOldPanel from '../../components/care/ConvertOldPanel.jsx';
+import SetCallTimeModal from '../../components/care/SetCallTimeModal.jsx';
 import ScheduleListPage from '../../components/ScheduleListPage.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { KIND_STYLE, STATE_STYLE, fmtAt, fmtDay, fmtTime } from '../../components/care/careUi.js';
@@ -18,9 +19,15 @@ const KINDS = [['', 'All'], ['foundation', 'Foundation'], ['followup', 'Follow-u
 const errorText = (error) => error?.response?.data?.message || error?.message || 'Something went wrong';
 
 // onQuery: the Manager / Admin raise a Team Chat query to the PCC about a delayed session (overdue / red alert).
-function SessionRow({ s, onOpen, onQuery }) {
+// onSetTime: the call time is set right here (a dialog, with the WhatsApp tick); onWhatsapp: the tick given later.
+// A foundation session's call time is optional; a query follow-up has none to set here; a tracker has no call.
+function SessionRow({ s, onOpen, onQuery, onSetTime, onWhatsapp }) {
   const kind = KIND_STYLE[s.kind] || KIND_STYLE.followup;
   const delayed = ['overdue', 'alert'].includes(s.state);
+  const open = ['pending', 'scheduled'].includes(s.status);
+  const stop = (fn) => (e) => { e.stopPropagation(); fn(s); };
+  const setTime = open && onSetTime && ['followup', 'family', 'foundation'].includes(s.kind) ? stop(onSetTime) : null;
+  const tellsParents = ['followup', 'family', 'foundation'].includes(s.kind);
   return (
     <div role="button" tabIndex={0} onClick={() => onOpen(s.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(s.id); } }} className={`grid w-full cursor-pointer gap-2 border-b border-cardline px-3 py-2.5 text-left transition hover:bg-[#FBF7ED] md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_auto] md:items-center ${s.state === 'alert' ? 'bg-[#FFF5F5]' : ''}`}>
       <span className="min-w-0">
@@ -39,7 +46,14 @@ function SessionRow({ s, onOpen, onQuery }) {
       </span>
       <span className="text-[12.5px] text-charcoal/75">
         {s.kind === 'tracker' ? <>Due <b>{fmtDay(s.targetDate)}</b><span className={`block text-[11px] ${s.status === 'completed' ? 'text-charcoal/55' : 'text-[#9A5B00]'}`}>{s.status === 'completed' ? 'Tracker uploaded' : 'Filled tracker not uploaded yet'}</span></>
-          : s.callAt ? <><b>{fmtAt(s.callAt)}</b><span className="block text-[11px] text-charcoal/50">Due {fmtDay(s.targetDate)}</span></> : <>Due <b>{fmtDay(s.targetDate)}</b><span className="block text-[11px] text-[#9A5B00]">Call time not set</span></>}
+          : s.callAt ? <><b>{fmtAt(s.callAt)}</b><span className="block text-[11px] text-charcoal/50">Due {fmtDay(s.targetDate)}</span>
+            {tellsParents && (s.whatsappSent
+              ? <span className="flex items-center gap-1 text-[11px] font-semibold text-[#1F5F4A]"><CheckCircle2 size={12} />WhatsApp sent</span>
+              : open && onWhatsapp && <button type="button" onClick={stop(onWhatsapp)} className="mt-0.5 inline-flex items-center gap-1 rounded-md border border-[#FDBA74] bg-[#FFF7ED] px-1.5 py-0.5 text-[11px] font-bold text-[#9A3412] hover:bg-[#FFEDD5]"><MessageCircle size={12} />WhatsApp not sent — tick</button>)}</>
+          : s.kind === 'query' ? <>Due <b>{fmtDay(s.targetDate)}</b></>
+          : <>Due <b>{fmtDay(s.targetDate)}</b>{setTime
+            ? <button type="button" onClick={setTime} className={`block text-[11px] font-bold underline ${s.kind === 'foundation' ? 'text-charcoal/50' : 'text-[#9A5B00]'}`}>{s.kind === 'foundation' ? 'Set call time (optional)' : 'Call time not set — set it'}</button>
+            : s.kind !== 'foundation' && <span className="block text-[11px] text-[#9A5B00]">Call time not set</span>}</>}
       </span>
       <span className="text-[12px] text-charcoal/70">
         {s.assigneeName || s.ownerName}{s.covered && <span className="ml-1 rounded bg-[#EEF3F0] px-1 text-[10.5px] font-bold text-[#1F4F3D]">cover</span>}
@@ -50,7 +64,9 @@ function SessionRow({ s, onOpen, onQuery }) {
       </span>
       <span className="flex flex-wrap items-center gap-1.5 md:justify-end">
         {s.state === 'alert' && <AlertTriangle size={14} className="text-[#B4232F]" />}
-        <span className={`rounded-full px-2.5 py-0.5 text-[11.5px] font-bold ${STATE_STYLE[s.state] || ''}`}>{s.stateLabel}</span>
+        {s.state === 'needs_time' && setTime
+          ? <button type="button" onClick={setTime} className={`rounded-full px-2.5 py-0.5 text-[11.5px] font-bold ring-1 ring-[#7A4A06]/30 hover:ring-[#7A4A06] ${STATE_STYLE[s.state] || ''}`}>{s.stateLabel}</button>
+          : <span className={`rounded-full px-2.5 py-0.5 text-[11.5px] font-bold ${STATE_STYLE[s.state] || ''}`}>{s.stateLabel}</span>}
         {s.hasDraft && <span className="rounded-full bg-[#E6EEF8] px-2 py-0.5 text-[10.5px] font-bold text-[#24476F]">Draft</span>}
         {s.reassignAsked && <span className="rounded-full bg-[#EEF3FB] px-2 py-0.5 text-[10.5px] font-bold text-[#24476F]" title={s.reassignRequest?.reason}>Reassign asked</span>}
         {onQuery && delayed && <button type="button" onClick={(e) => { e.stopPropagation(); onQuery(s.id); }} title="Ask the PCC about this delayed session (Team Chat)" className="inline-flex items-center gap-1 rounded-full border border-[#B4232F]/40 bg-white px-2 py-0.5 text-[11px] font-bold text-[#8A1C25] hover:bg-[#FDF0F0]"><MessageCirclePlus size={12} />Raise query</button>}
@@ -64,7 +80,16 @@ function Worklist({ onOpen, onQuery }) {
   const [kind, setKind] = useState('');
   const [q, setQ] = useState('');
   const [person, setPerson] = useState('');
-  const { data, loading, error } = useApiQuery('/care/sessions', { params: { view, kind, q: q.trim() || undefined, person: person || undefined } });
+  const { data, loading, error, refresh } = useApiQuery('/care/sessions', { params: { view, kind, q: q.trim() || undefined, person: person || undefined } });
+  // The session whose call time is being set here (dialog), and what happened.
+  const [timing, setTiming] = useState(null);
+  const [notice, setNotice] = useState('');
+  const [rowError, setRowError] = useState('');
+  const markWhatsapp = async (s) => {
+    if (!window.confirm(`${s.patientName} · ${s.code}: the WhatsApp message with the date & time (${fmtAt(s.callAt)}) was sent to the parents?`)) return;
+    setRowError(''); setNotice('');
+    try { await api.post(`/care/sessions/${s.id}/whatsapp`); setNotice(`${s.patientName} · ${s.code}: WhatsApp ticked`); refresh(); } catch (e) { setRowError(errorText(e)); }
+  };
   const staff = data?.staff || [];
   const counts = data?.counts || {};
   const rows = data?.sessions || [];
@@ -93,12 +118,15 @@ function Worklist({ onOpen, onQuery }) {
         )}
       </div>
       <div className="overflow-hidden rounded-xl border border-cardline bg-white">
+        {notice && <p role="status" className="border-b border-cardline bg-[#F2F7F4] px-3 py-2 text-[12.5px] font-semibold text-[#1F4F3D]">{notice}</p>}
+        {rowError && <p role="alert" className="border-b border-cardline bg-[#FDF0F0] px-3 py-2 text-[12.5px] font-semibold text-[#8A1C25]">{rowError}</p>}
         {loading && <p className="px-3 py-4 text-sm text-charcoal/55">Loading...</p>}
         {error && <p className="px-3 py-4 text-sm text-[#8A1C25]">{errorText(error)}</p>}
         {!loading && !error && !rows.length && <p className="px-3 py-6 text-center text-sm text-charcoal/55">{view === 'work' ? 'Nothing waiting right now.' : 'No sessions here.'}</p>}
-        {rows.map((s) => <SessionRow key={s.id} s={s} onOpen={onOpen} onQuery={onQuery} />)}
+        {rows.map((s) => <SessionRow key={s.id} s={s} onOpen={onOpen} onQuery={onQuery} onSetTime={setTiming} onWhatsapp={markWhatsapp} />)}
       </div>
-      <p className="text-[11.5px] text-charcoal/50">Foundation: Day 1–7 (one a day) · Family sessions: Day 15, 105, 165 · Follow-ups: Day 20, 50, 80, 110, 140, 170 · Trackers: Day 60, 120 (Day 180 in the clinic) — from the medicine start date, only the days the medicine covers. Clinic closed on Wednesday and holidays: a session falling on one moves to the next open day. A call can be rescheduled twice; then it must be completed, marked missed or cancelled.</p>
+      <SetCallTimeModal session={timing} onClose={() => setTiming(null)} onSaved={(saved) => { setTiming(null); setRowError(''); setNotice(`${saved?.patientName || ''} · ${saved?.code || ''}: call time set${saved?.whatsappSent ? ' · WhatsApp ticked' : ''}`); refresh(); }} />
+      <p className="text-[11.5px] text-charcoal/50">Foundation: Day 1–7 (one a day; call time optional) · Family sessions: Day 15, 105, 165 · Follow-ups: Day 20, 50, 80, 110, 140, 170 · Trackers: Day 60, 120 (Day 180 in the clinic) — from the medicine start date, only the days the medicine covers. Clinic closed on Wednesday and holidays: a session falling on one moves to the next open day. A call can be rescheduled twice; then it must be completed, marked missed or cancelled. Query follow-ups are made by the PCC and need no call time.</p>
     </div>
   );
 }

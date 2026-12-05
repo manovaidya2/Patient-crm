@@ -549,9 +549,13 @@ export default function CareSessionPage() {
             {canAct && !s.callAt && fields.callAt !== undefined && (
               <div className="flex flex-wrap items-end gap-2">
                 <label className="text-[12px] font-bold">Date &amp; time<input type="datetime-local" className={input} value={fields.callAt || ''} onChange={(e) => set('callAt', e.target.value)} /></label>
-                <Button size="sm" disabled={busy} onClick={() => timeOk(fields.callAt) && run(() => api.patch(`/care/sessions/${id}/call`, { callAt: new Date(fields.callAt).toISOString() }), 'Call time set')}>Save</Button>
+                {!isQuery && <label className="flex items-center gap-1.5 pb-1.5 text-[12px] font-semibold"><input type="checkbox" checked={Boolean(fields.whatsapp)} onChange={(e) => set('whatsapp', e.target.checked)} className="h-4 w-4 accent-[#1F5F4A]" />WhatsApp sent to the parents</label>}
+                <Button size="sm" disabled={busy} onClick={() => timeOk(fields.callAt) && run(() => api.patch(`/care/sessions/${id}/call`, { callAt: new Date(fields.callAt).toISOString(), whatsappSent: Boolean(fields.whatsapp) }), 'Call time set')}>Save</Button>
               </div>
             )}
+            {s.callAt && !isQuery && (s.whatsappSent
+              ? <p className="flex items-center gap-1.5 text-[12px] font-semibold text-[#1F5F4A]"><CheckCircle2 size={13} />WhatsApp sent to the parents for this time · {s.whatsapp?.byName} · {fmtAt(s.whatsapp?.at)}</p>
+              : <p className="flex flex-wrap items-center gap-2 text-[12px] font-semibold text-[#9A3412]">WhatsApp with this date &amp; time not sent yet{canAct && <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => api.post(`/care/sessions/${id}/whatsapp`), 'WhatsApp ticked')}>Tick: sent</Button>}</p>)}
             {s.callAt && isOpen && <p className="flex items-center gap-1.5 text-[12px] font-semibold text-[#7A4A06]"><Bell size={13} />Reminder: {s.assigneeName || 'the PCC'} gets a popup 10 min before the call ({fmtAt(new Date(new Date(s.callAt).getTime() - 600000))}).</p>}
             {s.callAt && <p className="text-[12px] text-charcoal/55">To change it use the Reschedule tab ({s.reschedulesUsed}/{s.rescheduleLimit} used).</p>}
           </Panel>}
@@ -807,9 +811,10 @@ export default function CareSessionPage() {
                   const value = fields.rescheduleAt ?? atEleven(s.dueDay);
                   if (!timeOk(value)) return;
                   run(() => (s.callAt
-                    ? api.post(`/care/sessions/${id}/reschedule`, { callAt: new Date(value).toISOString(), reason: fields.rescheduleReason })
-                    : api.patch(`/care/sessions/${id}/call`, { callAt: new Date(value).toISOString() })), s.callAt ? 'Rescheduled' : 'Call time set');
+                    ? api.post(`/care/sessions/${id}/reschedule`, { callAt: new Date(value).toISOString(), reason: fields.rescheduleReason, whatsappSent: Boolean(fields.rescheduleWhatsapp) })
+                    : api.patch(`/care/sessions/${id}/call`, { callAt: new Date(value).toISOString(), whatsappSent: Boolean(fields.rescheduleWhatsapp) })), s.callAt ? 'Rescheduled' : 'Call time set');
                 }}><CalendarClock size={14} className="mr-1 inline" />{s.callAt ? 'Reschedule' : 'Set call time'}</Button>
+                {!isQuery && <label className="flex items-center gap-1.5 text-[12px] font-semibold sm:col-span-3"><input type="checkbox" checked={Boolean(fields.rescheduleWhatsapp)} onChange={(e) => set('rescheduleWhatsapp', e.target.checked)} className="h-4 w-4 accent-[#1F5F4A]" />WhatsApp message with the new date &amp; time sent to the parents</label>}
               </div>
             )}
             {s.callAt && <p className="text-[12.5px] text-charcoal/70">Current call time: <b>{fmtAt(s.callAt)}</b></p>}

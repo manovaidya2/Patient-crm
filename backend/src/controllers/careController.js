@@ -89,6 +89,7 @@ const viewOf = (s, { now = new Date(), leaves = new Map(), full = false } = {}) 
     leave: leave ? { ...leave, text: `${s.assigneeName || s.ownerName || 'The PCC'} is on leave${leave.source === 'hr' ? ` (HR, ${leave.status === 'approved' ? 'approved' : 'requested'})` : ''} ${leave.from === leave.to ? leave.from : `${leave.from} to ${leave.to}`}` } : null,
     final: s.form?.answers?.final || s.confirmation?.label || (s.status === 'completed' && (s.tracker?.files?.length || s.tracker?.filledLink) ? (C.isDoctorDay(s) ? 'Uploaded' : 'Tracker filled') : ''), hasDraft: Boolean(s.form?.savedAt) && s.status !== 'completed',
     tracker: s.tracker || null, query: s.query || null, confirmation: s.confirmation || null,
+    whatsappSent: whatsappSent(s), whatsapp: s.whatsapp || null,
     completedAt: s.completedAt, completedByName: s.completedByName || '', missedReason: s.missedReason || '', missedAt: s.missedAt, missedByName: s.missedByName || '',
     cancelReason: s.cancelReason || '', cancelledAt: s.cancelledAt, cancelledByName: s.cancelledByName || '',
     closed: s.closed || null,
@@ -304,6 +305,25 @@ const setCallTime = asyncHandler(async (req, res) => {
   session.status = 'scheduled';
   syncCallReminder(session, req.user.name);
   note(session, req.user, `Call time set: ${C.istText(session.callAt)} (reminder 10 minutes before)`);
+  if (truthy(req.body?.whatsappSent)) informed(session, req.user);
+  await respond(req, res, session);
+});
+
+// The WhatsApp message to the parents with the session's date & time was sent (a tick of the PCC, for this call time).
+const truthy = (value) => value === true || value === 'true';
+const informed = (session, user, now = new Date()) => {
+  session.whatsapp = { callAt: session.callAt, at: now, byName: user.name };
+  note(session, user, `WhatsApp sent to the parents: ${C.KIND_LABEL[session.kind] || 'session'} on ${C.istText(session.callAt)}`);
+};
+const whatsappSent = (s) => Boolean(s?.callAt && s.whatsapp?.callAt && new Date(s.whatsapp.callAt).getTime() === new Date(s.callAt).getTime());
+
+// @route POST /api/care/sessions/:id/whatsapp  - the PCC ticks it later (after setting the call time).
+const markWhatsapp = asyncHandler(async (req, res) => {
+  const session = await loadSession(req, { act: true });
+  openOnly(session);
+  if (!session.callAt) fail('Set the call time first: the message gives the date and time');
+  if (whatsappSent(session)) fail('Already ticked for this call time', 409);
+  informed(session, req.user);
   await respond(req, res, session);
 });
 
@@ -322,6 +342,7 @@ const reschedule = asyncHandler(async (req, res) => {
   session.status = 'scheduled';
   syncCallReminder(session, req.user.name);
   note(session, req.user, `Rescheduled (${session.reschedules.length}/${C.RESCHEDULE_LIMIT}) to ${C.istText(to)}: ${reason} (reminder moved)`);
+  if (truthy(req.body?.whatsappSent)) informed(session, req.user);
   await respond(req, res, session);
 });
 
@@ -956,5 +977,5 @@ module.exports = {
   sessionPhoneCalls, sessionCallRecording,
   listSessions, patientSessions, getSession, setCallTime, reschedule, addAttempt, markMissed, cancelSession, reopenSession, listStaff, assignSession,
   saveForm, completeSession, closeSession, careWork, viewOf, MISSED_REASONS, CLOSE_REASONS, ATTEMPT_LABEL, myReminders, remindersOf, completeUpload,
-  completeTracker: completeUpload, createQuery, confirmQuery, QUERY_TOPICS, QUERY_RESULTS,
+  completeTracker: completeUpload, createQuery, confirmQuery, QUERY_TOPICS, QUERY_RESULTS, markWhatsapp,
 };

@@ -305,7 +305,7 @@ test('FCF-08: calls (call time, reschedule) but no form; the upload with a note 
   const recordRoom = require('./recordRoomController');
   const doc = aSession({ kind: 'foundation', seq: 8, code: 'FCF-08', title: C.DOCTOR_DAY.title, day: 8, targetDate: '2099-01-05' });
   const params = { id: String(doc._id) };
-  assert.equal(c.viewOf(doc.toObject()).state, 'needs_time', 'a call is set for it');
+  assert.equal(c.viewOf(doc.toObject()).state, 'upcoming', 'a foundation session needs no call time (one can be set)');
   assert.equal((await call(c.setCallTime, { params, body: { callAt: notWednesday(3).toISOString() }, user: pcc })).error, null);
   assert.match((await call(c.saveForm, { params, body: { answers: {} }, user: pcc })).error.message, /FCF-08 has no form/);
   assert.match((await call(c.completeSession, { params, body: { answers: {} }, user: pcc })).error.message, /FCF-08 has no form/);
@@ -347,7 +347,7 @@ test("query follow-up: the patient's PCC makes one by hand (what to confirm + th
   assert.equal(made.error, null);
   assert.equal(made.status, 201);
   const q = made.body.session;
-  assert.deepEqual([q.kind, q.code, q.title, q.targetDate, q.status, q.assigneeName, q.state], ['query', 'QF-02', 'Query Follow-up 02', day, 'pending', pcc.name, 'needs_time']);
+  assert.deepEqual([q.kind, q.code, q.title, q.targetDate, q.status, q.assigneeName, q.state], ['query', 'QF-02', 'Query Follow-up 02', day, 'pending', pcc.name, 'upcoming']);
   assert.equal(q.day, C.diffDays(day, '2026-11-20') + 1, 'the day of the phase');
   assert.deepEqual([q.query.topic, q.query.topicLabel, q.query.fromCode], ['medicine', 'Stopped medicine started again', 'FU-02']);
   assert.match(q.log[0].text, /^Query follow-up made \(from FU-02\) for .*: Stopped medicine started again — M3 stopped/);
@@ -368,6 +368,27 @@ test('query follow-up: confirmed yes / partly / no (details needed unless yes) c
   assert.ok(view.callAt, 'the call time is the confirmation time when none was set');
   assert.match((await call(c.confirmQuery, { params, body: { result: 'yes' }, user: pcc })).error.message, /already done/);
   assert.match((await call(c.confirmQuery, { params: { id: String(aSession()._id) }, body: { result: 'yes' }, user: pcc })).error.message, /Only a query follow-up/);
+});
+
+test('WhatsApp tick: with the call time (worklist dialog), or later; a new call time needs a new message', async () => {
+  const doc = aSession({ kind: 'family', seq: 1, code: 'FS-01', title: 'Family Session 01', day: 15 });
+  const params = { id: String(doc._id) };
+  assert.match((await call(c.markWhatsapp, { params, user: pcc })).error.message, /Set the call time first/);
+  const first = notWednesday(3);
+  const set = await call(c.setCallTime, { params, body: { callAt: first.toISOString(), whatsappSent: true }, user: pcc });
+  assert.equal(set.error, null);
+  assert.equal(set.body.session.whatsappSent, true);
+  assert.equal(set.body.session.whatsapp.byName, pcc.name);
+  assert.match(set.body.session.log.slice(-1)[0].text, /^WhatsApp sent to the parents: Family Session on /);
+  assert.equal((await call(c.markWhatsapp, { params, user: pcc })).error.statusCode, 409, 'already ticked for this time');
+  const moved = await call(c.reschedule, { params, body: { callAt: notWednesday(5).toISOString(), reason: 'Parent travelling' }, user: pcc });
+  assert.equal(moved.body.session.whatsappSent, false, 'the new time is not told yet');
+  const later = await call(c.markWhatsapp, { params, user: pcc });
+  assert.equal(later.error, null);
+  assert.equal(later.body.session.whatsappSent, true);
+  const quiet = aSession({ code: 'FU-03' });
+  const noTick = await call(c.setCallTime, { params: { id: String(quiet._id) }, body: { callAt: first.toISOString() }, user: pcc });
+  assert.equal(noTick.body.session.whatsappSent, false);
 });
 
 test('the Manager gives a session to another person (PCC on leave), and back; the PCC cannot', async () => {

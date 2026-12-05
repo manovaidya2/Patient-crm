@@ -113,6 +113,14 @@ test('state: red alert after two reschedules, overdue, today, call time to set, 
   assert.equal(C.stateOf({ ...base, status: 'completed', reschedules: [{}, {}] }, now), 'done');
   assert.equal(C.stateOf({ ...base, status: 'missed' }, now), 'missed');
   assert.equal(C.stateOf({ ...base, status: 'cancelled' }, now), 'cancelled');
+  // A foundation session or a query follow-up needs no call time: due by its day, never "Set call time".
+  for (const kind of ['foundation', 'query']) {
+    assert.equal(C.stateOf({ ...base, kind }, now), 'upcoming', kind);
+    assert.equal(C.stateOf({ ...base, kind, targetDate: '2026-11-20' }, now), 'today', kind);
+    assert.equal(C.stateOf({ ...base, kind, targetDate: '2026-11-19' }, now), 'overdue', kind);
+    assert.equal(C.stateOf({ ...base, kind, status: 'scheduled', callAt: new Date('2026-11-20T04:00:00Z') }, now), 'overdue', `${kind}: a call time set still counts`);
+  }
+  assert.equal(C.stateOf({ ...base, kind: 'family' }, now), 'needs_time');
 });
 
 // The rules are checked on the earlier FU-02 / FU-03 forms (they still carry "required" marks).

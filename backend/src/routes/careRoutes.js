@@ -24,6 +24,8 @@ router.post('/sessions/:id/confirm', c.confirmQuery);
 router.get('/sessions/:id', c.getSession);
 router.patch('/sessions/:id/call', c.setCallTime);
 router.post('/sessions/:id/reschedule', c.reschedule);
+// The WhatsApp message with the date & time was sent to the parents (ticked later, for the call time set).
+router.post('/sessions/:id/whatsapp', c.markWhatsapp);
 router.post('/sessions/:id/attempt', c.addAttempt);
 // Calls from the staff phones around the call time (with this patient's numbers) and their recordings.
 router.get('/sessions/:id/phone-calls', c.sessionPhoneCalls);

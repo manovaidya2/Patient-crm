@@ -99,10 +99,12 @@ const callTimeProblem = (value, now = new Date(), holidays) => {
 
 // ---- State ------------------------------------------------------------------------------------------------------
 const OPEN = ['pending', 'scheduled'];
+// The kinds whose call time is not required (stateOf): the foundation sessions and the query follow-ups.
+const CALL_TIME_OPTIONAL = ['foundation', 'query'];
 const isOpen = (session) => OPEN.includes(session?.status);
 // Where a session stands for the lists (the first that applies):
 // done / missed / cancelled; alert (both reschedules used: complete, mark missed or cancel); overdue (call time or day
-// passed); today; needs_time (no call time yet); upcoming.
+// passed); today; needs_time (no call time yet; not for a foundation session or a query follow-up); upcoming.
 const stateOf = (session, now = new Date()) => {
   if (!session) return '';
   if (session.status === 'completed') return 'done';
@@ -115,6 +117,12 @@ const stateOf = (session, now = new Date()) => {
     return due < today ? 'overdue' : due === today ? 'today' : 'upcoming';
   }
   if ((session.reschedules || []).length >= RESCHEDULE_LIMIT) return 'alert';
+  // A foundation session or a query follow-up needs no call time (asked 2026-12-04): without one it is due by its day
+  // (never "Set call time"). One can still be set.
+  if (!session.callAt && CALL_TIME_OPTIONAL.includes(session.kind)) {
+    const today = dayOf(now);
+    return session.targetDate < today ? 'overdue' : session.targetDate === today ? 'today' : 'upcoming';
+  }
   const today = dayOf(now);
   const day = session.callAt ? dayOf(session.callAt) : session.targetDate;
   if (session.callAt ? new Date(session.callAt) < now : day < today) return 'overdue';
@@ -134,7 +142,7 @@ const dueDayOf = (session) => (session?.callAt ? dayOf(session.callAt) : session
 
 module.exports = {
   PHASE_DAYS, RESCHEDULE_LIMIT, OFF_WEEKDAYS, KIND_LABEL, KINDS, PLAN, PLAN_BY_CODE, FOUNDATION_CODES, OPEN, STATE_LABEL, NOT_APPLICABLE,
-  DOCTOR_DAY, isDoctorDay, isLegacySession, notApplicable,
+  DOCTOR_DAY, isDoctorDay, isLegacySession, notApplicable, CALL_TIME_OPTIONAL,
   fail, dayOf, addDays, diffDays, weekdayOf, validDay, isOffDay, workingDay, atTime,
   supplyDays, coveredDays, supplyDone, itemsForPart, callTimeProblem, isOpen, stateOf, dueDayOf, missedCalls, CALL_LEAD_MS, istText,
 };

@@ -92,6 +92,16 @@ const careSessionSchema = new mongoose.Schema(
       }, { _id: false }),
       default: undefined,
     },
+    // The WhatsApp message to the parents with the session's date & time (asked 2026-12-04): ticked by the PCC when the
+    // call time is set / moved, or later. `callAt`: the time that message gave (a new call time needs a new message).
+    whatsapp: {
+      type: new mongoose.Schema({
+        callAt: { type: Date, default: null },
+        at: { type: Date, default: null },
+        byName: { type: String, trim: true, default: '' },
+      }, { _id: false }),
+      default: undefined,
+    },
     // Query follow-up (QF-01 ..., kind "query", asked 2026-12-04; the earlier "short follow-up"): made by hand by the PCC
     // with what to confirm on the call (is what the parents asked about at a follow-up being done, was a stopped medicine
     // started again ...). No form: the call and the confirmation (yes / partly / no + details) complete it.
