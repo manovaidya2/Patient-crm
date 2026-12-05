@@ -218,8 +218,6 @@ module.exports = {
         { ...B.taskRegister(3), label: 'Support / Task — Department / Owner — Task ID — Due (हर पंक्ति = एक Task)' },
         { t: 'say', text: '“आज हमने दो बातें तय कीं — [Issue 1] और [Issue 2], और उन्हें करने के तीन स्टेप। अगले कुछ दिन सिर्फ़ यही कीजिए, ज़्यादा नहीं। हर दिन बच्चे की एक छोटी बात नोट कर लीजिए — बस कॉपी में दो पंक्तियाँ। अगला मेडिकल फॉलो-अप लगभग Day 50 पर रहेगा और पहला Development Tracker लगभग Day 60 पर — उसकी तैयारी हम अलग से बताएँगे। इस बीच कोई नई या बढ़ती हुई परेशानी, दवा से तकलीफ़ या safety की चिंता हो तो इंतज़ार न करें, clinic से संपर्क करें; emergency हो तो तुरंत नज़दीकी अस्पताल जाएँ।”' },
         { t: 'one', id: 'verify', label: 'Verify: “क्या आपको साफ़ है कि घर पर क्या करना है और किस परेशानी में तुरंत संपर्क करना है?”', options: ['Clear', 'Needs Clarification'] },
-        { t: 'link', id: 'fu02Link', label: 'Follow-up 02 (Day 50)', code: 'FU-02', options: ['Scheduled', 'Pending'] },
-        { t: 'link', id: 'dt01Link', label: 'Development Tracker 01 (≈ Day 60)', code: 'DT-01', options: ['Planned', 'Scheduling Pending'] },
         { t: 'final', id: 'final', label: 'CALL OUTCOME (एक चुनें)', options: ['Completed — Parent समझ गए', 'Completed — Support Task Assigned', 'Doctor Review Required', 'Urgent Clinical Escalation', 'Rescheduled', 'Therapist Re-demo Pending'] },
         { t: 'text', id: 'parentWin', label: 'Parent-reported win (Future Vision Rule — सिर्फ़ अगर parent ने कोई सुधार बताया; FS में Auto जाएगा)', long: true },
         { t: 'text', id: 'counsellorNotes', label: 'काउंसलर के नोट्स', long: true },

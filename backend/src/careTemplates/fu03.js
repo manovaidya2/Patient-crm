@@ -165,7 +165,6 @@ module.exports = {
         { ...B.taskRegister(3), label: 'Support / Task — Department / Owner — Task ID — Due (हर पंक्ति = एक Task)' },
         { t: 'say', text: '“आज हमने बच्चे की नींव — खान-पान, पेट, नींद और procedures — देखी और आपकी दो बातें FS-02 के लिए लिख लीं। Family Session लगभग Day 105 पर होगा। इस बीच कोई नई या बढ़ती हुई परेशानी, दवा से तकलीफ़ या safety की चिंता हो तो इंतज़ार न करें, clinic से संपर्क करें; emergency हो तो तुरंत नज़दीकी अस्पताल जाएँ।”' },
         { t: 'one', id: 'verify', label: 'Verify: “क्या आपको साफ़ है कि अब घर पर क्या करना है और किस परेशानी में तुरंत संपर्क करना है?”', options: ['Clear', 'Needs Clarification'] },
-        { t: 'link', id: 'fs02Link', label: 'Family Session 02 (Day 105)', code: 'FS-02', options: ['Confirmed', 'Pending'] },
         { t: 'final', id: 'final', label: 'CALL OUTCOME (एक चुनें)', options: ['Completed — No Concern', 'Completed — Support Task Assigned', 'Doctor Review Required', 'Urgent Clinical Escalation', 'Re-demo / Training Pending', 'Rescheduled'] },
         { t: 'text', id: 'parentWin', label: 'Parent-reported win (Future Vision Rule — सिर्फ़ अगर parent ने कोई सुधार बताया; FS में Auto जाएगा)', long: true },
         { t: 'text', id: 'counsellorNotes', label: 'काउंसलर के नोट्स', long: true },

@@ -130,8 +130,6 @@ module.exports = {
         { ...B.taskRegister(3), label: 'Support / Task — Department / Owner, Due, Task ID (हर पंक्ति = एक Task)' },
         { t: 'say', text: '“आज हमने नई activity के तीन स्टेप तय किए। Tracker लगभग Day 120 पर होगा और अगला फॉलो-अप लगभग Day 140 पर। इस बीच कोई नई या बढ़ती हुई परेशानी, दवा से तकलीफ़ या safety की चिंता हो तो इंतज़ार न करें, clinic से संपर्क करें; emergency हो तो तुरंत नज़दीकी अस्पताल जाएँ।”' },
         { t: 'one', id: 'verify', label: 'Verify: “क्या आपको साफ़ है कि अब घर पर क्या करना है और किस परेशानी में तुरंत संपर्क करना है?”', options: ['Clear', 'Needs Clarification'] },
-        { t: 'link', id: 'dt02Link', label: 'Development Tracker 02 (≈ Day 120)', code: 'DT-02', options: ['Planned', 'Scheduling Pending'] },
-        { t: 'link', id: 'fu05Link', label: 'Follow-up 05 (Day 140)', code: 'FU-05', options: ['Scheduled', 'Pending'] },
       ],
     },
     {

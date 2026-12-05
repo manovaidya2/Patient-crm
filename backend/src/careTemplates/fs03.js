@@ -231,7 +231,6 @@ module.exports = {
         ], rows: [{ id: 'a1', label: 'Action 01' }, { id: 'a2', label: 'Action 02' }] },
         { t: 'say', text: '“तो अभी हम [Selected Activity] जारी रखेंगे। पाँच दिन बाद, Day 170 पर, छोटे फॉलो-अप में देखेंगे कि यह घर पर कैसे शुरू हुई। अंतिम Tracker तथा Doctor की समीक्षा में आपकी बताई प्राथमिकताएँ शामिल करके आगे की व्यक्तिगत योजना तय होगी। बीच में कोई नई, बढ़ती या महत्वपूर्ण स्वास्थ्य समस्या हो तो अगली तारीख का इंतज़ार न करें। धन्यवाद।”' },
         CONTACT_RULES,
-        { t: 'link', id: 'fu06Link', label: 'Follow-up 06 (Day 170)', code: 'FU-06', options: ['Scheduled', 'Pending'] },
         { t: 'one', id: 'tracker3Status', label: 'Tracker 03 (Day 180)', options: ['Confirmed', 'Pending'] },
         { t: 'date', id: 'tracker3Date', label: 'Tracker 03 (Day 180) — तारीख' },
         { t: 'one', id: 'finalReviewStatus', label: 'Final Clinical Review', options: ['Scheduled', 'Pending'] },

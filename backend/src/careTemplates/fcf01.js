@@ -46,7 +46,6 @@ module.exports = {
     ['Reference Paper', 'सभी issued papers की सूची (Auto) — कोई paper विस्तार से नहीं समझाया जाता'],
     ['Applicability', 'Always (हर नया patient)'],
     ['Prerequisite', 'Treatment Delivery — medicines + papers Delivered'],
-    ['Next Session (Auto)', 'MV-FCF-02 · Customised Medicine (अगला कार्य-दिवस)'],
     ['Clinic', 'बुधवार को क्लिनिक बंद • हेल्पलाइन: 8810627477 • www.manovaidya.org'],
   ],
   sections: [
@@ -86,7 +85,6 @@ module.exports = {
           '“आज का सेशन छोटा-सा है — लगभग 10–15 मिनट। आज मैं आपको बस यह बताऊँगी कि आगे के दिनों में आपको क्या-क्या मिलेगा और कैसे। क्या अभी आप आराम से बात कर सकते हैं?”',
         ].join('\n') },
         { t: 'response', id: 'response', label: 'Parent Availability', options: [
-          'Available → Continue', 'Busy → Reschedule (Date/Time)', 'Network समस्या → Reconnect / Reschedule', 'दूसरे Guardian → Authorization verify',
         ] },
         { t: 'one', id: 'safety', label: 'Safety Screen — “शुरू करने से पहले — बच्चे को अभी कोई नई या गंभीर तकलीफ़ है? जैसे तेज़ बुखार, साँस की परेशानी, दौरे या किसी चीज़ से एलर्जी?”', options: [
           SAFE, 'हाँ, सामान्य → नोट + Medical Review Task', 'Emergency संकेत → सेशन रोकें, तुरंत emergency care की सलाह',
@@ -202,26 +200,10 @@ module.exports = {
       ],
     },
     {
-      title: 'STEP 10 — आपका समय तय करें + सवाल',
+      title: 'STEP 10 — मुख्य caregiver और सवाल',
       blocks: [
-        { t: 'time', id: 'sessionTime', label: '“अगले सेशन के लिए रोज़ कौन-सा समय आपके लिए सबसे अच्छा रहेगा?” — समय (FCF-02…07 का Schedule)' },
-        { t: 'one', id: 'sessionSlot', label: 'सुबह / दोपहर / शाम', options: ['सुबह', 'दोपहर', 'शाम'] },
         { t: 'one', id: 'familyMembers', label: '“सेशन में मुख्य रूप से कौन रहेगा — जो रोज़ बच्चे की दवा और activities सँभालेगा?” (मुख्य caregiver)', options: ['माँ', 'पिता', 'दादा-दादी / नाना-नानी', 'अन्य'], other: 'अन्य' },
         { t: 'text', id: 'parentQuestions', label: '“आज की बातों के बारे में आपके मन में कोई सवाल?”', long: true },
-      ],
-    },
-    {
-      title: 'STEP 11 — समापन और अगला सेशन',
-      blocks: [
-        { t: 'say', text: [
-          '“मैम, आज बस इतना ही — आपको पता है कि अगले कुछ दिनों में हम एक-एक विषय साथ लेकर चलेंगे। आप अकेले नहीं हैं; हर कदम पर हमारी टीम साथ है।”',
-          '“हमारा अगला सेशन Customised Medicine Formulation & Administration Session रहेगा। उसमें हम [Child Name] की हर दवा — कौन-सी, कब, कितनी और किसके साथ — औषधि सेवन चार्ट के साथ एक-एक करके समझेंगे। कृपया दवाइयाँ और chart सामने रखिएगा।”',
-          '“हम एक-एक विषय अलग से लेकर चलते हैं, ताकि आप पर सारी बातें एक साथ याद रखने का दबाव न हो। आज के विषय में आपका कोई और सवाल है?”',
-          '“बहुत धन्यवाद। अपना और [Child Name] का ध्यान रखिए।”',
-        ].join('\n') },
-        { t: 'link', id: 'nextLink', label: 'Next Session — MV-FCF-02 · Date / Time (Auto Schedule + Edit; WhatsApp reminder जाएगा)', code: 'FCF-02', options: ['Scheduled', 'Pending'] },
-        { t: 'text', id: 'nextStaff', label: 'Staff' },
-        { t: 'check', id: 'nextConfirmed', label: 'Parent ने confirm किया' },
       ],
     },
     {
@@ -239,7 +221,6 @@ module.exports = {
           'आगे की यात्रा — एक लाइन',
           'संपर्क नियम',
           'रोज़ का समय + मुख्य caregiver',
-          'अगला सेशन (FCF-02) schedule',
         ] },
         { t: 'final', id: 'final', label: 'Final Session Status (एक चुनें)', options: [
           'Completed', 'Completed — Task Pending', 'Partially Completed → Reschedule remaining', 'Rescheduled', 'Not Applicable', 'Escalated — Clinical Review',

@@ -74,7 +74,6 @@ module.exports = {
     ['Reference Paper', 'माता-पिता के लिए मार्गदर्शन (Section 01–10) + CRM Auto ‘Daily Care Routine Card’ और ‘Journey Card’'],
     ['Applicability', 'Always (Foundation Program का समापन)'],
     ['Prerequisite', 'FCF-01…06 Completed / N/A'],
-    ['Next Session (Auto)', 'MV-FS-01 · Family Session 01 (Day 15)'],
     ['Clinic', 'बुधवार को क्लिनिक बंद • हेल्पलाइन: 8810627477 • www.manovaidya.org'],
   ],
   sections: [
@@ -115,7 +114,6 @@ module.exports = {
           '“इसमें लगभग 30–40 मिनट लगेंगे — बीच में ज़रूरत हो तो छोटा ब्रेक ले सकते हैं। क्या अभी आप आराम से बात कर सकते हैं?”',
         ].join('\n') },
         { t: 'response', id: 'response', label: 'Parent Availability', options: [
-          'Available → Continue', 'Busy → Reschedule (Date/Time)', 'Network समस्या → Reconnect / Reschedule', 'दूसरे Guardian → Authorization verify',
         ] },
         { t: 'one', id: 'safety', label: 'Quick Health Check — “कल से बच्चे को कोई नई परेशानी या दवा से कोई तकलीफ़ तो नहीं हुई?”', options: [
           SAFE, 'हल्की परेशानी → नोट + Medical Review Task', 'गंभीर / Emergency संकेत → सेशन रोकें, Triage',
@@ -475,9 +473,6 @@ module.exports = {
           '“हमारा अगला मुख्य सेशन Family Session 01 — लगभग Day 15, [Date] को रहेगा। उसमें हम खास तौर पर [Child Name] की developmental priorities और घर पर उसकी learning पर काम करेंगे।”',
           '“आपने इन दिनों जिस धैर्य से हर सेशन में समय दिया, उसके लिए धन्यवाद। हमारी पूरी कोशिश रहेगी कि इस यात्रा में आपको सही समय पर साफ़ मार्गदर्शन मिलता रहे।”',
         ].join('\n') },
-        { t: 'link', id: 'fs01Booking', label: 'Family Session 01 Booking — Date / Time (Auto Schedule + Edit)', code: 'FS-01', options: LINK },
-        { t: 'text', id: 'fs01Staff', label: 'Staff' },
-        { t: 'check', id: 'fs01Confirmed', label: 'Parent ने confirm किया' },
       ],
     },
     {
@@ -500,7 +495,6 @@ module.exports = {
           '8-दिशा journey + Parent’s Future Vision + Journey Card',
           '6-महीने का schedule समझाया',
           'संपर्क नियम बताए',
-          'FS-01 booked',
         ] },
         { t: 'final', id: 'final', label: 'Final Session Status (एक चुनें)', options: [
           'Completed', 'Completed — Task Pending', 'Partially Completed → Reschedule remaining', 'Rescheduled', 'Not Applicable', 'Escalated — Clinical Review',

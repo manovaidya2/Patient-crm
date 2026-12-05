@@ -139,7 +139,6 @@ module.exports = {
     ['Reference Paper', 'HOME THERAPY & ACTIVITIES (12 गतिविधियाँ, 7-दिन उदाहरण, साप्ताहिक प्रगति)'],
     ['Applicability', 'Always'],
     ['Prerequisite', 'Therapy Session (FCF-05) Completed / N/A'],
-    ['Next Session (Auto)', 'MV-FCF-07 · Parent Guidance & Integrated Daily Routine Session'],
     ['Clinic', 'बुधवार को क्लिनिक बंद • हेल्पलाइन: 8810627477 • www.manovaidya.org'],
   ],
   sections: [
@@ -174,7 +173,6 @@ module.exports = {
           '“इसमें लगभग 10–15 मिनट लगेंगे। क्या अभी आप आराम से बात कर सकते हैं?”',
         ].join('\n') },
         { t: 'response', id: 'response', label: 'Parent Availability', options: [
-          'Available → Continue', 'Busy → Reschedule (Date/Time)', 'Network समस्या → Reconnect / Reschedule', 'दूसरे Guardian → Authorization verify',
         ] },
         { t: 'one', id: 'safety', label: 'Quick Health Check — “कल से बच्चे को कोई नई परेशानी या दवा से कोई तकलीफ़ तो नहीं हुई?”', options: [
           SAFE, 'हल्की परेशानी → नोट + Medical Review Task', 'गंभीर / Emergency संकेत → सेशन रोकें, Triage',
@@ -364,20 +362,6 @@ module.exports = {
       ],
     },
     {
-      title: 'STEP 14 — समापन और अगला सेशन',
-      blocks: [
-        { t: 'say', text: [
-          '“मैम, activities तय करना पहला कदम है — उन्हें घर पर सहज तरीके से अपनाना अगला। आप माली हैं — रोज़ के ये छोटे-छोटे पल ही इस पौधे का पानी हैं।”',
-          '“हमारा अगला सेशन Parent Guidance & Integrated Daily Routine Session रहेगा। उसमें हम बात करेंगे कि [Child Name] को उसकी आज की क्षमता से कैसे समझें, परिवार की प्रतिक्रिया कैसी हो — और फिर सब कुछ एक दिनचर्या में जोड़ेंगे।”',
-          '“हम एक-एक विषय अलग से लेकर चलते हैं, ताकि आप पर सारी बातें एक साथ याद रखने का दबाव न हो। आज के विषय में आपका कोई और सवाल है?”',
-          '“बहुत धन्यवाद। अपना और [Child Name] का ध्यान रखिए।”',
-        ].join('\n') },
-        { t: 'link', id: 'nextLink', label: 'Next Session — MV-FCF-07 · Date / Time (Auto Schedule + Edit; WhatsApp reminder जाएगा)', code: 'FCF-07', options: ['Scheduled', 'Pending'] },
-        { t: 'text', id: 'nextStaff', label: 'Staff' },
-        { t: 'check', id: 'nextConfirmed', label: 'Parent ने confirm किया' },
-      ],
-    },
-    {
       title: 'SESSION COMPLETION RULES & FINAL STATUS — MV-FCF-06',
       blocks: [
         B.taskRegister(3),
@@ -397,7 +381,6 @@ module.exports = {
           'करवाने वाला + समय (Carry Forward)',
           'Demonstration Done / Task',
           'Teach-back सही',
-          'अगला सेशन schedule',
         ] },
         { t: 'final', id: 'final', label: 'Final Session Status (एक चुनें)', options: [
           'Completed', 'Completed — Task Pending', 'Partially Completed → Reschedule remaining', 'Rescheduled', 'Not Applicable', 'Escalated — Clinical Review',

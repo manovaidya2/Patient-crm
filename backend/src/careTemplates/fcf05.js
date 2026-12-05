@@ -31,7 +31,6 @@ module.exports = {
     ['Reference Paper', 'सेंसरी स्टिमुलेशन थेरेपी (5 स्पर्श-बिंदु + 180-दिन ट्रैकर) · Verbal Imitation Therapy (ॐ / आमीन / आमेन + 180-दिन ट्रैकर)'],
     ['Applicability', 'Conditional — दोनों में से कम से कम एक prescribed हो'],
     ['Prerequisite', 'Panchakarma Session (FCF-04) Completed / N/A'],
-    ['Next Session (Auto)', 'अगला Foundation सेशन (Home Activity Training)'],
     ['Clinic', 'बुधवार को क्लिनिक बंद • हेल्पलाइन: 8810627477 • www.manovaidya.org'],
   ],
   sections: [
@@ -325,20 +324,6 @@ module.exports = {
       ],
     },
     {
-      title: 'STEP 16 — समापन और अगला सेशन',
-      blocks: [
-        { t: 'say', text: [
-          '“मैम, आज आपने [Child Name] के लिए दो बहुत खास काम सीखे — अपने स्पर्श से उसे शांत करना और अपनी आवाज़ से उसे पहली ध्वनियाँ सिखाना। पहली ‘आ’ जिस दिन आएगी, वह इस पौधे का पहला अंकुर होगा — हमें ज़रूर बताइएगा।”',
-          '“हमारा अगला सेशन Neuro-Development Home Activity Training Session रहेगा। उसमें हम समझेंगे कि घर के सामान्य माहौल में, खेल और रोज़ के कामों के ज़रिए [Child Name] को सीखने के और मौके कैसे देने हैं।”',
-          '“हम एक-एक विषय अलग से लेकर चलते हैं, ताकि आप पर सारी बातें एक साथ याद रखने का दबाव न हो। आज के विषय में आपका कोई और सवाल है?”',
-          '“बहुत धन्यवाद। अपना और [Child Name] का ध्यान रखिए।”',
-        ].join('\n') },
-        { t: 'link', id: 'nextSession', label: 'Next Session Date / Time (Auto Schedule + Edit)', code: 'FCF-06', options: ['Scheduled', 'Pending'] },
-        { t: 'text', id: 'nextStaff', label: 'Next Session — Staff' },
-        { t: 'check', id: 'nextConfirmed', label: 'Parent ने confirm किया (WhatsApp reminder जाएगा)' },
-      ],
-    },
-    {
       title: 'Session Completion Rules & Final Status',
       blocks: [
         { t: 'list', id: 'completionRules', label: 'Session Completion Rules — MV-FCF-05 (सब ✓ = Completed)', items: [
@@ -347,7 +332,6 @@ module.exports = {
           'आम गलतियाँ + आम सवाल',
           'Demonstration Done / Task',
           'Teach-back सही',
-          'अगला सेशन schedule',
         ] },
         { t: 'list', id: 'completionSensory', label: 'A · Sensory (prescribed)', items: [
           'Sensory: बिंदु, अवधि, तेल (Auto)',

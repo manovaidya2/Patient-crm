@@ -34,7 +34,6 @@ module.exports = {
     ['Reference Paper', 'पंचकर्म: घर पर तेल प्रयोग एवं नस्य मार्गदर्शिका (M5, M6, AB) + 6 महीने का पंचकर्म ट्रैकर'],
     ['Applicability', 'Conditional — M5, M6, AB में से कम से कम एक prescribed हो। कोई नहीं → Auto ‘Not Applicable’'],
     ['Prerequisite', 'Diet Session (FCF-03) Completed / Partially'],
-    ['Next Session (Auto)', 'MV-FCF-05 · Home Activity Training'],
     ['Clinic', 'बुधवार को क्लिनिक बंद • हेल्पलाइन: 8810627477 • www.manovaidya.org'],
   ],
   sections: [
@@ -395,20 +394,6 @@ module.exports = {
       ],
     },
     {
-      title: 'STEP 13 — समापन और अगला सेशन',
-      blocks: [
-        { t: 'say', text: [
-          '“मैम, आज हमने [Child Name] की तीनों पंचकर्म प्रक्रियाएँ — सिर पर तेल, नस्य और शरीर की मालिश — पहले, दौरान और बाद की हर सावधानी के साथ समझ लीं। माली की तरह — सही समय, सही मात्रा और प्यार से देखभाल।”',
-          '“हमारा अगला सेशन Neuro-Development Home Activity Training Session रहेगा। उसमें हम समझेंगे कि घर के सामान्य माहौल में, खेल और रोज़ के कामों के ज़रिए [Child Name] को सीखने के मौके कैसे देने हैं।”',
-          '“हम एक-एक विषय अलग से लेकर चलते हैं, ताकि आप पर सारी बातें एक साथ याद रखने का दबाव न हो। आज के विषय में आपका कोई और सवाल है?”',
-          '“बहुत धन्यवाद। अपना और [Child Name] का ध्यान रखिए।”',
-        ].join('\n') },
-        { t: 'link', id: 'nextSession', label: 'Next Session Date / Time (Auto Schedule + Edit)', code: 'FCF-05', options: ['Scheduled', 'Pending'] },
-        { t: 'text', id: 'nextStaff', label: 'Next Session — Staff' },
-        { t: 'check', id: 'nextConfirmed', label: 'Parent ने confirm किया (WhatsApp reminder जाएगा)' },
-      ],
-    },
-    {
       title: 'Session Completion Rules & Final Status',
       blocks: [
         { t: 'list', id: 'completionRules', label: 'Session Completion Rules — MV-FCF-04 (सब ✓ = Completed)', items: [
@@ -420,7 +405,6 @@ module.exports = {
           'Demonstration Done / Task',
           'Tracker समझाया',
           'Teach-back सही',
-          'अगला सेशन schedule',
         ] },
         { t: 'list', id: 'completionShiro', label: 'M5 (prescribed)', items: ['M5 शिरो अभ्यंग — समय, मात्रा, विधि'], show: SHIRO },
         { t: 'list', id: 'completionNasya', label: 'M6 (prescribed)', items: ['M6 नस्य — पूर्वकर्म, प्रधानकर्म, पश्चात्कर्म + रुमाल से सेक', 'नस्य Safety Gate + Home Start flag'], show: NASYA },

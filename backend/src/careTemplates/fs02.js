@@ -255,8 +255,6 @@ module.exports = {
           '“सामान्य दैनिक observations का छोटा रिकॉर्ड रखिए। लेकिन कोई नई, बढ़ती या महत्वपूर्ण स्वास्थ्य समस्या, दवा से तकलीफ़ या safety concern हो तो अगली तारीख का इंतज़ार न करें — क्लिनिक से संपर्क करें या तुरंत चिकित्सकीय सहायता लें। धन्यवाद।”',
         ].join('\n') },
         CONTACT_RULES,
-        { t: 'link', id: 'fu04Link', label: 'Follow-up 04 (Day 110)', code: 'FU-04', options: ['Scheduled', 'Pending'] },
-        { t: 'link', id: 'dt02Link', label: 'Development Tracker 02 (Day 120)', code: 'DT-02', options: ['Confirmed', 'Pending'] },
       ],
     },
     {

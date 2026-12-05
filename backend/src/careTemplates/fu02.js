@@ -118,8 +118,6 @@ module.exports = {
         { ...B.taskRegister(3), label: 'Support / Task — Department / Owner — Task ID — Due (हर पंक्ति = एक Task)' },
         { t: 'say', text: '“ठीक है। [Activity] आगे इसी तरह (या अगले स्टेप के साथ) जारी रखिए। Tracker Day 60 के आसपास होगा, और अगला फॉलो-अप लगभग Day 80 पर — उसमें हम खान-पान, नींद और दवा-procedures की routine देखेंगे। इस बीच कोई नई या बढ़ती हुई परेशानी, दवा से तकलीफ़ या safety की चिंता हो तो इंतज़ार न करें, clinic से संपर्क करें; emergency हो तो तुरंत नज़दीकी अस्पताल जाएँ।”' },
         { t: 'one', id: 'verify', label: 'Verify: “क्या आपको साफ़ है कि अब घर पर क्या करना है और किस परेशानी में तुरंत संपर्क करना है?”', options: ['Clear', 'Needs Clarification'] },
-        { t: 'link', id: 'dt01Link', label: 'Development Tracker 01 (≈ Day 60)', code: 'DT-01', options: ['Planned', 'Scheduling Pending'] },
-        { t: 'link', id: 'fu03Link', label: 'Follow-up 03 (Day 80)', code: 'FU-03', options: ['Scheduled', 'Pending'] },
         { t: 'final', id: 'final', label: 'CALL OUTCOME (एक चुनें)', options: ['Completed — No Concern', 'Completed — Support Task Assigned', 'Doctor Review Required', 'Urgent Clinical Escalation', 'Re-demo / Training Pending', 'Rescheduled'] },
         { t: 'text', id: 'counsellorNotes', label: 'काउंसलर के नोट्स', long: true },
         { t: 'text', id: 'parentFeedback', label: 'Parent से शिकायत / सुझाव (अगर दिया)', long: true },

@@ -140,7 +140,6 @@ module.exports = {
         { ...B.taskRegister(3), label: 'Support / Task — Department / Owner, Due, Task ID (हर पंक्ति = एक Task)' },
         { t: 'say', text: '“आज हमने activity की प्रगति और घर से बाहर के observation लिख लिए। Family Session 03 लगभग Day 165 पर होगा। इस बीच कोई नई या बढ़ती हुई परेशानी, दवा से तकलीफ़ या safety की चिंता हो तो इंतज़ार न करें, clinic से संपर्क करें; emergency हो तो तुरंत नज़दीकी अस्पताल जाएँ।”' },
         { t: 'one', id: 'verify', label: 'Verify: “क्या आपको साफ़ है कि अब घर पर क्या करना है और किस परेशानी में तुरंत संपर्क करना है?”', options: ['Clear', 'Needs Clarification'] },
-        { t: 'link', id: 'fs03Link', label: 'Family Session 03 (Day 165)', code: 'FS-03', options: ['Confirmed', 'Pending'] },
         { t: 'auto', id: 'nextRefill', label: 'अगली Refill / Dispatch — तारीख', from: 'nextDispatch', hint: 'Medicine Record' },
         { t: 'check', id: 'pharmacyInformed', label: 'Pharmacy को बताया' },
       ],

@@ -24,7 +24,6 @@ const sessionInfo = () => ({
 const SAFE = 'कोई परेशानी नहीं → आगे बढ़ें';
 const SAFETY_ISSUE = { id: 'safety', not: [SAFE] };
 const TEACH_BACK = ['सही बताया', 'आंशिक — दोबारा समझाया', 'समझ नहीं आया → Repeat Explanation Task'];
-const NEXT_NA = 'लागू नहीं → अगला लागू सेशन';
 
 module.exports = {
   code: 'FCF-03',
@@ -46,7 +45,6 @@ module.exports = {
     ['Applicability', 'Always'],
     ['Reference Paper', 'बच्चों के लिए आहार एवं दिनचर्या (Section 01–06) + 180 Days Diet Tracker'],
     ['Prerequisite', 'Medicine Session (FCF-02) Completed / Partially'],
-    ['Next Session (Auto)', 'MV-FCF-04 · Panchakarma (या लागू अगला)'],
     ['Clinic', 'बुधवार को क्लिनिक बंद • हेल्पलाइन: 8810627477 • www.manovaidya.org'],
   ],
   sections: [
@@ -84,7 +82,6 @@ module.exports = {
           '“इसमें लगभग 10–15 मिनट लगेंगे। क्या अभी आप आराम से बात कर सकते हैं?”',
         ].join('\n') },
         { t: 'response', id: 'response', label: 'Parent Availability', options: [
-          'Available → Continue', 'Busy → Reschedule (Date/Time)', 'Network समस्या → Reconnect / Reschedule', 'दूसरे Guardian → Authorization verify',
         ] },
         { t: 'one', id: 'safety', label: 'Quick Health Check — “कल से बच्चे को कोई नई परेशानी या दवा से कोई तकलीफ़ तो नहीं हुई?”', options: [
           SAFE, 'हल्की परेशानी → नोट + Medical Review Task', 'गंभीर / Emergency संकेत → सेशन रोकें, Triage',
@@ -338,23 +335,6 @@ module.exports = {
       ],
     },
     {
-      title: 'STEP 14 — समापन और अगला सेशन',
-      blocks: [
-        { t: 'say', text: [
-          '“मैम, आज हमने [Child Name] का पूरा Diet Plan — दिनचर्या, मुख्य आहार, भूख के विकल्प, फल-पानी, परहेज़ और tracker — साथ में समझ लिया। एक-एक छोटा बदलाव ही लंबे समय तक टिकता है।”',
-          '“हमारा अगला सेशन Ayurvedic Panchakarma Home Care Session रहेगा। उसमें हम सिर पर तेल (शिरो अभ्यंग), नस्य और शरीर की मालिश — पहले, दौरान और बाद की हर सावधानी के साथ समझेंगे।”',
-          '“हम एक-एक विषय अलग से लेकर चलते हैं, ताकि आप पर सारी बातें एक साथ याद रखने का दबाव न हो। आज के विषय में आपका कोई और सवाल है?”',
-          '“बहुत धन्यवाद। अपना और [Child Name] का ध्यान रखिए।”',
-        ].join('\n') },
-        { t: 'note', tone: 'info', text: 'पंचकर्म prescribed न हो तो CRM अगला लागू सेशन दिखाएगा — नीचे Foundation schedule देखकर उसी सेशन का नाम बोलें।' },
-        { t: 'auto', id: 'foundationNow', label: 'Foundation सेशन (CRM schedule)', from: 'foundationStatus', hint: 'CRM Auto', long: true },
-        { t: 'link', id: 'nextLink', label: 'Next Session — MV-FCF-04 · Panchakarma · Date / Time (Auto Schedule + Edit; WhatsApp reminder जाएगा)', code: 'FCF-04', options: ['Scheduled', 'Pending', NEXT_NA] },
-        { t: 'text', id: 'nextApplicable', label: 'अगला लागू सेशन (Code / Date / Time)', show: { id: 'nextLink', any: [NEXT_NA] } },
-        { t: 'text', id: 'nextStaff', label: 'Staff' },
-        { t: 'check', id: 'nextConfirmed', label: 'Parent ने confirm किया' },
-      ],
-    },
-    {
       title: 'SESSION COMPLETION RULES & FINAL STATUS — MV-FCF-03',
       blocks: [
         B.taskRegister(3),
@@ -372,7 +352,6 @@ module.exports = {
           'Junk food से सही पोषण की योजना + पहला कदम',
           'Diet Tracker समझाया',
           'Teach-back सही',
-          'अगला सेशन schedule',
         ] },
         { t: 'final', id: 'final', label: 'Final Session Status (एक चुनें)', options: [
           'Completed', 'Completed — Task Pending', 'Partially Completed → Reschedule remaining', 'Rescheduled', 'Not Applicable', 'Escalated — Clinical Review',
