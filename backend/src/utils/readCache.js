@@ -72,5 +72,7 @@ const clearOnWrite = (req, res, next) => {
 
 // Tests only.
 const resetReadCache = () => { store.clear(); version = 0; };
+// Destructive changes must not briefly serve a removed record from a stale list.
+const evictReadCache = (prefix) => { for (const key of store.keys()) if (key.startsWith(prefix)) store.delete(key); };
 
-module.exports = { cached, clearReadCache, clearOnWrite, resetReadCache, onCacheRefreshed };
+module.exports = { cached, clearReadCache, clearOnWrite, resetReadCache, onCacheRefreshed, evictReadCache };

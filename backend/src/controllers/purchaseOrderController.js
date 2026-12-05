@@ -778,24 +778,29 @@ const deletePurchaseOrder = asyncHandler(async (req, res) => {
   const stage = stageOf(patient, po.phase);
   const request = findRequest(stage, po.medicineRequestId);
   const MedicineJob = require('../models/MedicineJob');
-  const job = request ? await MedicineJob.findOne({ patient: po.patient, phase: po.phase, requestId: request.requestId || 'legacy' }) : null;
+  const { linkedJobFilter, removeJob } = require('../utils/deletedPoJobs');
+  const jobs = await MedicineJob.find(linkedJobFilter(po));
+  const job = jobs.find((j) => j.requestId === po.medicineRequestId) || jobs[0] || null;
   const linked = new Set((po.paymentIds || []).map(String));
   const payments = (stage.payments || []).filter((p) => linked.has(String(p._id)));
   if (payments.some((p) => (p.refunds || []).length)) fail('A payment on this PO has refund history; it cannot be deleted. Settle it in Patient Details first.', 409);
   const copy = (value) => JSON.parse(JSON.stringify(value?.toObject ? value.toObject() : value ?? null));
   const now = new Date();
   // Everything as it was, before any change.
-  const data = { purchaseOrder: copy(po), medicineRequest: copy(request), medicineJob: copy(job), payments: payments.map(copy), phaseTransit: copy(stage.transit), medicineExplainDate: stage.medicineExplainDate || null, phasePurchaseOrder: stage.purchaseOrder || '' };
+  const data = { purchaseOrder: copy(po), medicineRequest: copy(request), medicineJob: copy(job), medicineJobs: jobs.map(copy), payments: payments.map(copy), phaseTransit: copy(stage.transit), medicineExplainDate: stage.medicineExplainDate || null, phasePurchaseOrder: stage.purchaseOrder || '' };
   // Undo the done steps first (stock returned, handover cleared, request and job cancelled), the same way an admin revert does.
   // A PO In Transit has not checked yet ("Verify PO details" not done) has nothing to undo: it is just removed.
   const before = po.status !== 'rejected' && po.status !== 'cancelled' ? buildPoView(po, patient.toObject(), { job: job ? job.toObject() : null }) : null;
-  if (before && before.steps.find((s) => s.key === 'details')?.state === 'done') {
+  if (before && request && before.steps.find((s) => s.key === 'details')?.state === 'done') {
     const { revertPoFrom } = require('../utils/revertFlow');
     try {
       await revertPoFrom('details', { po, patient, stage, request, job, steps: before.steps, foreignPaymentIds: await foreignPaymentIds(po), returnStock: job ? stockReturner(job, req.user) : async () => {}, reason: `PO deleted: ${reason}`, user: req.user, now });
     } catch (error) { if (!/Nothing to revert/.test(error.message)) throw error; }
   }
   // Then remove the records themselves.
+  const removedRequestIds = new Set(jobs.map((j) => j.requestId));
+  stage.medicineRequests = (stage.medicineRequests || []).filter((r) => !removedRequestIds.has(r.requestId || 'legacy'));
+  if (stage.medicineRequest && removedRequestIds.has(stage.medicineRequest.requestId || 'legacy')) stage.medicineRequest = { status: 'not_requested' };
   if (request) {
     if (stage.medicineRequest && (stage.medicineRequest.requestId || 'legacy') === (request.requestId || 'legacy') && !(stage.medicineRequests || []).includes(request)) stage.medicineRequest = { status: 'not_requested' };
     else stage.medicineRequests = (stage.medicineRequests || []).filter((r) => (r.requestId || 'legacy') !== (request.requestId || 'legacy'));
@@ -809,7 +814,7 @@ const deletePurchaseOrder = asyncHandler(async (req, res) => {
   const DeletedRecord = require('../models/DeletedRecord');
   await DeletedRecord.create({ kind: 'purchase_order', refId: String(po._id), label: po.poNumber, patient: patient._id, patientName: patient.patientName || '', phase: po.phase, reason, deletedByName: req.user.name, deletedByRole: req.user.role, deletedAt: now, data });
   await patient.save();
-  if (job) { await MedicineJob.deleteOne({ _id: job._id }); emitMedicineJobChanged(req.app, job._id); }
+  for (const linkedJob of jobs) { await removeJob(linkedJob, req.user); emitMedicineJobChanged(req.app, linkedJob._id); }
   await PurchaseOrder.deleteOne({ _id: po._id });
   deletedPoIds.add(String(po._id));
   res.json({ success: true, deleted: { poNumber: po.poNumber, medicineRequest: Boolean(request), medicineJob: Boolean(job), payments: payments.length, paymentAmount: total } });

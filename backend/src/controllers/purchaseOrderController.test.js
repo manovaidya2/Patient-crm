@@ -251,6 +251,7 @@ test('the admin deletes a PO with its medicine request and payments; a full copy
   const MedicineJob = require('../models/MedicineJob');
   const DeletedRecord = require('../models/DeletedRecord');
   mock.method(MedicineJob, 'findOne', async () => null);
+  mock.method(MedicineJob, 'find', async () => []);
   mock.method(PurchaseOrder, 'find', () => ({ sort: () => ({ select: () => ({ lean: async () => [] }) }) }));
   const archived = [];
   mock.method(DeletedRecord, 'create', async (doc) => { archived.push(doc); return doc; });
@@ -277,6 +278,7 @@ test('a PO can be made with no first payment: no payment mode needed then; with 
 });
 
 test('the admin also deletes a PO In Transit has not checked yet (nothing done to undo)', async () => {
+  mock.method(require('../models/MedicineJob'), 'find', async () => []);
   const patient = makePatient({ approvalStatus: 'approved' });
   memoryPos();
   const admin = { _id: new mongoose.Types.ObjectId(), name: 'Admin', role: 'admin' };
@@ -289,6 +291,26 @@ test('the admin also deletes a PO In Transit has not checked yet (nothing done t
   assert.equal(res.deleted.payments, 1);
   assert.equal(await PurchaseOrder.findById(created.id), null, 'the PO is gone');
   assert.equal(patient.stages[0].payments.length, 0, 'with the payment it brought');
+});
+
+test('deleting a PO removes its fulfilment jobs even after its request pointer was cleared', async () => {
+  const patient = makePatient({ approvalStatus: 'approved' });
+  memoryPos();
+  const admin = { _id: new mongoose.Types.ObjectId(), name: 'Admin', role: 'admin' };
+  const created = (await call(controller.createPurchaseOrder, { body: paperBody(patient) })).purchaseOrder;
+  const MedicineJob = require('../models/MedicineJob');
+  const DeletedRecord = require('../models/DeletedRecord');
+  const jobs = ['old-request', 'new-request'].map(requestId => ({ _id: new mongoose.Types.ObjectId(), requestId, consumption: [], toObject() { return { _id: this._id, requestId }; } }));
+  mock.method(MedicineJob, 'find', async filter => { assert.equal(String(filter.$or[0].purchaseOrder), created.id); return jobs; });
+  const removed = [];
+  mock.method(MedicineJob, 'deleteOne', async ({ _id }) => removed.push(String(_id)));
+  mock.method(PurchaseOrder, 'find', () => ({ sort: () => ({ select: () => ({ lean: async () => [] }) }) }));
+  let archive;
+  mock.method(DeletedRecord, 'create', async data => { archive = data; });
+  await call(controller.deletePurchaseOrder, { params: { id: created.id }, body: { reason: 'Duplicate PO' }, user: admin });
+  assert.deepEqual(removed, jobs.map(j => String(j._id)));
+  assert.equal(archive.data.medicineJobs.length, 2);
+  assert.equal(await PurchaseOrder.findById(created.id), null);
 });
 
 test('In Transit can make the PO phase the current phase', async () => {
