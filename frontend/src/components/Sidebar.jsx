@@ -126,6 +126,7 @@ export const navItems = [
   { to: '/admin/final-check', icon: FileText, label: 'Medicine Final Check', roles: [ROLES.ADMIN, ROLES.ASSISTANT_DOCTOR], group: 'care' },
   { to: '/admin/medicine-explanations', icon: MessagesSquare, label: 'Medicine Explanations', roles: [ROLES.ADMIN, ROLES.ASSISTANT_DOCTOR], group: 'care' },
   { to: '/admin/care-schedule', icon: CalendarHeart, label: 'Follow-ups & Family Sessions', roles: [ROLES.ADMIN, ROLES.MANAGER, ROLES.DOCTOR, ROLES.ASSISTANT_DOCTOR], group: 'care' },
+  { to: '/admin/concern-library', icon: BookOpen, label: 'Concern Library', roles: [ROLES.ADMIN, ROLES.MANAGER, ROLES.ASSISTANT_DOCTOR], group: 'care' },
   { to: '/admin/patient-360', icon: Contact, label: 'Patient 360°', roles: [ROLES.ADMIN, ROLES.MANAGER, ROLES.DOCTOR, ROLES.ASSISTANT_DOCTOR, ROLES.POST_COUNSELOR] },
   { to: '/admin/pcc-report', icon: BarChart3, label: 'PCC Report', roles: [ROLES.ADMIN, ROLES.MANAGER, ROLES.DOCTOR], group: 'care' },
   // The PCC's own numbers (the same page, their row only).

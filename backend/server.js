@@ -144,6 +144,7 @@ app.use('/api/sales-sheet', salesSheetRoutes);
 app.use('/api/enquiries', require('./src/routes/enquiryRoutes'));
 app.use('/api/team-chat', require('./src/routes/teamChatRoutes'));
 app.use('/api/knowledge', knowledgeRoutes);
+app.use('/api/concern-library', require('./src/routes/concernLibraryRoutes'));
 app.use('/api/receptionist-checklist', receptionistChecklistRoutes);
 app.use('/api/clinic-inventory', clinicInventoryRoutes);
 app.use('/api/record-room', recordRoomRoutes);

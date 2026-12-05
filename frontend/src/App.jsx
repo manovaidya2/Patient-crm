@@ -59,6 +59,7 @@ const RequestForAdvice = lazy(() => import('./pages/admin/RequestForAdvice.jsx')
 const AdviceGiven = lazy(() => import('./pages/admin/AdviceGiven.jsx'));
 const PatientQueries = lazy(() => import('./pages/admin/PatientQueries.jsx'));
 const CareSchedule = lazy(() => import('./pages/admin/CareSchedule.jsx'));
+const ConcernLibrary = lazy(() => import('./pages/admin/ConcernLibrary.jsx'));
 const CareSessionPage = lazy(() => import('./pages/admin/CareSessionPage.jsx'));
 const Patient360 = lazy(() => import('./pages/admin/Patient360.jsx'));
 const PccReport = lazy(() => import('./pages/admin/PccReport.jsx'));
@@ -193,6 +194,7 @@ function App() {
         <Route path="medicine-explanations" element={<ProtectedRoute roles={[ROLES.ADMIN, ROLES.ASSISTANT_DOCTOR]}><MedicineExplanations /></ProtectedRoute>} />
         <Route path="patient-queries" element={<ProtectedRoute roles={[ROLES.ADMIN, ROLES.ASSISTANT_DOCTOR]}><PatientQueries /></ProtectedRoute>} />
         <Route path="care-schedule" element={<ProtectedRoute roles={[ROLES.ADMIN, ROLES.MANAGER, ROLES.DOCTOR, ROLES.ASSISTANT_DOCTOR]}><CareSchedule /></ProtectedRoute>} />
+        <Route path="concern-library" element={<ProtectedRoute roles={[ROLES.ADMIN, ROLES.MANAGER, ROLES.ASSISTANT_DOCTOR]}><ConcernLibrary /></ProtectedRoute>} />
         <Route path="patient-360" element={<ProtectedRoute roles={[ROLES.ADMIN, ROLES.MANAGER, ROLES.DOCTOR, ROLES.ASSISTANT_DOCTOR, ROLES.POST_COUNSELOR]}><Patient360 /></ProtectedRoute>} />
         <Route path="pcc-report" element={<ProtectedRoute roles={[ROLES.ADMIN, ROLES.MANAGER, ROLES.DOCTOR, ROLES.ASSISTANT_DOCTOR]}><PccReport /></ProtectedRoute>} />
         <Route path="care-schedule/session/:id" element={<ProtectedRoute roles={[ROLES.ADMIN, ROLES.MANAGER, ROLES.DOCTOR, ROLES.ASSISTANT_DOCTOR]}><CareSessionPage /></ProtectedRoute>} />
