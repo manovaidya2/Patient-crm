@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import useTaskCounts from '../hooks/useTaskCounts.js';
 // Super Admin: a tab per business system on top; the open system's menu below (Operation = this menu).
@@ -396,6 +396,38 @@ const Sidebar = ({ mobile = false, onClose }) => {
 
   const isCollapsed = mobile ? false : !(pinned || hovered);
   const [openGroups, setOpenGroups] = useState(readOpenGroups);
+  // The open menu opens where it was left: collapsing (icons only) shortens the list and the browser scrolls it to the top.
+  // While open, the place of the current page's link in the menu (how far below the menu's top) is kept - and the link
+  // just clicked, at the click. When the menu opens again, the list is held so that link sits at the same place for the
+  // whole opening animation (long names wrap while it widens, so a plain scroll position would land elsewhere).
+  const navRef = useRef(null);
+  const menuSpot = useRef({ top: null, offset: null });
+  const placingUntil = useRef(0);
+  const offsetOf = (nav, link) => (link ? link.getBoundingClientRect().top - nav.getBoundingClientRect().top : null);
+  const keepSpot = (link) => {
+    const nav = navRef.current;
+    if (!nav || isCollapsed) return;
+    menuSpot.current = { top: nav.scrollTop, offset: offsetOf(nav, link || nav.querySelector('a[aria-current="page"]')) };
+  };
+  const onNavScroll = () => { if (performance.now() > placingUntil.current) keepSpot(); };
+  const onNavClick = (event) => { const link = event.target.closest?.('a'); if (link) keepSpot(link); };
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    if (!nav || isCollapsed) return undefined;
+    const { top, offset } = menuSpot.current;
+    const place = () => {
+      const active = nav.querySelector('a[aria-current="page"]');
+      if (active && offset != null) nav.scrollTop += offsetOf(nav, active) - offset;
+      else if (top != null) nav.scrollTop = top;
+    };
+    place();
+    const until = performance.now() + 320;
+    placingUntil.current = until + 50;
+    let frame = 0;
+    const step = () => { place(); if (performance.now() < until) frame = requestAnimationFrame(step); };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [isCollapsed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const aside = (
     <aside
@@ -424,7 +456,7 @@ const Sidebar = ({ mobile = false, onClose }) => {
       </div>
       {user?.isSuperAdmin && <SystemTabs collapsed={isCollapsed} onNavigate={onClose} />}
 
-      <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-3 py-4 scrollbar-thin">
+      <nav ref={navRef} onScroll={onNavScroll} onClickCapture={onNavClick} className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-3 py-4 scrollbar-thin">
         {otherSystem ? <SystemNav systemKey={otherSystem} collapsed={isCollapsed} onNavigate={onClose} /> : (() => {
         const renderItem = (item) => {
           if (item.type === 'stages') {
