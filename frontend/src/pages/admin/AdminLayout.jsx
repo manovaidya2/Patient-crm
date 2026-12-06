@@ -20,6 +20,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { prefetchGet } from '../../api/axios.js';
 import { markNavigation } from '../../api/scheduler.js';
 import { ROLES, getDefaultRoute, isAdminLike } from '../../constants/roles.js';
+import { MARKETING_HOME } from '../../systems/registry.js';
 
 const todayRange = () => {
   const start = new Date();
@@ -111,6 +112,7 @@ const AdminLayout = () => {
   useEffect(() => { markNavigation(); }, [location.pathname]);
   // The role's home page (dashboard, or the page it lands on) starts with its pending work.
   const onHome = user?.role && location.pathname.replace(/\/$/, '') === getDefaultRoute(user.role) && location.pathname !== '/admin/my-day';
+  const onMarketing = user?.isSuperAdmin && location.pathname.startsWith(MARKETING_HOME);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   return (
@@ -134,8 +136,8 @@ const AdminLayout = () => {
             <BrandLogo size="sm" className="!h-7 !w-7" />
             <span className="font-display text-[11px] font-bold leading-4">Manovaidya<span className="block font-medium">Operation System</span></span>
           </span>
-          {isAdminLike(user) && <TeamPendingButton dark />}
-          {user?.role !== ROLES.HR && <ReminderBell dark />}
+          {!onMarketing && isAdminLike(user) && <TeamPendingButton dark />}
+          {!onMarketing && user?.role !== ROLES.HR && <ReminderBell dark />}
           <button onClick={logout} aria-label="Log out" className="shrink-0 -mr-1 p-2 text-teal-100/80 hover:text-offwhite-100">
             <LogOut size={18} />
           </button>
@@ -151,22 +153,22 @@ const AdminLayout = () => {
         {/* The PCC who makes treatment papers: the Medicine Department rings it while a kit waits (step 9). */}
         {user?.role === ROLES.ASSISTANT_DOCTOR && <>{/* <PaperAlarm user={user} /> */}<PaperAlarm user={user} kind="final" /></>}
         {/* Team Chat alarm: a member rang this person for something important. */}
-        {user && user.role !== ROLES.HR && <ChatAlarmSiren user={user} />}
-        {user?.role !== ROLES.HR && <div className="hidden md:flex justify-end gap-2 px-8 pt-3 -mb-5">{isAdminLike(user) && <TeamPendingButton />}<ReminderBell /></div>}
-        <main className="app-content min-w-0 w-full flex-1 p-3 pb-28 sm:p-8 sm:pb-28 md:pb-8">
+        {!onMarketing && user && user.role !== ROLES.HR && <ChatAlarmSiren user={user} />}
+        {!onMarketing && user?.role !== ROLES.HR && <div className="hidden md:flex justify-end gap-2 px-8 pt-3 -mb-5">{isAdminLike(user) && <TeamPendingButton />}<ReminderBell /></div>}
+        <main className={onMarketing ? 'app-content min-w-0 w-full flex-1 overflow-hidden p-0' : 'app-content min-w-0 w-full flex-1 p-3 pb-28 sm:p-8 sm:pb-28 md:pb-8'} style={onMarketing ? { zoom: 1 } : undefined}>
           {onHome && <PendingWork />}
           {/* Control Room (home of the Admin, Manager and Doctor), below "Your pending work": everything waiting on the
               doctor in maroon, then one coloured section per role that has work pending. */}
           {onHome && [ROLES.ADMIN, ROLES.MANAGER, ROLES.DOCTOR].includes(user?.role) && <><DoctorActions /><RolePendingSections /></>}
           {/* Back to the page you came from (every page except home and the ones with their own Back). */}
-          <PageBack />
+          {!onMarketing && <PageBack />}
           {/* Voice typing (mic) on whichever note / text box is in use, on every page. */}
-          <VoiceTyping />
+          {!onMarketing && <VoiceTyping />}
           <Suspense fallback={<div className="py-4 text-sm text-charcoal/60" role="status">Loading page...</div>}>
             <Outlet />
           </Suspense>
         </main>
-        <MobileTabBar onMenu={() => setMobileNavOpen(true)} />
+        {!onMarketing && <MobileTabBar onMenu={() => setMobileNavOpen(true)} />}
       </div>
     </div>
   );

@@ -1,0 +1,116 @@
+import { useEffect, useRef } from 'react'
+import Layout from './components/Layout.jsx'
+import { go, Loading, Toaster, useRoute } from './components/ui.jsx'
+import { AuthProvider, useAuth } from './context/AuthContext.jsx'
+import Activity from './pages/Activity.jsx'
+import AdEngine from './pages/AdEngine.jsx'
+import Approvals from './pages/Approvals.jsx'
+import ContentPlan from './pages/ContentPlan.jsx'
+import ContentProduction from './pages/ContentProduction.jsx'
+import Libraries from './pages/Libraries.jsx'
+import Login from './pages/Login.jsx'
+import MyDay from './pages/MyDay.jsx'
+import MyDesk from './pages/MyDesk.jsx'
+import OrganicGrowth from './pages/OrganicGrowth.jsx'
+import OwnerDashboard from './pages/OwnerDashboard.jsx'
+import Partners from './pages/Partners.jsx'
+import PlatformsHub from './pages/PlatformsHub.jsx'
+import Playbook from './pages/Playbook.jsx'
+import Reports from './pages/Reports.jsx'
+import RolesAccess from './pages/RolesAccess.jsx'
+import Scorecards from './pages/Scorecards.jsx'
+import SeoCommand from './pages/SeoCommand.jsx'
+import Settings from './pages/Settings.jsx'
+import Tech from './pages/Tech.jsx'
+import Tracking from './pages/Tracking.jsx'
+import Trust from './pages/Trust.jsx'
+import Verification from './pages/Verification.jsx'
+import WritersDesk from './pages/WritersDesk.jsx'
+import './App.css'
+
+const EMBEDDED = new URLSearchParams(window.location.search).get('embedded') === '1'
+if (EMBEDDED) document.documentElement.classList.add('embedded-marketing')
+
+// Page key -> [title, component]. Keys match the server's access matrix (backend/config/roles.js).
+const PAGES = {
+  owner: ['Owner Dashboard', OwnerDashboard],
+  rdesk: ['My Desk', MyDesk],
+  myday: ['My Day', MyDay],
+  score: ['Scorecards', Scorecards],
+  reports: ['Reports & Insights', Reports],
+  track: ['Tracking & Lead Quality', Tracking],
+  adeng: ['Ad Engine', AdEngine],
+  wdesk: ["Writer's Desk", WritersDesk],
+  cplan: ['Content Plan (next month)', ContentPlan],
+  cprod: ['Content Production', ContentProduction],
+  pplay: ['Platform Playbook', Playbook],
+  platforms: ['Platforms Hub', PlatformsHub],
+  orgeng: ['Organic Growth Engine', OrganicGrowth],
+  seo: ['SEO Command', SeoCommand],
+  lab: ['Ideas & Libraries', Libraries],
+  trust: ['Trust & Testimonials', Trust],
+  partners: ['Partners & Events', Partners],
+  approve: ['Approvals & Compliance', Approvals],
+  verify: ['Task Verification', Verification],
+  tech: ['Tech & Connectors', Tech],
+  activity: ['Activity Log', Activity],
+  access: ['Roles & Access', RolesAccess],
+  settings: ['Settings', Settings],
+}
+
+function Shell() {
+  const { session, loading, can, logout } = useAuth()
+  const { page } = useRoute()
+  const embedded = EMBEDDED
+  const currentState = useRef({ session, page })
+  currentState.current = { session, page }
+  useEffect(() => {
+    if (!embedded || window.parent === window) return
+    const parentOrigin = document.referrer ? new URL(document.referrer).origin : null
+    if (!parentOrigin) return
+    const receive = (event) => {
+      if (event.source !== window.parent || event.origin !== parentOrigin) return
+      if (event.data?.type === 'marketing:go' && PAGES[event.data.page]) go(event.data.page)
+      if (event.data?.type === 'marketing:logout') logout()
+      if (event.data?.type === 'marketing:request-state') {
+        const current = currentState.current
+        window.parent.postMessage({ type: 'marketing:state', nav: current.session?.nav || [], page: current.session ? current.page : '' }, parentOrigin)
+      }
+    }
+    window.addEventListener('message', receive)
+    return () => window.removeEventListener('message', receive)
+  }, [embedded, logout])
+  useEffect(() => {
+    if (!embedded || window.parent === window) return
+    const parentOrigin = document.referrer ? new URL(document.referrer).origin : '*'
+    window.parent.postMessage({ type: 'marketing:state', nav: session?.nav || [], page: session ? page : '' }, parentOrigin)
+  }, [embedded, session, page])
+  const allowed = session && PAGES[page] && can(page, 'v')
+  useEffect(() => {
+    if (session?.landing && !allowed) go(session.landing)
+  }, [session, allowed])
+  if (loading) return <Loading />
+  if (!session) return <Login />
+  if (!session.landing) return (
+    <Layout page="" title="Marketing CRM" embedded={embedded}>
+      <p className="empty">Your role has no Marketing pages assigned. Ask the Marketing Owner to update your access.</p>
+      <button className="btn" onClick={logout}>Sign out</button>
+    </Layout>
+  )
+  if (!allowed) return <Loading />
+  const [title, Page] = PAGES[page]
+  return (
+    <Layout page={page} title={page === 'rdesk' ? session.deskName : title} embedded={embedded}>
+      <Page key={`${session.user.role}:${page}`} />
+    </Layout>
+  )
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <Shell />
+      <Toaster />
+    </AuthProvider>
+  )
+}

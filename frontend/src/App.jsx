@@ -116,10 +116,7 @@ function App() {
     <Suspense fallback={<div className="p-4 text-sm text-charcoal/60" role="status">Loading page...</div>}>
     {user?.role !== ROLES.HR && <EnquiryNotifications />}
     <Routes>
-      <Route
-        path="/login"
-        element={user ? <Navigate to={getDefaultRoute(user.role)} replace /> : <Login />}
-      />
+      <Route path="/login" element={<Login />} />
 
       <Route
         path="/admin"

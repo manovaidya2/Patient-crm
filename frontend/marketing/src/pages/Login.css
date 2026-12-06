@@ -1,0 +1,380 @@
+.marketing-login {
+  --login-ink: #1b2640;
+  --login-muted: #4e5c75;
+  --login-accent: #254e97;
+  --login-border: #aabbd380;
+  --login-focus: #3168c3;
+  height: 100dvh;
+  overflow: hidden;
+  color: var(--login-ink);
+  color-scheme: light;
+}
+
+.marketing-login-layout {
+  height: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, .94fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.marketing-login-brand {
+  padding: clamp(30px, 5vw, 94px);
+  background-color: #142e24;
+  background-image: linear-gradient(105deg, #10271f70, transparent 78%), url('../assets/marketing-sign-in.webp');
+  background-position: center 62%;
+  background-size: cover;
+  color: #fffaf0;
+}
+
+.marketing-login-identity {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  font: 700 19px/1.1 var(--f-display);
+}
+
+.marketing-login-identity img {
+  display: block;
+  border-radius: 12px;
+}
+
+.marketing-login-identity small {
+  display: block;
+  margin-top: 4px;
+  color: #d6e1d3;
+  font: 600 12px var(--f-body);
+}
+
+.marketing-login-intro {
+  margin-top: clamp(44px, 8vh, 84px);
+}
+
+.marketing-login-intro::before {
+  content: '';
+  display: block;
+  width: 45px;
+  height: 3px;
+  margin-bottom: 23px;
+  background: #efbc68;
+}
+
+.marketing-login-intro h2 {
+  max-width: 9ch;
+  font-size: clamp(44px, 5.1vw, 76px);
+  line-height: .98;
+  letter-spacing: -.065em;
+  text-wrap: initial;
+}
+
+.marketing-login-intro p {
+  max-width: 29ch;
+  margin-top: 21px;
+  color: #ecf1e7;
+  font-size: clamp(16px, 1.5vw, 19px);
+}
+
+.marketing-login-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: clamp(20px, 4.2vw, 64px);
+  background:
+    radial-gradient(ellipse at 9% 10%, #fff 0%, transparent 45%),
+    radial-gradient(ellipse at 90% 9%, #b1cfff 0%, transparent 53%),
+    radial-gradient(ellipse at 16% 91%, #b3dcf4 0%, transparent 55%),
+    radial-gradient(ellipse at 90% 81%, #c9c4f3 0%, transparent 49%),
+    #e2eafa;
+}
+
+.marketing-login-content {
+  flex: none;
+  width: min(100%, 468px);
+  margin: auto;
+  padding: clamp(24px, 3vw, 44px);
+  border: 1px solid #fff;
+  border-radius: 29px;
+  background: linear-gradient(135deg, #ffffffe0, #ffffff62);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  backdrop-filter: blur(22px) saturate(145%);
+  box-shadow: inset 0 1px 0 #fff, 0 14px 42px #314e872b;
+}
+
+.marketing-login-content h1 {
+  font-size: clamp(34px, 3.6vw, 50px);
+  line-height: 1.08;
+  letter-spacing: -.045em;
+  text-wrap: initial;
+}
+
+.marketing-login-content > p {
+  margin-top: 10px;
+  color: var(--login-muted);
+  font-size: 15px;
+}
+
+.marketing-login-content form {
+  display: grid;
+  gap: 18px;
+  margin-top: 29px;
+}
+
+.marketing-login-field {
+  display: grid;
+  gap: 7px;
+}
+
+.marketing-login-field label {
+  color: var(--login-ink);
+  font-weight: 700;
+}
+
+.marketing-login-field input {
+  width: 100%;
+  min-height: 51px;
+  padding: 11px 14px;
+  border: 1px solid var(--login-border);
+  border-radius: 13px;
+  background: #ffffffb8;
+  color: var(--login-ink);
+  font-size: 16px;
+}
+
+.marketing-login-field input::placeholder {
+  color: #59667c;
+}
+
+.marketing-login :is(input, button, summary):focus-visible {
+  outline: 2px solid var(--login-focus);
+  outline-offset: 2px;
+}
+
+.marketing-login-password {
+  position: relative;
+}
+
+.marketing-login-password input {
+  padding-right: 66px;
+}
+
+.marketing-login-password button {
+  position: absolute;
+  inset: 5px 5px 5px auto;
+  padding-inline: 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--login-accent);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.marketing-login-password button:hover {
+  background: #d5e3f8a0;
+}
+
+.marketing-login-submit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 53px;
+  margin-top: 3px;
+  padding: 10px 17px;
+  border: 1px solid #254c98;
+  border-radius: 15px;
+  background: linear-gradient(175deg, #3a69be, #2851a2);
+  box-shadow: inset 0 1px 0 #ffffff4a, 0 5px 13px #315eb92e;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.marketing-login-submit:hover:not(:disabled) {
+  background: linear-gradient(175deg, #325fac, #204589);
+}
+
+.marketing-login button:disabled {
+  opacity: .64;
+  cursor: default;
+}
+
+.marketing-login-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin-top: 21px;
+  padding-top: 15px;
+  border-top: 1px solid #a5b5d464;
+}
+
+.marketing-login-actions button,
+.marketing-login-demo summary {
+  min-height: 32px;
+  padding: 5px 0;
+  border: 0;
+  background: transparent;
+  color: var(--login-accent);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.marketing-login-actions button:hover,
+.marketing-login-demo summary:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.marketing-login-error {
+  padding: 10px 13px;
+  border: 1px solid #efcbc3;
+  border-radius: 9px;
+  background: #fff0eb;
+  color: #862c24;
+  font-weight: 600;
+}
+
+.marketing-login-demo {
+  margin-top: 8px;
+  color: var(--login-muted);
+}
+
+.marketing-login-demo p {
+  margin-bottom: 8px;
+}
+
+.marketing-login-demo ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.marketing-login-demo li button {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  height: 100%;
+  padding: 8px;
+  border: 1px solid var(--login-border);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--login-ink);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+@media (max-width: 760px) {
+  .marketing-login-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .marketing-login-brand {
+    padding: 24px;
+    background-position: center 24%;
+  }
+
+  .marketing-login-intro {
+    margin-top: 21px;
+  }
+
+  .marketing-login-intro::before,
+  .marketing-login-intro p {
+    display: none;
+  }
+
+  .marketing-login-intro h2 {
+    max-width: none;
+    font-size: clamp(25px, 6.3vw, 38px);
+    line-height: 1.07;
+    letter-spacing: -.045em;
+  }
+
+  .marketing-login-main {
+    padding: clamp(14px, 4vw, 28px);
+  }
+
+  .marketing-login-content form {
+    margin-top: 23px;
+  }
+}
+
+@media (max-height: 660px) {
+  .marketing-login-main {
+    padding-block: 12px;
+  }
+
+  .marketing-login-content {
+    padding-block: 18px;
+  }
+
+  .marketing-login-content h1 {
+    font-size: 32px;
+  }
+
+  .marketing-login-content > p {
+    margin-top: 6px;
+  }
+
+  .marketing-login-content form {
+    gap: 11px;
+    margin-top: 17px;
+  }
+
+  .marketing-login-field {
+    gap: 5px;
+  }
+
+  .marketing-login-field input,
+  .marketing-login-submit {
+    min-height: 44px;
+    padding-block: 8px;
+  }
+
+  .marketing-login-actions {
+    margin-top: 12px;
+    padding-top: 7px;
+  }
+}
+
+@media (max-width: 760px) and (max-height: 660px) {
+  .marketing-login-brand {
+    padding-block: 15px;
+  }
+
+  .marketing-login-intro {
+    margin-top: 10px;
+  }
+}
+
+@media (max-width: 760px) and (max-height: 560px) {
+  .marketing-login-brand {
+    padding-block: 10px;
+  }
+
+  .marketing-login-identity img {
+    width: 36px;
+    height: 36px;
+  }
+
+  .marketing-login-intro {
+    margin-top: 7px;
+  }
+
+  .marketing-login-main {
+    padding-block: 8px;
+  }
+
+  .marketing-login-content {
+    padding-block: 14px;
+  }
+}

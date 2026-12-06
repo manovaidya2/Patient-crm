@@ -145,14 +145,25 @@ app.use('/api/hr', require('./src/routes/hrRoutes'));
 // Super Admin: the business systems shown as tabs on top of the sidebar (Operation is the current CRM).
 app.use('/api/platform', require('./src/routes/platformRoutes'));
 
-// 404 handler for unknown routes
-app.use((req, res) => {
-  res.status(404).json({ success: false, message: 'Route not found' });
-});
-
-app.use(errorHandler);
-
 const PORT = process.env.PORT || 5000;
-server.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
+
+async function startServer() {
+  const { default: marketingApp, startMarketing } = await import('./marketing/server.js');
+  app.use('/marketing', marketingApp);
+
+  // 404 handler for unknown routes
+  app.use((req, res) => {
+    res.status(404).json({ success: false, message: 'Route not found' });
+  });
+  app.use(errorHandler);
+
+  await startMarketing();
+  server.listen(PORT, () => {
+    console.log(`Server running on port ${PORT}`);
+  });
+}
+
+startServer().catch((error) => {
+  console.error(`Server could not start: ${error.message}`);
+  process.exitCode = 1;
 });
