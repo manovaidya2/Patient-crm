@@ -6,6 +6,7 @@ import Modal from './ui/Modal.jsx';
 import InvoicePdfStyleSelector from './InvoicePdfStyleSelector.jsx';
 import { calculateFinalBill } from '../utils/finalBillMath.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import { isAdminLike } from '../constants/roles.js';
 
 const DEFAULT_CONSULTATION_FEE = 599;
 const CARD_RATE = 0.03;
@@ -50,7 +51,6 @@ function PartBillForm({ patient, stage, onClose, onSaved }) {
   const approved = useMemo(() => verifiedPayments(stage), [stage]);
   const [selected, setSelected] = useState(() => approved.slice(-1).map((p) => p.id));
   const [consultationFee, setConsultationFee] = useState(String(DEFAULT_CONSULTATION_FEE));
-  const [adjustment, setAdjustment] = useState('0');
   const [useCard, setUseCard] = useState(false);
   const [cardOverride, setCardOverride] = useState(null);
   const [outstandingOverride, setOutstandingOverride] = useState(null);
@@ -66,8 +66,9 @@ function PartBillForm({ patient, stage, onClose, onSaved }) {
 
   const chosen = approved.filter((pay) => selected.includes(pay.id));
   const received = chosen.reduce((sum, pay) => sum + Number(pay.amount || 0), 0);
-  const treatment = Number(stage.totalAmount || 0);
-  const totalPayable = Math.max(treatment - toNumber(adjustment), 0);
+  // The bill has no separate treatment-order and concession lines: the total agreed payable is the phase's total
+  // amount in Patient Details (a concession is already part of that amount).
+  const totalPayable = Math.max(Number(stage.totalAmount || 0), 0);
   const latest = chosen[chosen.length - 1];
   const coversAll = latest && latest.id === approved[approved.length - 1]?.id;
   const paidToDate = !latest ? 0 : coversAll ? Number(stage.amountPaid || 0) : approved.slice(0, approved.indexOf(latest) + 1).reduce((sum, pay) => sum + Number(pay.amount || 0), 0);
@@ -91,7 +92,7 @@ function PartBillForm({ patient, stage, onClose, onSaved }) {
         stageNumber: stage.number, paymentIds: chosen.map((p) => p.id), paymentNote, date,
         patientName: patient.patientName, patientCode: patient.patientCode || '', guardianName: text.guardianName, age: text.age, gender: text.gender,
         purchaseOrder: text.purchaseOrder, helpline: text.helpline, emiProvider: text.emiProvider, poVerified,
-        consultationFee: amountText(consultationFee), treatmentAmount: amountText(treatment), adjustment: amountText(adjustment),
+        consultationFee: amountText(consultationFee),
         totalPayable: amountText(totalPayable), amountReceived: amountText(received), outstanding: amountText(outstanding),
         cardCharge: cardCharge === '' ? '' : amountText(cardCharge),
         instalments: rows.map((row) => ({ amount: row.amount === '' ? '' : amountText(row.amount), dueDate: row.dueDate, status: row.status })),
@@ -137,9 +138,7 @@ function PartBillForm({ patient, stage, onClose, onSaved }) {
         <h3 className="text-sm font-bold text-charcoal">Billing &amp; agreed payment schedule</h3>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field title="Consultation fee (Rs.)"><input className={inputClass} type="number" min="0" step="0.01" value={consultationFee} onChange={(e) => setConsultationFee(e.target.value)} /></Field>
-          <Field title="Customized treatment / formulation (Rs.)" hint="Total amount of this phase from Patient Details"><input className={inputClass} value={amountText(treatment)} disabled readOnly /></Field>
-          <Field title="Adjustment / concession (Rs.)"><input className={inputClass} type="number" min="0" max={treatment} step="0.01" value={adjustment} onChange={(e) => setAdjustment(e.target.value)} /></Field>
-          <Field title="Total agreed payable (Rs.)" hint="Treatment amount minus adjustment"><input className={inputClass} value={amountText(totalPayable)} disabled readOnly /></Field>
+          <Field title="Total agreed payable (Rs.)" hint="Total amount of this phase from Patient Details"><input className={inputClass} value={amountText(totalPayable)} disabled readOnly /></Field>
           <Field title="Amount received against this bill (Rs.)" hint="Sum of the payments selected above"><input className={inputClass} value={amountText(received)} disabled readOnly /></Field>
           <Field title="Outstanding balance after this payment (Rs.)" hint="Defaults to the amount left in Patient Details"><input className={inputClass} type="number" min="0" step="0.01" value={outstanding} onChange={(e) => setOutstandingOverride(e.target.value)} /></Field>
         </div>
@@ -351,7 +350,8 @@ function FinalBillForm({ patient, stage, onClose, onSaved }) {
 
 export default function PatientBillPanel({ patient, stage }) {
   const { user } = useAuth();
-  const isAdmin = user?.role === 'admin';
+  // Admin and Manager delete a saved bill.
+  const canDelete = isAdminLike(user);
   const [bills, setBills] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -424,7 +424,7 @@ export default function PatientBillPanel({ patient, stage }) {
               </div>
               <div className="flex gap-2">
                 <Button size="sm" variant="outline" onClick={() => openPdf(bill)}><Eye size={14} />View</Button>
-                {isAdmin && <Button size="sm" variant="danger" onClick={() => setDeleteTarget(bill)} title={`Delete ${bill.invoiceNumber}`}><Trash2 size={14} />Delete</Button>}
+                {canDelete && <Button size="sm" variant="danger" onClick={() => setDeleteTarget(bill)} title={`Delete ${bill.invoiceNumber}`}><Trash2 size={14} />Delete</Button>}
               </div>
             </li>
           ))}

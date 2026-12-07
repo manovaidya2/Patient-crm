@@ -6,6 +6,7 @@ import FinalBillForm from './FinalBillForm.jsx';
 import ConsultationBillForm from './ConsultationBillForm.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { isAdminLike } from '../../constants/roles.js';
+import { withAmount, withCard } from '../../utils/partBillMath.js';
 import InvoicePdfStyleSelector from '../../components/InvoicePdfStyleSelector.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import Button from '../../components/ui/Button.jsx';
@@ -14,11 +15,12 @@ import { FileText as PageTitleIcon } from 'lucide-react';
 const inputClass = 'w-full min-w-0 rounded-md border border-cardline bg-white px-3 py-2.5 text-sm text-charcoal outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15 disabled:bg-gray-100';
 const buttonClass = 'inline-flex items-center justify-center gap-2 rounded-md border border-cardline bg-white px-3 py-2.5 text-sm font-semibold text-charcoal hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed';
 const primaryClass = `${buttonClass} !border-teal-700 !bg-teal-700 !text-white hover:!bg-teal-800`;
-const billingFields = [['consultationFee', 'Consultation fee'], ['treatmentAmount', 'Treatment / formulation order'], ['adjustment', 'Adjustment / concession'], ['totalPayable', 'Total agreed payable'], ['amountReceived', 'Amount received'], ['outstanding', 'Outstanding after payment']];
+// The amount boxes of the part-payment bill. The outstanding fills itself from the two before it (it can still be typed).
+const billingFields = [['consultationFee', 'Consultation fee'], ['totalPayable', 'Total agreed payable'], ['amountReceived', 'Amount received'], ['outstanding', 'Outstanding after payment', 'Total minus received. Fills by itself; change it only if it should differ.']];
 const BILL_NAMES = { 'part-payment': 'Part-payment Bill', 'final-bill': 'Final Bill', consultation: 'Consultation Bill' };
 const blankDetails = () => ({
   date: '', purchaseOrder: '', patientName: '', patientCode: '', guardianName: '', age: '', gender: '',
-  consultationFee: '', treatmentAmount: '', adjustment: '', totalPayable: '', amountReceived: '', outstanding: '',
+  consultationFee: '', totalPayable: '', amountReceived: '', outstanding: '',
   paymentModes: [], reference: '', cardCharge: '', cashCollectedBy: '', handedTo: '', time: '',
   instalments: Array.from({ length: 3 }, () => ({ amount: '', dueDate: '', status: '' })),
   emiProvider: '', helpline: '', poVerified: 'pending',
@@ -27,10 +29,11 @@ const newKey = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) 
 const money = (value) => `Rs ${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const dateLabel = (value) => value ? value.split('-').reverse().join('/') : '-';
 
-function Field({ label, value, onChange, type = 'text', required = false, children, ...props }) {
+function Field({ label, value, onChange, type = 'text', required = false, hint = '', children, ...props }) {
   return <label className="block min-w-0 space-y-1.5 text-sm font-medium text-charcoal">
     <span>{label}{required && <span className="ml-1 text-red-700">*</span>}</span>
     {children || <input className={inputClass} type={type} value={value} onChange={(e) => onChange(e.target.value)} required={required} {...(type === 'number' ? { min: 0, max: 999999999, step: '0.01' } : { maxLength: 80 })} {...props} />}
+    {hint && <span className="block text-xs font-normal text-charcoal/60">{hint}</span>}
   </label>;
 }
 
@@ -43,8 +46,8 @@ function Section({ title, icon: Icon, children }) {
 
 export default function Invoices({ type }) {
   const { user } = useAuth();
-  const isAdmin = user?.role === 'admin';
-  // Admin and Post Counselor can correct a saved bill; only Admin can delete one.
+  // Admin, Manager and Post Counselor can correct a saved bill; Admin and Manager can delete one.
+  const canDelete = isAdminLike(user);
   const canEdit = isAdminLike(user) || user?.role === 'post_counselor';
   const title = `${BILL_NAMES[type]}s`;
   const [page, setPage] = useState(1);
@@ -79,6 +82,11 @@ export default function Invoices({ type }) {
   const pdfUrl = useRef(null);
   const busyRef = useRef(false);
   const setField = (key, value) => setDetails((d) => ({ ...d, [key]: value }));
+  // Paid by card: the 3% charge is worked out from the amount received.
+  const [cardOn, setCardOn] = useState(false);
+  // An amount box of the part-payment bill: the boxes that follow from it (outstanding, card charge) fill themselves.
+  const setAmount = (key, value) => setDetails((d) => withAmount(d, key, value, { card: cardOn }));
+  const toggleCard = (on) => { setCardOn(on); setDetails((d) => withCard(d, on)); };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -120,12 +128,14 @@ export default function Invoices({ type }) {
 
   function startReceipt() {
     setDetails(blankDetails()); setPatient(null); setPatientQuery(''); setPatients([]);
+    setCardOn(false);
     setPdfStyle('black-white');
     submissionKey.current = newKey(); setEditingRow(null); setError(''); setNotice(''); setEditing(true);
   }
   function editReceipt(row) {
     if (!canEdit) return;
     setDetails({ ...blankDetails(), ...row.details });
+    setCardOn(Number(row.details?.cardCharge) > 0);
     setPdfStyle(row.pdfStyle || 'black-white');
     setPatient(row.patient ? { id: row.patient, patientName: row.patientName, patientCode: row.patientCode } : null);
     setPatientQuery(''); setPatients([]); setEditingRow(row); setError(''); setNotice(''); setEditing(true);
@@ -241,8 +251,12 @@ export default function Invoices({ type }) {
         </Section>
         <Section title="Billing & agreed payment" icon={FileText}>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {billingFields.map(([key, label], i) => <Field key={key} label={`${label} (Rs)`} type="number" required={i >= 3} value={details[key]} onChange={(v) => setField(key, v)} />)}
-            <Field label="Card charge (3% of paid amount), if any (Rs)" type="number" value={details.cardCharge} onChange={(v) => setField('cardCharge', v)} />
+            {billingFields.map(([key, label, hint], i) => <Field key={key} label={`${label} (Rs)`} type="number" required={i >= 1} hint={hint} value={details[key]} onChange={(v) => setAmount(key, v)} />)}
+            <div className="min-w-0 space-y-1.5 text-sm font-medium text-charcoal">
+              <label className="flex items-center gap-2"><input type="checkbox" className="h-4 w-4 accent-teal-700" checked={cardOn} onChange={(e) => toggleCard(e.target.checked)} />Paid by card: add the 3% card charge</label>
+              <input className={inputClass} type="number" min="0" max="999999999" step="0.01" aria-label="Card charge (Rs)" placeholder={cardOn ? '' : 'No card charge'} disabled={!cardOn} value={details.cardCharge} onChange={(e) => setAmount('cardCharge', e.target.value)} />
+              <span className="block text-xs font-normal text-charcoal/60">{cardOn ? '3% of the amount received. Fills by itself; change it only if it should differ.' : 'Tick when the payment is by card.'}</span>
+            </div>
           </div>
         </Section>
         <Section title="Agreed future instalments" icon={CalendarDays}>
@@ -275,7 +289,7 @@ export default function Invoices({ type }) {
           <thead className="bg-teal-900 text-white"><tr>{['Invoice / Type', 'Patient', 'Invoice date', 'Received', 'Outstanding', 'Issued by', 'PDF'].map((text) => <th key={text} className="whitespace-nowrap px-4 py-3 font-semibold">{text}</th>)}</tr></thead>
           <tbody>{loading ? <tr><td colSpan={7} className="p-10 text-center text-charcoal/60">Loading bills...</td></tr> : rows.length ? rows.map((row) => <tr key={row.id} className="border-b border-cardline last:border-0 hover:bg-white">
             <td className="whitespace-nowrap px-4 py-4 font-semibold">{row.invoiceNumber}<span className="block text-xs font-normal text-charcoal/60">{row.revision > 1 ? `Revision ${row.revision}` : title.slice(0, -1)}</span><span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${row.pdfStyle === 'color' ? 'bg-purple-100 text-purple-800' : 'bg-gray-100 text-charcoal/65'}`}>{row.pdfStyle === 'color' ? 'Color PDF' : 'Black & white'}</span></td><td className="px-4 py-4"><span className="font-semibold">{row.patientName}</span><span className="block text-xs text-charcoal/60">{row.patientCode || '-'}</span></td><td className="whitespace-nowrap px-4 py-4">{dateLabel(row.date)}</td><td className="whitespace-nowrap px-4 py-4 text-teal-700">{money(row.details.amountReceived)}</td><td className="whitespace-nowrap px-4 py-4">{money(row.details.outstanding)}</td><td className="px-4 py-4"><span>{row.createdByName || '-'}</span>{row.editedByName && <span className="block text-xs text-charcoal/60">Edited by {row.editedByName}</span>}</td>
-            <td className="px-4 py-4"><div className="flex gap-2"><button className={buttonClass} title="View / print bill" aria-label={`View ${row.invoiceNumber}`} disabled={!!pdfBusy} onClick={() => openPdf(row)}><Eye size={17} /></button><button className={buttonClass} title="Download PDF" aria-label={`Download ${row.invoiceNumber}`} disabled={!!pdfBusy} onClick={() => openPdf(row, true)}><Download size={17} /></button>{canEdit && <button className={buttonClass} title="Edit saved bill" aria-label={`Edit ${row.invoiceNumber}`} onClick={() => editReceipt(row)}><Pencil size={17} /></button>}{isAdmin && <button className={`${buttonClass} !border-red-200 !text-red-700 hover:!bg-red-50`} title="Delete saved bill" aria-label={`Delete ${row.invoiceNumber}`} onClick={() => setDeleteTarget(row)}><Trash2 size={17} /></button>}</div>{row.revisionHistory?.length > 0 && <details className="mt-2 text-xs"><summary className="cursor-pointer text-teal-700">Previous PDFs</summary><div className="mt-1 flex flex-wrap gap-1">{row.revisionHistory.map((item) => <button key={item.revision} type="button" className="rounded border border-cardline px-2 py-1 hover:bg-teal-50" onClick={() => openPdf(row, false, item.revision)}>v{item.revision}</button>)}</div></details>}</td>
+            <td className="px-4 py-4"><div className="flex gap-2"><button className={buttonClass} title="View / print bill" aria-label={`View ${row.invoiceNumber}`} disabled={!!pdfBusy} onClick={() => openPdf(row)}><Eye size={17} /></button><button className={buttonClass} title="Download PDF" aria-label={`Download ${row.invoiceNumber}`} disabled={!!pdfBusy} onClick={() => openPdf(row, true)}><Download size={17} /></button>{canEdit && <button className={buttonClass} title="Edit saved bill" aria-label={`Edit ${row.invoiceNumber}`} onClick={() => editReceipt(row)}><Pencil size={17} /></button>}{canDelete && <button className={`${buttonClass} !border-red-200 !text-red-700 hover:!bg-red-50`} title="Delete saved bill" aria-label={`Delete ${row.invoiceNumber}`} onClick={() => setDeleteTarget(row)}><Trash2 size={17} /></button>}</div>{row.revisionHistory?.length > 0 && <details className="mt-2 text-xs"><summary className="cursor-pointer text-teal-700">Previous PDFs</summary><div className="mt-1 flex flex-wrap gap-1">{row.revisionHistory.map((item) => <button key={item.revision} type="button" className="rounded border border-cardline px-2 py-1 hover:bg-teal-50" onClick={() => openPdf(row, false, item.revision)}>v{item.revision}</button>)}</div></details>}</td>
           </tr>) : <tr><td colSpan={7} className="p-12 text-center text-charcoal/60">No receipts found.</td></tr>}</tbody>
         </table>
       </div>
