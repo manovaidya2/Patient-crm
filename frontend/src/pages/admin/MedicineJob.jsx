@@ -6,6 +6,7 @@ import api from '../../api/axios.js';
 import useLiveEvent from '../../api/useLiveEvent.js';
 import Button from '../../components/ui/Button.jsx';
 import Badge from '../../components/ui/Badge.jsx';
+import Drawer from '../../components/ui/Drawer.jsx';
 import { CompactAttachments } from '../../components/ui/Attachments.jsx';
 import FormulationSheet from '../../components/medicine/FormulationSheet.jsx';
 import { Chip, FieldLabel, poInput } from '../../components/purchaseOrders/CreatePurchaseOrderModal.jsx';
@@ -60,7 +61,7 @@ function StockTable({ rows, endDate }) {
   return (
     <div className="overflow-x-auto rounded-lg border border-cardline">
       <table className="w-full text-sm"><thead className="bg-offwhite-200 text-[11px] uppercase tracking-wide text-charcoal/55"><tr><th className="px-3 py-2 text-left">Item</th><th className="px-3 py-2 text-right">Needed</th><th className="px-3 py-2 text-right">In stock</th><th className="px-3 py-2 text-right">After</th><th className="px-3 py-2 text-left">Batch / expiry</th><th className="px-3 py-2 text-left">Status</th></tr></thead>
-        <tbody>{rows.map((r) => <tr key={r.code} className="border-t border-cardline"><td className="px-3 py-2"><b className="font-mono">{r.code}</b><div className="text-xs text-charcoal/55">{r.for}</div></td><td className="px-3 py-2 text-right font-mono">{num(r.qty)} {r.unit}{r.convertible && r.stockUnit && r.stockUnit !== r.unit ? <div className="text-xs text-charcoal/55">= {num(r.needInStock)} {r.stockUnit}</div> : null}</td><td className="px-3 py-2 text-right font-mono">{r.available == null ? '-' : `${num(r.available)} ${r.stockUnit}`}</td><td className="px-3 py-2 text-right font-mono">{r.balance == null ? '-' : num(r.balance)}</td><td className="px-3 py-2 text-xs">{r.batchNo || '-'}{r.expiryDate ? ` · ${day(r.expiryDate)}` : ''}</td><td className="px-3 py-2"><span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${STATUS_TONE[r.status]}`}>{STATUS_TEXT[r.status]}</span></td></tr>)}</tbody></table>
+        <tbody>{rows.map((r) => <tr key={r.code} className="border-t border-cardline"><td className="px-3 py-2"><b className="font-mono">{r.code}</b>{r.formulaOf && <span className="ml-1.5 rounded bg-sage/15 px-1.5 py-0.5 text-[10px] font-bold text-sage">component of {r.formulaOf}</span>}<div className="text-xs text-charcoal/55">{r.for}</div></td><td className="px-3 py-2 text-right font-mono">{num(r.qty)} {r.unit}{r.convertible && r.stockUnit && r.stockUnit !== r.unit ? <div className="text-xs text-charcoal/55">= {num(r.needInStock)} {r.stockUnit}</div> : null}</td><td className="px-3 py-2 text-right font-mono">{r.available == null ? '-' : `${num(r.available)} ${r.stockUnit}`}</td><td className="px-3 py-2 text-right font-mono">{r.balance == null ? '-' : num(r.balance)}</td><td className="px-3 py-2 text-xs">{r.batchNo || '-'}{r.expiryDate ? ` · ${day(r.expiryDate)}` : ''}</td><td className="px-3 py-2"><span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${STATUS_TONE[r.status]}`}>{STATUS_TEXT[r.status]}</span></td></tr>)}</tbody></table>
       {endDate && <p className="px-3 py-2 text-xs text-charcoal/55">Treatment runs till about {day(endDate)}: do not use a batch that expires before that.</p>}
     </div>
   );
@@ -391,7 +392,7 @@ function StageWork({ job, stage, canAct, onDone, onError }) {
       {stage.key === 'prepare' && job.consumption.filter((c) => !c.key).length > 0 && (
         <div className="overflow-x-auto rounded-lg border border-cardline">
           <table className="w-full text-sm"><thead className="bg-offwhite-200 text-[11px] uppercase tracking-wide text-charcoal/55"><tr><th className="px-3 py-2 text-left">Drawn from stock</th><th className="px-3 py-2 text-right">Per sheet</th><th className="px-3 py-2 text-right">Actual used</th></tr></thead>
-            <tbody>{job.consumption.filter((c) => !c.key).map((c) => { const row = job.stockTable.find((r) => r.code === c.code); const needs = row && !row.convertible; return <tr key={c.code} className="border-t border-cardline"><td className="px-3 py-2"><b className="font-mono">{c.code}</b> <span className="text-xs text-charcoal/55">{c.name}</span>{needs && <div className="text-[11px] font-semibold text-amber-800">Enter the actual {row.stockUnit} ({c.unit} to {row.stockUnit} not set in Stocks)</div>}</td><td className="px-3 py-2 text-right font-mono">{num(c.planned)} {c.unit}{row?.convertible && row.stockUnit !== c.unit ? ` = ${num(row.needInStock)} ${row.stockUnit}` : ''}</td><td className="px-3 py-2 text-right"><input className={`${poInput} ml-auto w-32 text-right`} type="number" step="0.001" min="0" placeholder={row?.convertible ? num(row.needInStock) : ''} value={consumption[c.code] ?? ''} onChange={(e) => setConsumption((o) => ({ ...o, [c.code]: e.target.value }))} disabled={!canAct} /><div className="text-[10px] text-charcoal/45">{row?.stockUnit || c.unit}</div></td></tr>; })}</tbody></table>
+            <tbody>{job.consumption.filter((c) => !c.key).map((c) => { const row = job.stockTable.find((r) => r.code === c.code); const needs = row && !row.convertible; return <tr key={c.code} className="border-t border-cardline"><td className="px-3 py-2"><b className="font-mono">{c.code}</b> <span className="text-xs text-charcoal/55">{c.name}</span>{c.formulaOf && <span className="ml-1.5 rounded bg-sage/15 px-1.5 py-0.5 text-[10px] font-bold text-sage">component of {c.formulaOf}</span>}{needs && <div className="text-[11px] font-semibold text-amber-800">Enter the actual {row.stockUnit} ({c.unit} to {row.stockUnit} not set in Stocks)</div>}</td><td className="px-3 py-2 text-right font-mono">{num(c.planned)} {c.unit}{row?.convertible && row.stockUnit !== c.unit ? ` = ${num(row.needInStock)} ${row.stockUnit}` : ''}</td><td className="px-3 py-2 text-right"><input className={`${poInput} ml-auto w-32 text-right`} type="number" step="0.001" min="0" placeholder={row?.convertible ? num(row.needInStock) : ''} value={consumption[c.code] ?? ''} onChange={(e) => setConsumption((o) => ({ ...o, [c.code]: e.target.value }))} disabled={!canAct} /><div className="text-[10px] text-charcoal/45">{row?.stockUnit || c.unit}</div></td></tr>; })}</tbody></table>
           <p className="px-3 py-2 text-xs text-charcoal/55">Leave a box empty to use the sheet quantity. Completing this stage reduces Stocks by the actual quantities and writes the ledger.</p>
         </div>
       )}
@@ -457,6 +458,9 @@ export default function MedicineJobPage() {
   const sheetStartOf = (j) => j?.sheetStart || (j?.formulation?.custom ? 'blank' : 'template');
   useEffect(() => { if (job) setSupply({ ageBand: job.ageBand, supplyKey: supplyKeyOf(job.supplyPlan, job.supplyPart), sheet: sheetStartOf(job) }); }, [job?.id, job?.ageBand, job?.supplyPlan, job?.supplyPart, job?.sheetStart]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!notice) return undefined; const t = setTimeout(() => setNotice(''), 5000); return () => clearTimeout(t); }, [notice]);
+  // The request and the activity log open from one header button, in a panel from the right (request on top, activity
+  // below); the stage (and its formulation sheet) has the full width of the page.
+  const [side, setSide] = useState(false);
   const done = (next, message) => { setJob(next); setNotice(message); setView(null); setHoldOpen(false); setHoldText(''); };
   const act = async (path, body) => { setError(''); try { const { data } = await api.post(`/medicine-jobs/${id}/${path}`, body); done(data.job, path === 'hold' ? 'Job put on hold.' : path === 'return' ? 'Sent back to In Transit with your note.' : path === 'ring-transit' ? 'Alarm rung.' : 'Job resumed.'); } catch (err) { setError(err.response?.data?.message || 'Could not save'); } };
   // Admin/Manager revert stages; the Doctor can reopen Prescription & formulation.
@@ -509,6 +513,7 @@ export default function MedicineJobPage() {
           {job.readyByDate && <span className={`rounded-full px-3 py-1.5 text-xs font-bold ${urgTone}`}>{urgLabel} · ready by {day(job.readyByDate)}</span>}
           {job.delay && <DelayChips delay={job.delay} show={['medicine', 'transit', 'dispatch']} />}
           <div className="w-40" title={`${job.progress}% done`}><p className="text-right text-[11px] text-charcoal/60">Stage {Math.min(job.currentStage + 1, job.totalStages)} of {job.totalStages} · <b className="text-charcoal">{job.progress}%</b></p><div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[#EFE3CF]"><div className="h-full rounded-full bg-sage transition-all" style={{ width: `${job.progress}%` }} /></div></div>
+          <Button size="sm" variant="outline" aria-haspopup="dialog" onClick={() => setSide(true)}><FileText size={14} />Request &amp; activity{job.events?.length > 0 && <span className="rounded-full bg-[#E9EFE9] px-1.5 text-[10px] font-bold text-sage">{job.events.length}</span>}</Button>
           {job.purchaseOrderId && <Link to={`/admin/purchase-orders/${job.purchaseOrderId}`}><Button size="sm" variant="outline"><ExternalLink size={14} />PO</Button></Link>}
           {canAct && job.status === 'open' && job.currentStage === 0 && !job.returned && !job.hold && <Button size="sm" variant="outline" onClick={() => { setReturnOpen((v) => !v); setHoldOpen(false); }}><RotateCcw size={14} />Send back to In Transit</Button>}
           {canAct && job.status !== 'released' && !job.hold && <Button size="sm" variant="outline" onClick={() => setHoldOpen((v) => !v)}><PauseCircle size={14} />Hold</Button>}
@@ -532,7 +537,7 @@ export default function MedicineJobPage() {
       {job.hold && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#8C3B2E]/30 bg-[#8C3B2E]/5 p-3 text-sm"><span><b className="text-[#8C3B2E]">On hold:</b> {job.hold.reason} <span className="text-charcoal/50">({job.hold.byName}, {dateTime(job.hold.at)})</span></span>{canAct && <div className="flex gap-2"><input className={`${poInput} w-64`} placeholder="Corrective action taken" value={holdText} onChange={(e) => setHoldText(e.target.value)} /><Button size="sm" disabled={!holdText.trim()} onClick={() => act('resume', { note: holdText })}><PlayCircle size={14} />Resume</Button></div>}</div>}
       {job.formulation?.pending?.length > 0 && <div className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900"><b>Points the doctor still has to confirm:</b> {job.formulation.pending.join(' ')}</div>}
 
-      <div className="grid items-start gap-3.5 lg:grid-cols-[260px_minmax(0,1fr)] 2xl:grid-cols-[270px_minmax(0,1fr)_300px]">
+      <div className="grid items-start gap-3.5 lg:grid-cols-[260px_minmax(0,1fr)] 2xl:grid-cols-[270px_minmax(0,1fr)]">
         <nav className="flex gap-1 overflow-x-auto rounded-[14px] border border-[#E8DFCB] bg-white p-2 lg:sticky lg:top-4 lg:flex-col lg:self-start" aria-label="Stages">
           <button type="button" onClick={() => setView('request')} aria-current={showRequest ? 'step' : undefined} className={`grid shrink-0 grid-cols-[24px_minmax(0,1fr)] items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left text-[12.5px] transition lg:w-full ${showRequest ? 'bg-[#F3F6F2] ring-1 ring-sage/40' : 'hover:bg-[#FBF7ED]'}`}>
             <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#2F8F5B] text-[10px] font-extrabold text-white"><Check size={12} /></span>
@@ -637,20 +642,25 @@ export default function MedicineJobPage() {
           )}
           </div>
         </main>
-        <aside className="min-w-0 space-y-3.5 lg:col-start-2 2xl:col-start-auto">
-          <Section title="Request" icon={FileText}>
-            <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-2.5 gap-y-1.5 text-[12.5px]">
+      </div>
+      <Drawer slide open={side} onClose={() => setSide(false)} title={`Request & activity · ${job.patientName}`} widthClass="max-w-md">
+        <section aria-label="Request">
+          <h3 className="mb-2 flex items-center gap-2 font-display text-sm font-bold text-charcoal"><FileText size={15} className="text-sage" />Request</h3>
+            <dl className="grid grid-cols-[104px_minmax(0,1fr)] gap-x-2.5 gap-y-2 text-sm">
               <dt className="text-charcoal/60">Category</dt><dd className="min-w-0 break-words font-medium text-charcoal">{job.caseCategory || '-'}</dd>
               {job.medicines && <><dt className="text-charcoal/60">Medicines</dt><dd className="min-w-0 break-words font-medium text-charcoal">{job.medicines}</dd></>}
               <dt className="text-charcoal/60">Notes</dt><dd className="min-w-0 break-words font-medium text-charcoal">{job.requestNotes || '-'}</dd>
               <dt className="text-charcoal/60">Requested</dt><dd className="min-w-0 break-words font-medium text-charcoal">{dateTime(job.requestedAt)} {job.requestedByName && `by ${job.requestedByName}`}</dd>
               <dt className="text-charcoal/60">Ready by</dt><dd className="min-w-0 break-words font-medium text-charcoal">{day(job.readyByDate) || 'not set'}</dd>
             </dl>
-            {job.formulation?.pending?.length > 0 && <p className="mt-2.5 rounded-lg bg-[#FBF0DC] px-2.5 py-1.5 text-[11.5px] text-[#7C5B2E]">{job.formulation.pending.length} point(s) pending with the doctor</p>}
-          </Section>
-          {job.events?.length > 0 && <Section title="Activity" icon={Clock3}><ol className="space-y-2">{job.events.map((e, i) => <li key={i} className="text-[12.5px]"><span className="block text-[11px] text-charcoal/55">{dateTime(e.at)} · {e.byName}</span><b className="font-semibold text-charcoal">{e.action}</b>{e.details ? <span className="text-charcoal/70"> - {e.details}</span> : ''}</li>)}</ol></Section>}
-        </aside>
-      </div>
+            {job.formulation?.pending?.length > 0 && <p className="mt-3 rounded-lg bg-[#FBF0DC] px-2.5 py-1.5 text-xs text-[#7C5B2E]">{job.formulation.pending.length} point(s) pending with the doctor</p>}
+        </section>
+        <section aria-label="Activity" className="mt-5 border-t border-cardline pt-4">
+          <h3 className="mb-2 flex items-center gap-2 font-display text-sm font-bold text-charcoal"><Clock3 size={15} className="text-sage" />Activity{job.events?.length > 0 && <span className="rounded-full bg-[#E9EFE9] px-1.5 text-[10px] font-bold text-sage">{job.events.length}</span>}</h3>
+          {!(job.events?.length > 0) && <p className="text-sm text-charcoal/55">No activity yet.</p>}
+          <ol className="space-y-3">{(job.events || []).map((e, i) => <li key={i} className="border-b border-dashed border-cardline pb-3 text-sm last:border-b-0"><span className="block text-xs text-charcoal/55">{dateTime(e.at)} · {e.byName}</span><b className="font-semibold text-charcoal">{e.action}</b>{e.details ? <span className="break-words text-charcoal/70"> - {e.details}</span> : ''}</li>)}</ol>
+        </section>
+      </Drawer>
       {!canAct && <p className="flex items-center gap-2 text-xs text-charcoal/50"><AlertTriangle size={13} />Read-only view: the Medicine Department and the doctor complete these stages.</p>}
     </div>
   );

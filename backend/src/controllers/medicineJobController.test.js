@@ -1011,3 +1011,42 @@ test('step 2: the doctor approves the treatment components as ticked, or unticks
   assert.equal((await complete(job.id, 'formula', {}, {}, doctor)).job.currentKey, 'review');
   await assert.rejects(call(controller.approveScope, { params: { id: job.id }, body: {}, user: doctor }), /approved at "Prescription & formulation/);
 });
+
+test('a medicine with a formula in Stocks: its components come on the sheet and are drawn and returned with it', async () => {
+  const { patient, stocks, txs, jobs } = setup();
+  mock.method(require('../utils/stockFormula').db, 'ready', () => true);
+  mock.method(StockItem, 'findOne', async (filter) => stocks.find((s) => (filter.$or || [filter]).some((f) => (f.code?.$in || [f.code]).includes(s.code))) || null);
+  const add = (fields) => { const doc = new StockItem(fields); doc.save = async () => doc; stocks.push(doc); return doc; };
+  const ghee = add({ code: 'GO-GHRIT', name: 'Go-Ghrit', kind: 'component', unit: 'ml', currentStock: 5000 });
+  const ry40 = add({ code: 'RY-40', name: 'RY-40', kind: 'component', unit: 'g', currentStock: 500 });
+  const ghrit = stocks.find((s) => s.code === 'MEDHYA-GHRIT');
+  // 100 ml of Medhya Ghrit = 90 ml ghee + 6 g RY-40.
+  ghrit.formula = { per: 100, version: 1, ingredients: [{ item: ghee._id, qty: 90 }, { item: ry40._id, qty: 6 }] };
+  const start = { ghrit: ghrit.currentStock, ghee: ghee.currentStock, ry40: ry40.currentStock };
+  const { job } = await open(patient);
+  const id = job.id;
+  // The sheet (75 ml for this supply) shows the components of 75 ml; the stock needs list the medicine and both.
+  const line = (v) => v.formulation.lines.find((l) => l.key === 'ghrit');
+  assert.deepEqual(line(job).formulaComponents.map((c) => [c.code, c.qty, c.unit]), [['GO-GHRIT', 67.5, 'ml'], ['RY-40', 4.5, 'g']]);
+  assert.deepEqual(['MEDHYA-GHRIT', 'GO-GHRIT', 'RY-40'].map((code) => job.consumption.find((c) => c.code === code).planned), [75, 67.5, 4.5]);
+  assert.equal(job.stockTable.find((r) => r.code === 'RY-40').formulaOf, 'MEDHYA-GHRIT');
+  await complete(id, 'accept', { readyByDate: '2026-11-20' });
+  // The doctor gives this patient 70 ml of ghee and 6 g of RY-40: the medicine is 2.5 ml more (grams are not millilitres).
+  let v = (await call(controller.editFormulation, { params: { id }, body: { lines: [{ key: 'ghrit', formulaComponents: [{ code: 'GO-GHRIT', qty: 70 }, { code: 'RY-40', qty: 6 }] }] }, user: doctor })).job;
+  assert.equal(line(v).qty, 77.5);
+  assert.deepEqual(['MEDHYA-GHRIT', 'GO-GHRIT', 'RY-40'].map((code) => v.consumption.find((c) => c.code === code).planned), [77.5, 70, 6]);
+  await complete(id, 'formula', { remarks: 'Checked' }, {}, doctor);
+  await complete(id, 'review');
+  await complete(id, 'stock', {});
+  v = (await complete(id, 'prepare', {}, { consumption: JSON.stringify([{ code: 'SHIVA-LEH', actual: 60 }, { code: 'BUDDHI-GHRIT', actual: 3 }]) })).job;
+  // The medicine goes down and so does every component.
+  assert.deepEqual([ghrit.currentStock, ghee.currentStock, ry40.currentStock], [start.ghrit - 77.5, start.ghee - 70, start.ry40 - 6]);
+  const row = (code) => txs.find((t) => t.code === code && t.type === 'consume');
+  assert.equal(row('RY-40').via, 'मेध्य घृत (formula of MEDHYA-GHRIT)');
+  assert.equal(row('MEDHYA-GHRIT').via, '');
+  // Reverting the preparation returns exactly what was drawn.
+  await call(controller.revertJob, { params: { id }, body: { stage: 'prepare', reason: 'Wrong bottle' }, user: manager });
+  assert.deepEqual([ghrit.currentStock, ghee.currentStock, ry40.currentStock], [start.ghrit, start.ghee, start.ry40]);
+  assert.equal(txs.find((t) => t.code === 'RY-40' && t.type === 'return').via, 'मेध्य घृत (formula of MEDHYA-GHRIT)');
+  assert.equal(jobs[0].events.some((e) => e.action === 'Formula from Stocks put on the sheet'), false, 'the doctor only changed a component');
+});

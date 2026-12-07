@@ -15,7 +15,7 @@ async function removeJob(job, user) {
     if (!line.txId || !(Number(line.actual) > 0)) continue;
     const item = await StockItem.findOne({ code: line.code });
     if (!item) throw new Error(`Cannot return stock ${line.code} for deleted PO`);
-    await moveStock(item, { type: 'return', quantity: line.actual, delta: Number(line.actual), user, refType: 'job', job: job._id, ref: job.poNumber || job.requestId, note: 'Purchase order deleted: return drawn stock' });
+    await moveStock(item, { type: 'return', quantity: line.actual, delta: Number(line.actual), user, refType: 'job', job: job._id, ref: job.poNumber || job.requestId, note: 'Purchase order deleted: return drawn stock', via: line.formulaOf ? `${line.for} (formula of ${line.formulaOf})` : '' });
     line.actual = null; line.txId = null;
     job.markModified('consumption');
     await job.save();

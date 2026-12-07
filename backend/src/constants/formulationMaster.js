@@ -3,6 +3,7 @@
 // 4/6), exactly as the master's packing table does. Doses and chit texts come from the Chit Book.
 // Items marked `pending` carry a note the doctor still has to confirm (the documents disagree or leave it open).
 const { AGE_BANDS, customLength } = require('./supplyPlans');
+const { formulaAmount, lineTotal } = require('../utils/stockFormula');
 
 // Age groups without a master: their sheet starts empty and is filled for the child (Medicine Department / doctor).
 const CUSTOM_BANDS = ['0-3'];
@@ -256,6 +257,8 @@ function stockNeeds(formulation) {
     if (!l.packed) continue;
     if (l.components) l.components.forEach((c) => needs.push({ code: c.code, name: c.name, qty: c.qty, unit: c.unit, for: l.name }));
     else if (l.stockCode) needs.push({ code: l.stockCode, name: l.name, qty: l.qty, unit: l.unit, for: l.name });
+    // A medicine with a formula in Stocks: the medicine goes down and so does every component, as the sheet shows them.
+    if (!l.components && l.stockCode) (l.formulaComponents || []).forEach((c) => { if (c.qty > 0) needs.push({ code: c.code, name: c.name, qty: c.qty, unit: c.unit, for: l.name, formulaOf: l.stockCode }); });
     (l.extraComponents || []).forEach((c) => needs.push({ code: c.code, name: c.name, qty: c.qty, unit: c.unit, for: l.name }));
     if (l.bottles) needs.push({ code: STOCK.BOTTLE, name: 'BT-100 bottle', qty: l.bottles, unit: 'piece', for: l.name });
   }
@@ -263,7 +266,7 @@ function stockNeeds(formulation) {
   const merged = new Map();
   for (const n of needs) {
     const prev = merged.get(n.code);
-    if (prev) { prev.qty = round(prev.qty + n.qty); prev.for = `${prev.for}, ${n.for}`; } else merged.set(n.code, { ...n });
+    if (prev) { prev.qty = round(prev.qty + n.qty); if (!prev.for.split(', ').includes(n.for)) prev.for = `${prev.for}, ${n.for}`; if (n.formulaOf && !prev.formulaOf) prev.formulaOf = n.formulaOf; } else merged.set(n.code, { ...n });
   }
   return [...merged.values()];
 }
@@ -295,6 +298,8 @@ function chitsFor(formulation, patientName = '') {
 // patient. The master value is kept beside every change (`original`) so the correction stays visible.
 const TABLET_GRAMS_BY_CODE = { [STOCK.RA]: TABLET_GRAMS.ra, [STOCK.RY33]: TABLET_GRAMS.ry33, [STOCK.RY19]: TABLET_GRAMS.ry19 };
 const ADD_UNITS = ['g', 'ml', 'tablet', 'spoon', 'drop', 'piece'];
+// An extra component is picked from Stocks, where a component can also be kept in these units.
+const COMPONENT_ADD_UNITS = [...ADD_UNITS, 'kg', 'mg', 'litre', 'capsule', 'packet'];
 // Preserve each selected instruction so reopening a prescription keeps its dropdown and quantities.
 function doseValues(input) {
   if (input.doseEntries === undefined) {
@@ -321,7 +326,7 @@ function normalizeExtraComponents(input, reference = []) {
     const code = String(item.code || '').trim().toUpperCase();
     const name = String(item.name || '').trim();
     const unit = String(item.unit || '').trim();
-    if (!code || code.length > 40 || !name || name.length > 120 || !ADD_UNITS.includes(unit)) fail('Select a component from Stocks with a valid name and unit');
+    if (!code || code.length > 40 || !name || name.length > 120 || !COMPONENT_ADD_UNITS.includes(unit)) fail('Select a component from Stocks with a valid name and unit');
     if (codes.has(code)) fail(`Component ${code} is repeated; edit its quantity instead`);
     codes.add(code);
     const qty = numberOf(item.qty, `${name} quantity`);
@@ -363,6 +368,8 @@ function addedLine(o, formulation, n, byName) {
     containers: containers.length ? containers : [days], ...(packsText ? { packsText } : {}), ...doseValues(o), chitNo,
     stockCode: String(o.stockCode || '').trim().toUpperCase().slice(0, 40) || undefined,
     ...(o.extraComponents !== undefined ? { extraComponents: normalizeExtraComponents(o.extraComponents) } : {}),
+    // Components of the medicine's formula changed while adding it: put on the line when the formula is attached.
+    ...(Array.isArray(o.formulaComponents) && o.formulaComponents.length ? { formulaEdits: o.formulaComponents.filter((c) => c && c.code && c.qty !== '' && c.qty != null).map((c) => ({ code: String(c.code).trim().toUpperCase().slice(0, 40), qty: numberOf(c.qty, `${String(c.code).trim()} quantity`) })) } : {}),
     ...(variant ? { ghritVariantCode: variant.code, bottles: bottles(qty) } : {}),
     added: { byName, at }, edited: { byName, at, changes: ['added for this patient'] },
   };
@@ -507,6 +514,25 @@ function applyOverrides(formulation, overrides = [], { byName = '' } = {}) {
       if (o.extraComponents !== undefined || next.components.some((component, index) => component.qty !== line.components[index].qty)) {
         next.qty = round([...next.components, ...(next.extraComponents || [])].reduce((sum, c) => sum + (c.grams || 0), 0));
       }
+    } else if (line.formula && line.formulaComponents) {
+      // A medicine with a formula in Stocks. `qty` here is the quantity the formula is applied to; the components follow
+      // it, except the ones changed by hand for this patient (an empty box puts that one back on the formula). The
+      // medicine's total is that quantity plus what was added to the components of its own kind of unit (ml to ml, g to g).
+      const base = o.qty !== undefined && o.qty !== '' ? numberOf(o.qty, `${line.name} quantity`) : Number(line.baseQty ?? line.qty);
+      if (base !== Number(line.baseQty ?? line.qty)) changes.push('quantity');
+      const edits = new Map((Array.isArray(o.formulaComponents) ? o.formulaComponents : []).map((c) => [String(c?.code || '').toUpperCase(), c]));
+      next.baseQty = base;
+      next.formulaComponents = line.formulaComponents.map((c) => {
+        const formulaQty = formulaAmount({ ...line, baseQty: base }, c);
+        const edit = edits.get(c.code);
+        let qty = c.changed ? Number(c.qty) : formulaQty;
+        if (edit && edit.qty !== undefined) qty = edit.qty === '' || edit.qty === null ? formulaQty : numberOf(edit.qty, `${c.name} quantity`);
+        if (edit && qty !== Number(c.qty)) changes.push(c.name);
+        const { changed: _was, ...rest } = c;
+        return { ...rest, base: formulaQty, qty, ...(qty !== formulaQty ? { changed: true } : {}) };
+      });
+      const total = lineTotal(next);
+      if (total !== line.qty) { next.qty = total; if (line.bottles !== undefined) { next.bottles = bottles(total); delete next.bottlesBy; } }
     } else if (o.qty !== undefined && o.qty !== '' && line.unit) {
       const qty = numberOf(o.qty, `${line.name} quantity`);
       if (qty !== line.qty) { next.qty = qty; changes.push('quantity'); if (line.bottles !== undefined) { next.bottles = bottles(qty); delete next.bottlesBy; } }

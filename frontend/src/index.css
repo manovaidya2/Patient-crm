@@ -237,3 +237,8 @@
 @media (max-width: 639px) {
   .app-content h1.flex > svg:first-child { width: 17px; height: 17px; padding: 8px; border-radius: 10px; }
 }
+
+/* A drawer that comes in from the right edge (Drawer with `slide`). */
+@keyframes drawer-in { from { transform: translateX(100%); } to { transform: translateX(0); } }
+.drawer-slide { animation: drawer-in 0.22s ease-out; }
+@media (prefers-reduced-motion: reduce) { .drawer-slide { animation: none; } }

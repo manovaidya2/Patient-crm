@@ -12,6 +12,9 @@ import { FlaskConical as PageTitleIcon } from 'lucide-react';
 const dateTime = (v) => (v ? new Date(v).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 const ErrorText = ({ children }) => (children ? <p className="rounded-lg bg-[#8C3B2E]/8 px-3 py-2 text-sm text-[#8C3B2E]">{children}</p> : null);
 const qtyText = (v) => (v ? `${v.qty} ${v.unit}` : 'not given');
+// How a master item leaves stock: on its own, or together with the components of its formula (set in Stocks).
+const StockMode = ({ info }) => (!info || info.mode === 'none' ? null
+  : <span className={`block text-[11px] font-normal ${info.mode === 'formula' ? 'font-semibold text-sage' : info.mode === 'missing' ? 'text-[#8C3B2E]' : 'text-charcoal/50'}`}>{info.mode === 'missing' ? `${info.code}: not in Stocks` : info.mode === 'formula' ? `Stocks ${info.code} · with its ${info.components} components` : `Stocks ${info.code} · on its own`}</span>);
 
 // Edit form of one age band: six-month quantities, chit doses, शिवा-लेह packs, tablet weights and the doctor-pending points.
 function MasterForm({ band, meta, onSaved, onCancel }) {
@@ -164,11 +167,12 @@ export default function FormulationMasterPage() {
           {editing ? <MasterForm key={`${current.ageBand}-${current.version}`} band={current} meta={meta} onSaved={replaceBand} onCancel={() => setEditing(false)} /> : (
             <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
               <div className="min-w-0 space-y-3">
+                <p className="text-xs text-charcoal/60">This master sets how much of each medicine an age group gets. What a medicine is made of is set once in <Link to="/admin/stocks" className="font-semibold text-sage hover:underline">Stocks → Combined Formulation</Link>; a medicine with a formula there is drawn together with its components.</p>
                 {/* Three short columns: fits a phone, so no min-width scroll wrapper. */}
                 <div className="overflow-hidden rounded-lg border border-cardline">
                   <table className="w-full table-fixed text-sm">
                     <thead className="bg-offwhite-200 text-[11px] uppercase tracking-wide text-charcoal/55"><tr><th className="px-3 py-2 text-left">Item</th><th className="w-24 px-3 py-2 text-right sm:w-28">6 months</th><th className="w-24 px-3 py-2 text-right sm:w-28">Document</th></tr></thead>
-                    <tbody>{data.items.map((i) => { const now = qtyText(current.quantities[i.key]); const doc = qtyText(current.defaults.quantities[i.key]); return <tr key={i.key} className={`border-t border-cardline ${now !== doc ? 'bg-amber-50/70' : ''}`}><td className="break-words px-3 py-1.5">{i.label}</td><td className="whitespace-nowrap px-3 py-1.5 text-right font-mono font-semibold">{now}</td><td className={`whitespace-nowrap px-3 py-1.5 text-right font-mono text-xs ${now !== doc ? 'text-amber-900 line-through' : 'text-charcoal/45'}`}>{doc}</td></tr>; })}</tbody>
+                    <tbody>{data.items.map((i) => { const now = qtyText(current.quantities[i.key]); const doc = qtyText(current.defaults.quantities[i.key]); return <tr key={i.key} className={`border-t border-cardline ${now !== doc ? 'bg-amber-50/70' : ''}`}><td className="break-words px-3 py-1.5">{i.label}<StockMode info={data.stockInfo?.[i.key]} /></td><td className="whitespace-nowrap px-3 py-1.5 text-right font-mono font-semibold">{now}</td><td className={`whitespace-nowrap px-3 py-1.5 text-right font-mono text-xs ${now !== doc ? 'text-amber-900 line-through' : 'text-charcoal/45'}`}>{doc}</td></tr>; })}</tbody>
                   </table>
                 </div>
                 <div className="rounded-lg border border-cardline p-3 text-sm">
