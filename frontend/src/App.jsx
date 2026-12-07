@@ -302,7 +302,7 @@ function App() {
         <Route
           path="medicine-inventory"
           element={
-            <ProtectedRoute roles={[ROLES.ADMIN, ROLES.DOCTOR, ROLES.MEDICINE_DEPARTMENT]}>
+            <ProtectedRoute roles={[ROLES.ADMIN]}>
               <MedicineInventory />
             </ProtectedRoute>
           }

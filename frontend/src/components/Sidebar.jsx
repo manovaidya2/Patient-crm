@@ -153,7 +153,7 @@ export const navItems = [
   { to: '/admin/stocks', icon: Boxes, label: 'Stocks', roles: [ROLES.ADMIN, ROLES.DOCTOR, ROLES.MEDICINE_DEPARTMENT], group: 'medicine' },
   { to: '/admin/formulation-master', icon: FlaskConical, label: 'Formulation Master', roles: [ROLES.ADMIN, ROLES.DOCTOR], group: 'medicine' },
   { to: '/admin/medicine-made', icon: PackageCheck, label: 'Medicine Made', roles: [ROLES.ADMIN, ROLES.DOCTOR, ROLES.MEDICINE_DEPARTMENT], group: 'medicine' },
-  { to: '/admin/medicine-inventory', icon: Warehouse, label: 'Medicine Inventory', roles: [ROLES.ADMIN, ROLES.DOCTOR, ROLES.MEDICINE_DEPARTMENT], group: 'medicine' },
+  { to: '/admin/medicine-inventory', icon: Warehouse, label: 'Medicine Inventory', roles: [ROLES.ADMIN], group: 'medicine' },
   { to: '/admin/clinic-inventory', icon: Archive, label: 'Clinic Inventory', roles: [ROLES.ADMIN, ROLES.RECEPTIONIST], group: 'reception' },
   { to: '/admin/self-pickup-schedule', icon: Store, label: 'Self Pickup Schedule', roles: [ROLES.ADMIN, ROLES.IN_TRANSIT], group: 'transit' },
   { to: '/admin/ready-not-delivered', icon: PackageX, label: 'Ready, Not Delivered', roles: [ROLES.ADMIN, ROLES.IN_TRANSIT, ROLES.DOCTOR], group: 'transit' },

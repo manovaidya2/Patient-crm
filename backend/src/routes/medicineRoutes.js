@@ -22,18 +22,18 @@ const router = express.Router();
 
 router.use(protect, authorize(ROLES.ADMIN, ROLES.DOCTOR, ROLES.MEDICINE_DEPARTMENT));
 
-router.get('/inventory', listInventory);
-router.post('/inventory', createInventoryItem);
-router.post('/inventory/entry', addEntry);
-router.post('/inventory/categories', addCategory);
-router.post('/inventory/pack-sizes', addPackSize);
-router.delete('/inventory/pack-sizes', authorize(ROLES.ADMIN, ROLES.DOCTOR), removePackSize);
-router.get('/inventory/ledger', listLedger);
-router.post('/inventory/ledger/:itemId/:txnId/decision', authorize(ROLES.ADMIN, ROLES.DOCTOR), decideTransaction);
-router.get('/inventory/:id/history', getItemHistory);
-router.post('/inventory/:id/purchase-request', raisePurchaseRequest);
-router.patch('/inventory/:id', updateInventoryItem);
-router.delete('/inventory/:id', authorize(ROLES.ADMIN, ROLES.DOCTOR), deleteInventoryItem);
+router.get('/inventory', authorize(ROLES.ADMIN), listInventory);
+router.post('/inventory', authorize(ROLES.ADMIN), createInventoryItem);
+router.post('/inventory/entry', authorize(ROLES.ADMIN), addEntry);
+router.post('/inventory/categories', authorize(ROLES.ADMIN), addCategory);
+router.post('/inventory/pack-sizes', authorize(ROLES.ADMIN), addPackSize);
+router.delete('/inventory/pack-sizes', authorize(ROLES.ADMIN), removePackSize);
+router.get('/inventory/ledger', authorize(ROLES.ADMIN), listLedger);
+router.post('/inventory/ledger/:itemId/:txnId/decision', authorize(ROLES.ADMIN), decideTransaction);
+router.get('/inventory/:id/history', authorize(ROLES.ADMIN), getItemHistory);
+router.post('/inventory/:id/purchase-request', authorize(ROLES.ADMIN), raisePurchaseRequest);
+router.patch('/inventory/:id', authorize(ROLES.ADMIN), updateInventoryItem);
+router.delete('/inventory/:id', authorize(ROLES.ADMIN), deleteInventoryItem);
 
 router.get('/requests', listMedicineRequests);
 router.patch('/requests/:patientId/stages/:number', uploadMedicineImage.array('medicineImage', 10), updateMedicineRequestStatus);
