@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import useStaleState from '../../hooks/useStaleState.js';
-import { AlertTriangle, Boxes, CheckCircle2, FlaskConical, History, Plus, Search, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Boxes, CalendarX, CheckCircle2, FlaskConical, History, Leaf, Package, Pill, Plus, Search, Trash2, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { ROLES, roleAllowed } from '../../constants/roles.js';
 import api from '../../api/axios.js';
@@ -9,7 +9,7 @@ import Badge from '../../components/ui/Badge.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import Drawer from '../../components/ui/Drawer.jsx';
 import { Chip, FieldLabel, poInput } from '../../components/purchaseOrders/CreatePurchaseOrderModal.jsx';
-import { PageHeader, StatRow, StatTile } from '../../components/ui/Layout.jsx';
+import { PageHeader } from '../../components/ui/Layout.jsx';
 import FormulaTab from '../../components/stocks/FormulaTab.jsx';
 
 // A medicine and packing material keep the first six units; a component (raw material) can also be kept in the rest.
@@ -21,6 +21,9 @@ const KINDS = [['medicine', 'Medicine'], ['component', 'Component'], ['packing',
 // what a medicine is made of.
 const TABS = [['component', 'Components'], ['medicine', 'Medicines'], ['formula', 'Combined Formulation'], ['packing', 'Packing']];
 const TAB_ITEM = { component: 'component', medicine: 'medicine', packing: 'packing item' };
+const TAB_ICON = { component: Leaf, medicine: Pill, formula: FlaskConical, packing: Package };
+const KIND_LABEL = { component: 'Component', medicine: 'Medicine', packing: 'Packing' };
+const KIND_ORDER = { component: 0, medicine: 1, packing: 2 };
 const TAB_HINT = {
   component: 'Raw material. A formula in Combined Formulation says how much of each a medicine takes.',
   medicine: 'What the doctor writes on a formulation sheet. One with a formula moves together with its components.',
@@ -134,11 +137,30 @@ function BottleCell({ b }) {
   );
 }
 
+// One tab of the page as a card: what it holds, how many, and what needs a look.
+function TabCard({ icon: Icon, label, value, sub, alert = false, active, onClick }) {
+  return (
+    <button type="button" role="tab" aria-selected={active} onClick={onClick}
+      className={`flex min-w-0 items-center gap-3 rounded-[14px] border bg-white px-3.5 py-3 text-left transition-colors ${active ? 'border-sage shadow-[0_0_0_1px_#657B6C]' : 'border-[#E8DFCB] hover:border-sage/60'}`}>
+      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${active ? 'bg-sage text-white' : 'bg-[#E9EFE9] text-sage'}`}><Icon size={19} /></span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[10.5px] font-bold uppercase tracking-wide text-charcoal/55">{label}</span>
+        <span className="flex items-baseline gap-2"><span className="font-display text-[22px] font-extrabold leading-tight text-charcoal">{value}</span><span className={`min-w-0 truncate text-[11.5px] ${alert ? 'font-bold text-[#C2410C]' : 'text-charcoal/55'}`}>{sub}</span></span>
+      </span>
+    </button>
+  );
+}
+
 export default function Stocks() {
   const [items, setItems] = useStaleState('stocks', null);
   const [error, setError] = useState('');
+  // The search looks through every tab at once (components, medicines and packing together).
   const [query, setQuery] = useState('');
+  // 'low' / 'expired': only those items, again from every tab.
+  const [only, setOnly] = useState('');
   const [tab, setTab] = useState('medicine');
+  // The medicine to open in Combined Formulation (from its row or from a component's "used in").
+  const [formulaFocus, setFormulaFocus] = useState('');
   const [canEditFormula, setCanEditFormula] = useState(false);
   const [editing, setEditing] = useState(null);
   const [itemOpen, setItemOpen] = useState(false);
@@ -179,26 +201,56 @@ export default function Stocks() {
   };
   const recent = new Map(lastMove ? [lastMove.item, ...lastMove.components].map((m) => [m.code, m]) : []);
   const signed = (m) => `${m.delta > 0 ? '+' : '−'}${num(Math.abs(m.delta))} ${m.unit}`;
+
   const all = items || [];
   const kind = tab === 'formula' ? 'medicine' : tab;
   const q = query.trim().toLowerCase();
+  // Searching or filtering shows the matches of every tab in one list; otherwise the open tab's own list.
+  const everywhere = Boolean(q) || Boolean(only);
+  const matches = (i) => (!q || [i.code, i.name, i.nameHindi, ...(i.codeAliases || [])].some((v) => String(v || '').toLowerCase().includes(q))) && (!only || (only === 'low' ? i.low : i.expired));
   const inTab = all.filter((i) => i.kind === kind);
-  const rows = inTab.filter((i) => !q || [i.code, i.name, i.nameHindi].some((v) => String(v || '').toLowerCase().includes(q)));
-  const low = inTab.filter((i) => i.low).length;
-  const expired = inTab.filter((i) => i.expired).length;
-  const count = (key) => (items === null ? '...' : key === 'formula' ? all.filter((i) => i.formula).length : all.filter((i) => i.kind === key).length);
-  const nameOf = new Map(all.map((i) => [i.id, i.name]));
-  const columns = tab === 'medicine' ? 8 : 6;
+  const rows = everywhere ? all.filter(matches).sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || String(a.name).localeCompare(String(b.name))) : inTab;
+  const ofKind = (key) => all.filter((i) => i.kind === key);
+  const lowIn = (key) => ofKind(key).filter((i) => i.low).length;
+  const lowAll = all.filter((i) => i.low).length;
+  const expiredAll = all.filter((i) => i.expired).length;
+  const withFormula = all.filter((i) => i.formula).length;
+  const loading = items === null;
+  const openTab = (key) => { setTab(key); setQuery(''); setOnly(''); };
+  const openFormula = (id) => { setFormulaFocus(id); openTab('formula'); };
+  const tabCards = [
+    { key: 'component', label: 'Components', value: ofKind('component').length, sub: lowIn('component') ? `${lowIn('component')} low` : 'raw material', alert: lowIn('component') > 0 },
+    { key: 'medicine', label: 'Medicines', value: ofKind('medicine').length, sub: lowIn('medicine') ? `${lowIn('medicine')} low` : `${withFormula} with a formula`, alert: lowIn('medicine') > 0 },
+    { key: 'formula', label: 'Combined Formulation', value: withFormula, sub: 'medicines with a formula' },
+    { key: 'packing', label: 'Packing', value: ofKind('packing').length, sub: lowIn('packing') ? `${lowIn('packing')} low` : 'bottles, boxes, pouches', alert: lowIn('packing') > 0 },
+  ];
 
   return (
     <div className="space-y-4">
       <PageHeader icon={Boxes} title="Stocks" subtitle="Components, medicines and packing material the Medicine Department draws from. Preparation of a medicine job reduces these automatically."
         actions={<><Button variant="outline" onClick={() => setLedgerOf({ kind })}><History size={15} />{TABS.find(([k]) => k === kind)[1]} ledger</Button>{tab !== 'formula' && <Button onClick={() => { setEditing(null); setItemOpen(true); }}><Plus size={15} />New {TAB_ITEM[tab]}</Button>}</>} />
-      <StatRow min={150}>
-        {TABS.map(([key, label]) => <StatTile key={key} label={label} value={count(key)} hint={key === 'formula' ? 'medicines with a formula' : undefined} onClick={() => setTab(key)} active={tab === key} />)}
-      </StatRow>
-      <p className="text-sm text-charcoal/65">{TAB_HINT[tab]}</p>
-      {tab !== 'formula' && low > 0 && <p className="flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900"><AlertTriangle size={15} />{low} item(s) at or below the minimum level{expired ? `, ${expired} expired` : ''}.</p>}
+
+      {/* One search for the whole page, and the two things that need attention. */}
+      <section className="flex flex-wrap items-center gap-2.5 rounded-[14px] border border-[#E8DFCB] bg-white p-2.5">
+        <div className="relative min-w-[220px] flex-1">
+          <Search size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-charcoal/45" />
+          <input className={`${poInput} !h-11 !rounded-xl !pl-10 !pr-10 !text-[14px]`} placeholder="Search every component, medicine and packing item by name or code" aria-label="Search all stock items by name or code" value={query} onChange={(e) => setQuery(e.target.value)} />
+          {query && <button type="button" aria-label="Clear the search" className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-charcoal/50 hover:bg-[#F3EEE2] hover:text-charcoal" onClick={() => setQuery('')}><X size={15} /></button>}
+        </div>
+        <button type="button" aria-pressed={only === 'low'} disabled={!lowAll} onClick={() => setOnly((v) => (v === 'low' ? '' : 'low'))}
+          className={`inline-flex h-11 items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold transition-colors disabled:cursor-default ${only === 'low' ? 'border-[#F97316] bg-[#F97316] text-white' : lowAll ? 'border-[#FDBA74] bg-[#FFF7ED] text-[#9A3412] hover:bg-[#FFEDD5]' : 'border-[#E8DFCB] bg-white text-charcoal/45'}`}>
+          <AlertTriangle size={15} />Low stock<span className={`rounded-full px-1.5 text-[11px] font-bold ${only === 'low' ? 'bg-white/25' : 'bg-white'}`}>{loading ? '-' : lowAll}</span>
+        </button>
+        <button type="button" aria-pressed={only === 'expired'} disabled={!expiredAll} onClick={() => setOnly((v) => (v === 'expired' ? '' : 'expired'))}
+          className={`inline-flex h-11 items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold transition-colors disabled:cursor-default ${only === 'expired' ? 'border-[#8C3B2E] bg-[#8C3B2E] text-white' : expiredAll ? 'border-[#8C3B2E]/30 bg-[#8C3B2E]/8 text-[#8C3B2E] hover:bg-[#8C3B2E]/15' : 'border-[#E8DFCB] bg-white text-charcoal/45'}`}>
+          <CalendarX size={15} />Expired<span className={`rounded-full px-1.5 text-[11px] font-bold ${only === 'expired' ? 'bg-white/25' : 'bg-white'}`}>{loading ? '-' : expiredAll}</span>
+        </button>
+      </section>
+
+      <div role="tablist" aria-label="Stock tabs" className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
+        {tabCards.map((t) => <TabCard key={t.key} icon={TAB_ICON[t.key]} label={t.label} value={loading ? '...' : t.value} sub={t.sub} alert={t.alert} active={!everywhere && tab === t.key} onClick={() => openTab(t.key)} />)}
+      </div>
+
       <ErrorText>{error}</ErrorText>
       {lastMove && (
         <div role="status" className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
@@ -209,37 +261,75 @@ export default function Stocks() {
               <>
                 <p className="mt-1">Its {lastMove.components.length} components moved with it by the formula:</p>
                 <ul className="mt-0.5 space-y-0.5">{lastMove.components.map((c) => <li key={c.code}><b className="font-mono">{c.code}</b> {c.name !== c.code ? `${c.name} ` : ''}<b>{signed(c)}</b>, now {num(c.now)} {c.unit}</li>)}</ul>
-                {tab !== 'component' && <button type="button" className="mt-1 font-semibold underline" onClick={() => { setQuery(''); setTab('component'); }}>See them in Components</button>}
+                {(everywhere || tab !== 'component') && <button type="button" className="mt-1 font-semibold underline" onClick={() => openTab('component')}>See them in Components</button>}
               </>
             )}
           </div>
           <button type="button" aria-label="Close this message" className="rounded p-1 hover:bg-emerald-100" onClick={() => setLastMove(null)}><X size={14} /></button>
         </div>
       )}
-      <div className="relative min-w-0 sm:max-w-xs"><Search size={16} className="absolute left-3 top-2.5 text-charcoal/45" /><input className={`${poInput} !pl-9`} placeholder="Code or name" aria-label="Search by code or name" value={query} onChange={(e) => setQuery(e.target.value)} /></div>
-      {tab === 'formula' ? (items === null ? <p className="p-6 text-center text-sm text-charcoal/55">Loading...</p> : <FormulaTab items={all} query={query} canEdit={canEditFormula} onChanged={load} />) : (
+
+      {everywhere ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-1">
+          <p className="text-sm font-bold text-charcoal">{rows.length} {rows.length === 1 ? 'item' : 'items'} in all tabs{q ? <> for "<span className="font-mono">{query.trim()}</span>"</> : ''}{only ? ` · ${only === 'low' ? 'low stock' : 'expired'} only` : ''}</p>
+          <p className="text-xs text-charcoal/60">{['component', 'medicine', 'packing'].map((key) => `${KIND_LABEL[key]} ${rows.filter((i) => i.kind === key).length}`).join(' · ')}</p>
+          <button type="button" className="ml-auto text-sm font-semibold text-sage underline" onClick={() => { setQuery(''); setOnly(''); }}>Clear and go back to {TABS.find(([k]) => k === tab)[1]}</button>
+        </div>
+      ) : <p className="px-1 text-sm text-charcoal/65">{TAB_HINT[tab]}</p>}
+
+      {tab === 'formula' && !everywhere ? (loading ? <p className="p-6 text-center text-sm text-charcoal/55">Loading...</p> : <FormulaTab items={all} focusId={formulaFocus} canEdit={canEditFormula} onChanged={load} />) : (
         <div className="overflow-x-auto rounded-[14px] border border-[#E8DFCB] bg-white">
-          <table className="w-full text-sm"><thead className="bg-[#FBF7ED] text-[10.5px] font-bold uppercase tracking-wide text-charcoal/60"><tr><th className="px-3 py-2 text-left">Item</th><th className="px-3 py-2 text-right">In stock</th><th className="px-3 py-2 text-right">Min</th>{tab === 'medicine' && <th className="px-3 py-2 text-left">Formula</th>}{tab === 'component' && <th className="px-3 py-2 text-left">Used in</th>}{tab !== 'component' && <th className="px-3 py-2 text-left">Bottles</th>}<th className="px-3 py-2 text-left">Batch / expiry</th>{tab === 'medicine' && <th className="px-3 py-2 text-left">Conversion</th>}<th className="px-3 py-2" /></tr></thead>
+          <table className="w-full text-sm">
+            <thead className="bg-[#FBF7ED] text-[10.5px] font-bold uppercase tracking-wide text-charcoal/60"><tr><th className="px-4 py-2.5 text-left">Item</th><th className="px-3 py-2.5 text-right">In stock</th><th className="px-3 py-2.5 text-left">Status</th><th className="px-3 py-2.5 text-left">{everywhere ? 'Details' : tab === 'component' ? 'Used in' : tab === 'medicine' ? 'Formula & bottles' : 'Bottles'}</th><th className="px-3 py-2.5 text-left">Batch / expiry</th><th className="px-4 py-2.5" /></tr></thead>
             <tbody>
-              {items === null ? <tr><td colSpan={columns} className="p-6 text-center text-charcoal/55">Loading...</td></tr>
-                : !rows.length ? <tr><td colSpan={columns} className="p-6 text-center text-charcoal/55">{inTab.length ? 'Nothing matches the search.' : `No ${TAB_ITEM[tab]}s yet. Use "New ${TAB_ITEM[tab]}" to add the first one.`}</td></tr>
-                  : rows.map((i) => (
-                    <tr key={i.id} className={`border-t border-[#F0E8D8] ${recent.has(i.code) ? 'bg-emerald-50/70' : i.low ? 'bg-[#FFF7ED]' : ''}`}>
-                      <td className="px-3 py-2"><b className="font-mono">{i.code}</b><div className="text-xs text-charcoal/60">{i.name}{i.nameHindi ? ` · ${i.nameHindi}` : ''}</div></td>
-                      <td className="px-3 py-2 text-right"><span className="font-mono font-bold">{num(i.currentStock)} {i.unit}</span>{i.low && <div className="text-[10px] font-bold text-[#C2410C]">LOW</div>}{recent.has(i.code) && <div className={`text-[11px] font-bold ${recent.get(i.code).delta < 0 ? 'text-[#8C3B2E]' : 'text-emerald-700'}`}>{signed(recent.get(i.code))} just now</div>}<div className="ml-auto mt-1 h-1.5 w-24 overflow-hidden rounded-full bg-[#EFE3CF]" title="Stock against twice the minimum level"><div className={`h-full rounded-full ${i.low ? 'bg-[#F97316]' : 'bg-[#2F8F5B]'}`} style={{ width: `${Math.max(4, Math.min(100, Number(i.minLevel) > 0 ? (Number(i.currentStock) / (Number(i.minLevel) * 2)) * 100 : 100))}%` }} /></div></td>
-                      <td className="px-3 py-2 text-right font-mono text-charcoal/60">{num(i.minLevel)}</td>
-                      {tab === 'medicine' && <td className="px-3 py-2 text-xs">{i.formula ? <button type="button" className="text-left" onClick={() => { setQuery(i.code); setTab('formula'); }}><Badge tone="teal"><FlaskConical size={11} />{i.formula.ingredients.length} components</Badge><span className="mt-0.5 block text-charcoal/60">components enough for {num(i.formula.canMake)} {i.unit}</span></button> : <span className="text-charcoal/45">On its own</span>}</td>}
-                      {tab === 'component' && <td className="px-3 py-2 text-xs text-charcoal/70">{i.usedIn?.length ? i.usedIn.map((m) => nameOf.get(m.id) || m.code).join(', ') : <span className="text-charcoal/35">-</span>}</td>}
-                      {tab !== 'component' && <td className="px-3 py-2 text-xs"><BottleCell b={i.bottles} /></td>}
-                      <td className="px-3 py-2 text-xs">{i.batchNo || '-'}{i.expiryDate ? <div className={i.expired ? 'font-semibold text-[#8C3B2E]' : ''}>{day(i.expiryDate)}{i.expired ? ' (expired)' : ''}</div> : null}</td>
-                      {tab === 'medicine' && <td className="px-3 py-2 text-xs text-charcoal/60">{i.gramsPerSpoon ? `${i.gramsPerSpoon} g/spoon` : ''}{i.dropsPerMl ? `${i.dropsPerMl} drops/ml` : ''}{!i.gramsPerSpoon && !i.dropsPerMl && (i.unit === 'g' || i.unit === 'ml') && ['SHIVA-LEH', 'BUDDHI-GHRIT'].includes(i.code) ? <span className="text-amber-800">pending</span> : ''}</td>}
-                      <td className="px-3 py-2"><div className="flex justify-end gap-1"><Button size="sm" onClick={() => setMoving(i)}><Plus size={13} />Stock</Button><Button size="sm" variant="outline" onClick={() => { setEditing(i); setItemOpen(true); }}>Edit</Button><Button size="sm" variant="ghost" aria-label={`Ledger of ${i.code}`} title="Ledger" onClick={() => setLedgerOf(i)}><History size={13} /></Button>{canDelete && <Button size="sm" variant="ghost" aria-label={`Delete ${i.code}`} title="Delete" onClick={() => remove(i)}><Trash2 size={13} className="text-[#8C3B2E]" /></Button>}</div></td>
-                    </tr>
-                  ))}
-            </tbody></table>
+              {loading ? <tr><td colSpan={6} className="p-8 text-center text-charcoal/55">Loading...</td></tr>
+                : !rows.length ? <tr><td colSpan={6} className="p-8 text-center text-charcoal/55">{everywhere ? 'Nothing in any tab matches. Check the spelling, or search by the code.' : `No ${TAB_ITEM[tab]}s yet. Use "New ${TAB_ITEM[tab]}" to add the first one.`}</td></tr>
+                  : rows.map((i) => {
+                    const mark = recent.get(i.code);
+                    const bar = Math.max(4, Math.min(100, Number(i.minLevel) > 0 ? (Number(i.currentStock) / (Number(i.minLevel) * 2)) * 100 : 100));
+                    return (
+                      <tr key={i.id} className={`border-t border-[#F0E8D8] align-top transition-colors hover:bg-[#FBF7ED]/70 ${mark ? 'bg-emerald-50/70' : ''}`}>
+                        <td className="px-4 py-3">
+                          <b className="text-[13.5px] text-charcoal">{i.name}</b>{i.nameHindi ? <span className="text-charcoal/60"> · {i.nameHindi}</span> : null}
+                          <span className="mt-0.5 flex flex-wrap items-center gap-1.5"><span className="font-mono text-[11px] text-charcoal/55">{i.code}</span>{everywhere && <span className="rounded bg-[#F3EEE2] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-charcoal/60">{KIND_LABEL[i.kind]}</span>}</span>
+                        </td>
+                        <td className="px-3 py-3 text-right">
+                          <span className="whitespace-nowrap font-mono text-[14px] font-bold text-charcoal">{num(i.currentStock)} <span className="text-[12px] font-semibold text-charcoal/60">{i.unit}</span></span>
+                          <div className="ml-auto mt-1 h-1.5 w-24 overflow-hidden rounded-full bg-[#EFE3CF]" title="Stock against twice the minimum level"><div className={`h-full rounded-full ${i.low ? 'bg-[#F97316]' : 'bg-[#2F8F5B]'}`} style={{ width: `${bar}%` }} /></div>
+                          <span className="mt-0.5 block text-[11px] text-charcoal/50">min {num(i.minLevel)}</span>
+                        </td>
+                        <td className="px-3 py-3">
+                          <div className="flex flex-col items-start gap-1">
+                            {i.expired ? <Badge tone="danger">Expired</Badge> : i.low ? <Badge tone="orange">Low</Badge> : <Badge tone="green">OK</Badge>}
+                            {mark && <span className={`text-[11px] font-bold ${mark.delta < 0 ? 'text-[#8C3B2E]' : 'text-emerald-700'}`}>{signed(mark)} just now</span>}
+                          </div>
+                        </td>
+                        <td className="px-3 py-3 text-xs">
+                          {i.kind === 'component' && (i.usedIn?.length
+                            ? <div className="flex flex-wrap gap-1">{i.usedIn.map((m) => <button key={m.id} type="button" title={`Open the formula of ${m.name}`} onClick={() => openFormula(m.id)} className="inline-flex items-center gap-1 rounded-full bg-[#E9EFE9] px-2 py-0.5 text-[11px] font-bold text-sage hover:bg-sage/25"><FlaskConical size={11} />{m.name}</button>)}</div>
+                            : <span className="text-charcoal/45">Not in any formula</span>)}
+                          {i.kind === 'medicine' && (
+                            <div className="space-y-1">
+                              {i.formula
+                                ? <button type="button" className="text-left" title="Open its formula" onClick={() => openFormula(i.id)}><Badge tone="teal"><FlaskConical size={11} />{i.formula.ingredients.length} components</Badge><span className="mt-0.5 block text-charcoal/60">components enough for {num(i.formula.canMake)} {i.unit}</span></button>
+                                : <span className="text-charcoal/45">On its own (no formula)</span>}
+                              {i.bottles && <div className="text-charcoal/75"><BottleCell b={i.bottles} /></div>}
+                              {(i.gramsPerSpoon || i.dropsPerMl) && <p className="text-charcoal/60">{i.gramsPerSpoon ? `${i.gramsPerSpoon} g per spoon` : ''}{i.gramsPerSpoon && i.dropsPerMl ? ' · ' : ''}{i.dropsPerMl ? `${i.dropsPerMl} drops per ml` : ''}</p>}
+                              {!i.gramsPerSpoon && !i.dropsPerMl && (i.unit === 'g' || i.unit === 'ml') && ['SHIVA-LEH', 'BUDDHI-GHRIT'].includes(i.code) && <p className="text-amber-800">conversion pending</p>}
+                            </div>
+                          )}
+                          {i.kind === 'packing' && <BottleCell b={i.bottles} />}
+                        </td>
+                        <td className="px-3 py-3 text-xs">{i.batchNo || <span className="text-charcoal/35">-</span>}{i.expiryDate ? <div className={i.expired ? 'font-semibold text-[#8C3B2E]' : 'text-charcoal/60'}>{day(i.expiryDate)}{i.expired ? ' (expired)' : ''}</div> : null}</td>
+                        <td className="px-4 py-3"><div className="flex justify-end gap-1"><Button size="sm" onClick={() => setMoving(i)}><Plus size={13} />Stock</Button><Button size="sm" variant="outline" onClick={() => { setEditing(i); setItemOpen(true); }}>Edit</Button><Button size="sm" variant="ghost" aria-label={`Ledger of ${i.code}`} title="Ledger" onClick={() => setLedgerOf(i)}><History size={13} /></Button>{canDelete && <Button size="sm" variant="ghost" aria-label={`Delete ${i.code}`} title="Delete" onClick={() => remove(i)}><Trash2 size={13} className="text-[#8C3B2E]" /></Button>}</div></td>
+                      </tr>
+                    );
+                  })}
+            </tbody>
+          </table>
         </div>
       )}
-      <ItemModal open={itemOpen} item={editing} kind={kind} onClose={() => setItemOpen(false)} onSaved={saved} />
+      <ItemModal open={itemOpen} item={editing} kind={editing?.kind || kind} onClose={() => setItemOpen(false)} onSaved={saved} />
       <MoveModal open={Boolean(moving)} item={moving} onClose={() => setMoving(null)} onSaved={moved} />
       <Drawer open={Boolean(ledgerOf)} onClose={() => setLedgerOf(null)} title={ledgerOf?.kind ? `${TABS.find(([k]) => k === ledgerOf.kind)[1]} ledger` : `Ledger · ${ledgerOf?.code || ''}`}>
         {ledger === null ? <p className="py-6 text-center text-sm text-charcoal/55">Loading...</p> : !ledger.length ? <p className="py-6 text-center text-sm text-charcoal/55">No movements yet.</p> : (

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { FlaskConical, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { FlaskConical, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import api from '../../api/axios.js';
 import Button from '../ui/Button.jsx';
 import Badge from '../ui/Badge.jsx';
@@ -65,10 +65,14 @@ function FormulaEditor({ medicine, components, onSaved, onCancel }) {
 }
 
 // Combined Formulation tab of the Stocks page: every medicine, whether it has a formula, and the formula itself.
-export default function FormulaTab({ items, query, canEdit, onChanged }) {
+// `focusId`: the medicine to open (asked for from another tab).
+export default function FormulaTab({ items, focusId = '', canEdit, onChanged }) {
   const medicines = useMemo(() => items.filter((i) => i.kind === 'medicine'), [items]);
   const components = useMemo(() => items.filter((i) => i.kind === 'component'), [items]);
-  const [selectedId, setSelectedId] = useState('');
+  const [selectedId, setSelectedId] = useState(focusId);
+  useEffect(() => { if (focusId) setSelectedId(focusId); }, [focusId]);
+  // Finds a medicine in this list only (the search on top of the page looks through every tab).
+  const [query, setQuery] = useState('');
   const [editing, setEditing] = useState(false);
   const [tryQty, setTryQty] = useState('');
   const [error, setError] = useState('');
@@ -92,6 +96,8 @@ export default function FormulaTab({ items, query, canEdit, onChanged }) {
   const amount = Number(tryQty) > 0 ? Number(tryQty) : f?.per;
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[280px_minmax(0,1fr)]">
+      <div className="min-w-0">
+      <div className="relative mb-2"><Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-charcoal/45" /><input className={`${poInput} !pl-9`} placeholder="Find a medicine" aria-label="Find a medicine in this list" value={query} onChange={(e) => setQuery(e.target.value)} /></div>
       <ul className="max-h-[70vh] space-y-1.5 overflow-auto">
         {!list.length && <li className="rounded-lg border border-dashed border-cardline p-3 text-center text-sm text-charcoal/55">No medicine matches the search.</li>}
         {list.map((m) => (
@@ -103,6 +109,7 @@ export default function FormulaTab({ items, query, canEdit, onChanged }) {
           </li>
         ))}
       </ul>
+      </div>
       {medicine && (
         <section className="min-w-0 space-y-3 rounded-[14px] border border-[#E8DFCB] bg-white p-4">
           {notice && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">{notice}</p>}
