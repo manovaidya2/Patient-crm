@@ -132,8 +132,9 @@ export const navItems = [
   { to: '/admin/concern-library', icon: BookOpen, label: 'Concern Library', roles: [ROLES.ADMIN, ROLES.MANAGER, ROLES.ASSISTANT_DOCTOR], group: 'care' },
   { to: '/admin/patient-360', icon: Contact, label: 'Patient 360°', roles: [ROLES.ADMIN, ROLES.MANAGER, ROLES.DOCTOR, ROLES.ASSISTANT_DOCTOR, ROLES.POST_COUNSELOR] },
   { to: '/admin/pcc-report', icon: BarChart3, label: 'PCC Report', roles: [ROLES.ADMIN, ROLES.MANAGER, ROLES.DOCTOR], group: 'care' },
-  // The PCC's own numbers (the same page, their row only).
-  { to: '/admin/pcc-report', icon: BarChart3, label: 'My Report', roles: [ROLES.ASSISTANT_DOCTOR], group: 'care' },
+  // The PCC's own numbers (the same page, their row only). The Manager covers the PCCs but has "PCC Report" (every
+  // PCC) on this same page, so this second link to it is hidden for the Manager.
+  { to: '/admin/pcc-report', icon: BarChart3, label: 'My Report', roles: [ROLES.ASSISTANT_DOCTOR], hiddenFor: [ROLES.MANAGER], group: 'care' },
   { to: '/admin/inactive-patients', icon: UserX, label: 'Inactive Patients', roles: [ROLES.ADMIN, ROLES.DOCTOR, ROLES.POST_COUNSELOR] },
   { to: '/admin/post-counseling-patients', icon: UserCheck, label: 'Post Counseling Patients', roles: [ROLES.ADMIN, ROLES.POST_COUNSELOR, ROLES.DOCTOR, ROLES.MANAGER], group: 'postcounselling' },
   { to: '/admin/post-counseling-done', icon: ClipboardCheck, label: 'Post Counseling Done', roles: [ROLES.ADMIN, ROLES.POST_COUNSELOR, ROLES.DOCTOR, ROLES.MANAGER], group: 'postcounselling' },
@@ -348,9 +349,11 @@ const Sidebar = ({ mobile = false, onClose }) => {
   const location = useLocation();
   const taskCounts = useTaskCounts(`${user?.role}|${location.pathname}`);
   const canSeeAdviceCount = isAdminLike(user) || user?.role === ROLES.DOCTOR;
+  // One link per page: two items with the same address would be drawn with the same key, and the menu then leaves
+  // stray copies of that row behind every time it opens or closes. The first one listed is kept.
   const roleItems = navItems.filter(
     (item) => canSeeNavItem(item, user?.role)
-  );
+  ).filter((item, index, list) => list.findIndex((other) => other.to === item.to) === index);
   // Some roles want their daily pages first; everything else follows in the usual order.
   const firstPages = ROLE_FIRST_PAGES[user?.role] || [];
   const rank = (item) => { const at = firstPages.indexOf(item.to); return at === -1 ? firstPages.length : at; };
