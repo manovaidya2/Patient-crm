@@ -151,6 +151,7 @@ export const navItems = [
   { to: '/admin/medicine-requests', icon: Pill, label: 'Medicine Requests', roles: [ROLES.ADMIN, ROLES.DOCTOR, ROLES.MEDICINE_DEPARTMENT], group: 'medicine' },
   { to: '/admin/medicine-jobs', icon: ListOrdered, label: 'Fulfilment Queue', roles: [ROLES.ADMIN, ROLES.DOCTOR, ROLES.MEDICINE_DEPARTMENT, ROLES.IN_TRANSIT, ROLES.ASSISTANT_DOCTOR], group: 'medicine' },
   { to: '/admin/stocks', icon: Boxes, label: 'Stocks', roles: [ROLES.ADMIN, ROLES.DOCTOR, ROLES.MEDICINE_DEPARTMENT], group: 'medicine' },
+  { to: '/admin/medicine-use', icon: ClipboardCheck, label: 'Daily Medicine Use', roles: [ROLES.ADMIN, ROLES.DOCTOR, ROLES.MEDICINE_DEPARTMENT], group: 'medicine' },
   { to: '/admin/formulation-master', icon: FlaskConical, label: 'Formulation Master', roles: [ROLES.ADMIN, ROLES.DOCTOR], group: 'medicine' },
   { to: '/admin/medicine-made', icon: PackageCheck, label: 'Medicine Made', roles: [ROLES.ADMIN, ROLES.DOCTOR, ROLES.MEDICINE_DEPARTMENT], group: 'medicine' },
   { to: '/admin/medicine-inventory', icon: Warehouse, label: 'Medicine Inventory', roles: [ROLES.ADMIN], group: 'medicine' },

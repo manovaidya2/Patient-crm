@@ -127,6 +127,7 @@ app.use('/api/purchase-orders', require('./src/routes/purchaseOrderRoutes'));
 // Digital purchase order: the parent's public link (no login) and the signature for staff.
 app.use('/api/digital-po', require('./src/routes/digitalPoRoutes'));
 app.use('/api/stocks', require('./src/routes/stockRoutes'));
+app.use('/api/medicine-use', require('./src/routes/medicineUseRoutes'));
 app.use('/api/control-room', require('./src/routes/controlRoomRoutes'));
 app.use('/api/medicine-jobs', require('./src/routes/medicineJobRoutes'));
 app.use('/api/treatment-papers', require('./src/routes/treatmentPaperRoutes'));

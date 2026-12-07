@@ -46,6 +46,7 @@ const PurchaseOrders = lazy(() => import('./pages/admin/PurchaseOrders.jsx'));
 const MedicineJobs = lazy(() => import('./pages/admin/MedicineJobs.jsx'));
 const MedicineJobPage = lazy(() => import('./pages/admin/MedicineJob.jsx'));
 const Stocks = lazy(() => import('./pages/admin/Stocks.jsx'));
+const MedicineUse = lazy(() => import('./pages/admin/MedicineUse.jsx'));
 const FormulationMasterPage = lazy(() => import('./pages/admin/FormulationMaster.jsx'));
 const MyDay = lazy(() => import('./pages/admin/MyDay.jsx'));
 const TeamPendingPage = lazy(() => import('./pages/admin/TeamPendingPage.jsx'));
@@ -191,6 +192,7 @@ function App() {
         <Route path="exception-payments" element={<ProtectedRoute roles={[ROLES.DOCTOR, ROLES.ADMIN]}><ExceptionPayments /></ProtectedRoute>} />
         <Route path="medicine-jobs/:id" element={<ProtectedRoute roles={MEDICINE_JOB_ROLES}><MedicineJobPage /></ProtectedRoute>} />
         <Route path="stocks" element={<ProtectedRoute roles={STOCK_ROLES}><Stocks /></ProtectedRoute>} />
+        <Route path="medicine-use" element={<ProtectedRoute roles={STOCK_ROLES}><MedicineUse /></ProtectedRoute>} />
         <Route path="my-day" element={<ProtectedRoute roles={ADMIN_LAYOUT_ROLES}><MyDay /></ProtectedRoute>} />
         <Route path="team-pending" element={<ProtectedRoute roles={[ROLES.ADMIN, ROLES.MANAGER]}><TeamPendingPage /></ProtectedRoute>} />
         <Route path="formulation-master" element={<ProtectedRoute roles={FORMULATION_ROLES}><FormulationMasterPage /></ProtectedRoute>} />
