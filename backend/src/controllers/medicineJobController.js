@@ -23,6 +23,7 @@ const { getMaster } = require('../utils/formulationMasterStore');
 const { emitMedicineJobChanged } = require('../realtime/salesSheetSocket');
 const { moveStock } = require('./stockController');
 const { linkNewMedicines, NEW_MEDICINE_OPENING } = require('../utils/newSheetStock');
+const { attachStockFormulas } = require('../utils/stockFormula');
 const { DAY_MS, FOLLOWUP_STATUSES, releaseView } = require('../utils/medicineRelease');
 const { releasePaymentReview } = require('../utils/releasePaymentReview');
 const { phasePurchaseOrders } = require('../utils/poPayment');
@@ -151,10 +152,13 @@ const sheetFor = async (job) => {
 const applyFormulation = async (job, sheet) => {
   const hasSupply = job.ageBand && job.supplyPlan && job.supplyPart;
   const formulation = sheet !== undefined ? sheet : (hasSupply ? await sheetFor(job) : null);
+  // A medicine with a formula in Stocks (Combined Formulation) gets its components on the sheet; they are drawn with it.
+  const formulaNotes = formulation ? await attachStockFormulas(formulation) : [];
   job.formulation = formulation;
   job.markModified('formulation');
   job.chits = formulation ? chitsFor(formulation, job.patientName) : [];
-  job.consumption = formulation ? stockNeeds(formulation).map((n) => ({ code: n.code, name: n.name, unit: n.unit, planned: n.qty, actual: null, txId: null })) : [];
+  job.consumption = formulation ? stockNeeds(formulation).map((n) => ({ code: n.code, name: n.name, unit: n.unit, planned: n.qty, actual: null, txId: null, ...(n.formulaOf ? { for: n.for, formulaOf: n.formulaOf } : {}) })) : [];
+  return formulaNotes;
 };
 
 // @route PATCH /api/medicine-jobs/:id/formulation   body: { lines: [{ key, qty, dose, containers, packed, components:[{code, qty}] }], note }
@@ -193,10 +197,11 @@ const editFormulation = asyncHandler(async (req, res) => {
   if (!changed.length && !dropped.length) fail('Nothing was changed');
   // A new medicine not in Stocks is added there (100 units) and linked, so preparation draws it like the rest.
   const linked = await linkNewMedicines(sheet, { user: req.user, job });
-  await applyFormulation(job, sheet);
+  const formulaNotes = await applyFormulation(job, sheet);
   // A medicine only moved down by one (a medicine added at its serial number) says so.
   const what = (l) => (l.edited && l.edited !== before.find((b) => b.key === l.key)?.edited ? l.edited.changes.join(', ') : `now number ${l.displayNumber}`);
   event(job, req.user, 'Formulation sheet corrected', `${[...changed.map((l) => `${l.name}: ${what(l)}`), ...dropped.map((l) => `${l.name}: removed`)].join(' | ')}${note ? ` - ${note}` : ''}`);
+  if (formulaNotes.length) event(job, req.user, 'Formula from Stocks put on the sheet', formulaNotes.join(' | '));
   linked.forEach((l) => event(job, req.user, l.created ? 'New medicine added to Stocks' : 'Medicine linked to Stocks', l.created ? `${l.name}: added to Stocks as ${l.code} with ${NEW_MEDICINE_OPENING} units` : `${l.name}: drawn from ${l.code}`));
   await job.save();
   await respond(res, job);
@@ -574,7 +579,7 @@ const completeStage = asyncHandler(async (req, res) => {
     for (const p of planned) {
       if (p.actual === 0) { p.line.actual = 0; continue; }
       // eslint-disable-next-line no-await-in-loop
-      const tx = await moveStock(p.item, { type: 'consume', quantity: p.actual, delta: -p.actual, user: req.user, refType: 'job', job: job._id, ref: `${job.poNumber || job.requestId} ${job.patientName}`, note: `Preparation for ${job.patientName} Phase ${job.phase}` });
+      const tx = await moveStock(p.item, { type: 'consume', quantity: p.actual, delta: -p.actual, user: req.user, refType: 'job', job: job._id, ref: `${job.poNumber || job.requestId} ${job.patientName}`, note: `Preparation for ${job.patientName} Phase ${job.phase}`, via: p.line.formulaOf ? `${p.line.for} (formula of ${p.line.formulaOf})` : '' });
       p.line.actual = p.actual; p.line.txId = tx._id; p.line.unit = p.item.unit;
     }
     outside.forEach((o) => job.consumption.push(o));
@@ -706,7 +711,7 @@ const revertJob = asyncHandler(async (req, res) => {
   const returnStock = async (line) => {
     const item = await StockItem.findOne(stockCodeQuery([line.code]));
     if (!item) return;
-    await moveStock(item, { type: 'return', quantity: line.actual, delta: Number(line.actual), user: req.user, refType: 'job', job: job._id, ref: `${job.poNumber || job.requestId} ${job.patientName}`, note: `Preparation reverted by ${req.user.role} for ${job.patientName} Phase ${job.phase}` });
+    await moveStock(item, { type: 'return', quantity: line.actual, delta: Number(line.actual), user: req.user, refType: 'job', job: job._id, ref: `${job.poNumber || job.requestId} ${job.patientName}`, note: `Preparation reverted by ${req.user.role} for ${job.patientName} Phase ${job.phase}`, via: line.formulaOf ? `${line.for} (formula of ${line.formulaOf})` : '' });
   };
   const { revertJobTo } = require('../utils/revertFlow');
   ensureSupplyRound(phaseEntry, req.user, now);

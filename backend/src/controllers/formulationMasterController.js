@@ -2,8 +2,10 @@ const FormulationMaster = require('../models/FormulationMaster');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { ROLES, isAdminLike } = require('../constants/roles');
 const { AGE_BANDS, SUPPLY_OPTIONS } = require('../constants/supplyPlans');
-const { BANDS, MASTER_ITEMS, MASTER_DOSES, SPLIT_DAYS, PENDING_KEYS, defaultMasterFor, normalizeMaster, formulationFor } = require('../constants/formulationMaster');
+const { BANDS, MASTER_ITEMS, MASTER_DOSES, SPLIT_DAYS, PENDING_KEYS, STOCK, defaultMasterFor, normalizeMaster, formulationFor } = require('../constants/formulationMaster');
 const { getMaster, masterFromDoc } = require('../utils/formulationMasterStore');
+const { stockCodeMap } = require('../utils/stockCodes');
+const stockFormula = require('../utils/stockFormula');
 
 // Only the admin and the doctor open the master; jobs read it internally to build their sheets.
 const MASTER_EDIT_ROLES = [ROLES.ADMIN, ROLES.DOCTOR];
@@ -11,9 +13,27 @@ const MASTER_VIEW_ROLES = MASTER_EDIT_ROLES;
 const fail = (message, statusCode = 400) => { throw Object.assign(new Error(message), { statusCode }); };
 const clean = (v, max = 500) => String(v ?? '').trim().slice(0, max);
 
-// Every supply sheet of a band, built from its current master (what a new job would get).
-const sheetsOf = (master) => Object.fromEntries(SUPPLY_OPTIONS.map((o) => [o.key, formulationFor({ ageBand: master.ageBand, plan: o.plan, part: o.part }, master)]));
-const bandView = (master) => ({ ...master, label: AGE_BANDS[master.ageBand], defaults: defaultMasterFor(master.ageBand), sheets: sheetsOf(master) });
+// The master says how much of each medicine an age group gets. What a medicine is made of is set once, in Stocks
+// (Combined Formulation); here it is only shown: which Stocks item each master item is drawn from and how.
+const ITEM_STOCK_CODE = { ghrit: STOCK.MEDHYA_GHRIT, shivaLeh: STOCK.SHIVA_LEH, ra: STOCK.RA, ry33: STOCK.RY33, ry19: STOCK.RY19, ch014: STOCK.CH014, ch071: STOCK.CH071, sirup: STOCK.SIRUP, nasya: STOCK.NASYA, oil: STOCK.OIL };
+const loadStock = async () => (stockFormula.db.ready() ? require('../models/StockItem').find({ deletedAt: null, isActive: { $ne: false } }).select('code codeAliases name kind unit gramsPerSpoon dropsPerMl formula').lean() : []);
+const stockInfoOf = (stock) => {
+  const byCode = stockCodeMap(stock);
+  return Object.fromEntries(MASTER_ITEMS.map((i) => {
+    const code = i.code || ITEM_STOCK_CODE[i.key] || '';
+    const item = code ? byCode.get(code) : null;
+    return [i.key, !code ? { code: '', mode: 'none' } : !item ? { code, mode: 'missing' } : stockFormula.hasFormula(item) ? { code: item.code, mode: 'formula', components: item.formula.ingredients.length } : { code: item.code, mode: 'direct' }];
+  }));
+};
+
+// Every supply sheet of a band, built from its current master (what a new job would get), with the components of the
+// medicines that have a formula in Stocks.
+const sheetsOf = (master, stock = []) => Object.fromEntries(SUPPLY_OPTIONS.map((o) => {
+  const sheet = formulationFor({ ageBand: master.ageBand, plan: o.plan, part: o.part }, master);
+  if (sheet && stock.length) stockFormula.attachFormulas(sheet, stock);
+  return [o.key, sheet];
+}));
+const bandView = (master, stock = []) => ({ ...master, label: AGE_BANDS[master.ageBand], defaults: defaultMasterFor(master.ageBand), sheets: sheetsOf(master, stock) });
 
 // Human-readable list of what changed between two masters (kept in history and on the job events).
 const diffMasters = (before, after) => {
@@ -29,8 +49,8 @@ const diffMasters = (before, after) => {
 
 // @route GET /api/formulation-master
 const listMasters = asyncHandler(async (req, res) => {
-  const bands = await Promise.all(BANDS.map((b) => getMaster(b)));
-  res.json({ success: true, bands: bands.map(bandView), items: MASTER_ITEMS, doses: MASTER_DOSES, splitDays: SPLIT_DAYS, pendingKeys: PENDING_KEYS, supplyOptions: SUPPLY_OPTIONS, canEdit: isAdminLike(req.user) || MASTER_EDIT_ROLES.includes(req.user.role) });
+  const [bands, stock] = await Promise.all([Promise.all(BANDS.map((b) => getMaster(b))), loadStock()]);
+  res.json({ success: true, bands: bands.map((b) => bandView(b, stock)), stockInfo: stockInfoOf(stock), items: MASTER_ITEMS, doses: MASTER_DOSES, splitDays: SPLIT_DAYS, pendingKeys: PENDING_KEYS, supplyOptions: SUPPLY_OPTIONS, canEdit: isAdminLike(req.user) || MASTER_EDIT_ROLES.includes(req.user.role) });
 });
 
 // Saves the given values as the new version of a band (used by update and reset).
@@ -54,7 +74,7 @@ const updateMaster = asyncHandler(async (req, res) => {
   if (!note) fail('Write why the master is being changed (e.g. the doctor\'s instruction or the document it follows)');
   const values = normalizeMaster(req.body || {}, ageBand);
   const { master, changes } = await saveBand({ ageBand, values, note, user: req.user });
-  res.json({ success: true, band: bandView(master), changes });
+  res.json({ success: true, band: bandView(master, await loadStock()), changes });
 });
 
 // @route POST /api/formulation-master/:ageBand/reset   body: { note }
@@ -64,7 +84,7 @@ const resetMaster = asyncHandler(async (req, res) => {
   if (!BANDS.includes(ageBand)) fail('Unknown age group', 404);
   const { quantities, doses, shivaLehSplit, tabletGrams, pendingNotes } = defaultMasterFor(ageBand);
   const { master, changes } = await saveBand({ ageBand, values: { quantities, doses, shivaLehSplit, tabletGrams, pendingNotes }, note: clean(req.body?.note) || 'Reset to the Formulation Master document values', user: req.user });
-  res.json({ success: true, band: bandView(master), changes });
+  res.json({ success: true, band: bandView(master, await loadStock()), changes });
 });
 
 module.exports = { MASTER_EDIT_ROLES, MASTER_VIEW_ROLES, listMasters, updateMaster, resetMaster, diffMasters, bandView };

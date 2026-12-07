@@ -149,6 +149,13 @@ function buildJobView(jobDoc, { stocks = [], payment = null, master = null, incl
     };
   });
   const stockByCode = stockCodeMap(stocks);
+  // The formula of a medicine (Combined Formulation), so "Add medicine" shows its components as soon as it is picked.
+  const stockById = new Map(stocks.map((s) => [String(s._id), s]));
+  const formulaOf = (s) => {
+    if (s.kind !== 'medicine' || !(Number(s.formula?.per) > 0) || !(s.formula.ingredients || []).length) return null;
+    const ingredients = s.formula.ingredients.map((g) => { const c = stockById.get(String(g.item)); return c ? { code: c.code, name: c.name, unit: c.unit, qty: Number(g.qty) } : null; }).filter(Boolean);
+    return ingredients.length ? { per: Number(s.formula.per), version: Number(s.formula.version || 1), ingredients } : null;
+  };
   const needs = job.formulation ? require('../constants/formulationMaster').stockNeeds(job.formulation) : [];
   const stockTable = needs.map((n) => {
     const item = stockByCode.get(n.code);
@@ -190,7 +197,7 @@ function buildJobView(jobDoc, { stocks = [], payment = null, master = null, incl
     // Sheet medicines with no Stocks item: picked (or made without Stocks) at preparation.
     unlinked: job.formulation ? require('../constants/formulationMaster').unlinkedLines(job.formulation) : [],
     // Items the sheet editor and the preparer can pick from.
-    stockOptions: stocks.map((s) => ({ code: s.code, name: s.name, unit: s.unit, available: Number(s.currentStock || 0), gramsPerSpoon: s.gramsPerSpoon || null, dropsPerMl: s.dropsPerMl || null })),
+    stockOptions: stocks.map((s) => ({ code: s.code, aliases: s.codeAliases || [], name: s.name, nameHindi: s.nameHindi || '', kind: s.kind || 'medicine', unit: s.unit, available: Number(s.currentStock || 0), gramsPerSpoon: s.gramsPerSpoon || null, dropsPerMl: s.dropsPerMl || null, components: s.kind === 'medicine' ? (s.formula?.ingredients || []).length : 0, formula: formulaOf(s) })),
     consumption: (job.consumption || []).map((c) => ({ ...c, txId: c.txId ? String(c.txId) : null })),
     // Chit numbers follow the sheet as it is now (a removed medicine leaves it and the rest count again).
     chits: (() => { const numbers = require('../constants/formulationMaster').sheetNumbers(job.formulation); const removed = new Set((job.formulation?.lines || []).filter((l) => l.removed).map((l) => l.key)); return (job.chits || []).filter((c) => !removed.has(c.itemKey)).map((c) => ({ ...c, chitNo: numbers.get(c.itemKey) ?? c.chitNo, confirmedAt: iso(c.confirmedAt) })); })(),

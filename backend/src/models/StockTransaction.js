@@ -16,6 +16,8 @@ const stockTransactionSchema = new mongoose.Schema(
     ref: { type: String, trim: true, default: '' },
     batchNo: { type: String, trim: true, default: '' },
     note: { type: String, trim: true, default: '' },
+    // On a component row: the medicine it moved with by its formula ("for 400 ml of GH-NM-1").
+    via: { type: String, trim: true, default: '' },
     byName: { type: String, trim: true, default: '' },
     byRole: { type: String, trim: true, default: '' },
   },

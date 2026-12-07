@@ -727,7 +727,7 @@ const stockReturner = (job, user) => async (line) => {
   const { moveStock } = require('./stockController');
   const item = await StockItem.findOne({ code: line.code });
   if (!item) return;
-  await moveStock(item, { type: 'return', quantity: line.actual, delta: Number(line.actual), user, refType: 'job', job: job._id, ref: `${job.poNumber || job.requestId} ${job.patientName}`, note: `Preparation reverted by admin for ${job.patientName} Phase ${job.phase}` });
+  await moveStock(item, { type: 'return', quantity: line.actual, delta: Number(line.actual), user, refType: 'job', job: job._id, ref: `${job.poNumber || job.requestId} ${job.patientName}`, note: `Preparation reverted by admin for ${job.patientName} Phase ${job.phase}`, via: line.formulaOf ? `${line.for} (formula of ${line.formulaOf})` : '' });
 };
 
 // Payments attached to the phase's other purchase orders: a revert on this PO never touches them.

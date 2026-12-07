@@ -1,6 +1,7 @@
 import { X } from 'lucide-react';
 
-const Drawer = ({ open, onClose, title, children, widthClass = 'max-w-sm' }) => {
+// `slide`: the panel comes in from the right edge (see .drawer-slide in index.css).
+const Drawer = ({ open, onClose, title, children, widthClass = 'max-w-sm', slide = false }) => {
   if (!open) return null;
 
   return (
@@ -10,7 +11,7 @@ const Drawer = ({ open, onClose, title, children, widthClass = 'max-w-sm' }) => 
         onClick={onClose}
         aria-hidden="true"
       />
-      <div role="dialog" aria-modal="true" aria-label={title} className={`app-dialog relative min-w-0 w-full ${widthClass} bg-offwhite-100 border-l border-cardline shadow-card h-full overflow-y-auto p-3.5 sm:p-6`}>
+      <div role="dialog" aria-modal="true" aria-label={title} className={`app-dialog relative min-w-0 w-full ${widthClass} ${slide ? 'drawer-slide' : ''} bg-offwhite-100 border-l border-cardline shadow-card h-full overflow-y-auto p-3.5 sm:p-6`}>
         <div className="flex items-start justify-between gap-3 mb-4 sm:mb-5">
           <h2 className="min-w-0 break-words font-display text-base sm:text-lg font-bold text-charcoal">{title}</h2>
           <button
