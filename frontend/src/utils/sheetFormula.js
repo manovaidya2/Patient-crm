@@ -7,6 +7,8 @@
 export const UNIT_SIZE = { g: ['mass', 1], kg: ['mass', 1000], mg: ['mass', 0.001], ml: ['volume', 1], litre: ['volume', 1000] };
 export const unitFactor = (from, to) => { if (from === to) return 1; const a = UNIT_SIZE[from]; const b = UNIT_SIZE[to]; return a && b && a[0] === b[0] ? a[1] / b[1] : null; };
 export const round3 = (v) => Math.round(v * 1000) / 1000;
+// Codes match loosely, as on the server: capitals, spaces, dashes, underscores and dots make no difference.
+export const codeKey = (code) => String(code ?? '').toUpperCase().replace(/[\s\-_.]+/g, '');
 export const hasFormula = (line) => Boolean(line?.formula && line.formulaComponents?.length);
 
 // The quantity the formula is applied to (the medicine's total can be more, when a component was raised).
@@ -44,7 +46,7 @@ export const sheetFactor = (unit, item) => (unit === item.unit ? 1
 // A medicine being added ("Add medicine") that has a formula in Stocks, as a sheet line: its components are worked
 // out right there from the quantity typed, before it is saved. Null when the picked item has no formula.
 export function addedFormulaLine(add, options) {
-  const item = add.stockCode ? options.find((o) => o.code === add.stockCode) : null;
+  const item = add.stockCode ? options.find((o) => codeKey(o.code) === codeKey(add.stockCode)) : null;
   if (!item?.formula) return null;
   const factor = sheetFactor(add.unit, item);
   if (factor == null) return { item, note: `The formula of ${item.code} is counted in ${item.unit}: choose a unit that can be turned into ${item.unit}, or its components will not come on the sheet.` };
@@ -62,10 +64,10 @@ const numberOr = (value, fallback) => (value !== undefined && value !== '' && va
 // Returns { rows, fresh } - fresh: medicines typed by name that are not in Stocks yet.
 export function sheetStockNeeds({ lines = [], draft = {}, adds = [], options = [] }) {
   const byCode = new Map();
-  options.forEach((o) => [o.code, ...(o.aliases || [])].forEach((c) => byCode.set(String(c).toUpperCase(), o)));
+  options.forEach((o) => [o.code, ...(o.aliases || [])].forEach((c) => { if (!byCode.has(codeKey(c))) byCode.set(codeKey(c), o); }));
   const needs = [];
   const fresh = [];
-  const push = (code, name, qty, unit, forName, formulaOf = '') => { if (code && qty > 0) needs.push({ code: String(code).toUpperCase(), name, qty: Number(qty), unit, for: forName, formulaOf }); };
+  const push = (code, name, qty, unit, forName, formulaOf = '') => { if (code && qty > 0) needs.push({ code: String(code).toUpperCase(), key: codeKey(code), name, qty: Number(qty), unit, for: forName, formulaOf }); };
 
   for (const l of lines) {
     const d = draft[l.key] || {};
@@ -104,7 +106,7 @@ export function sheetStockNeeds({ lines = [], draft = {}, adds = [], options = [
   // The same item used by several medicines is one row.
   const merged = new Map();
   for (const n of needs) {
-    const item = byCode.get(n.code) || null;
+    const item = byCode.get(n.key) || null;
     const key = item ? item.code : n.code;
     const row = merged.get(key) || { code: key, name: item?.name || n.name, kind: item?.kind || '', unit: n.unit, qty: 0, for: [], item, formulaOf: '' };
     // Two medicines can write the same item in different units; the first one's unit is shown.

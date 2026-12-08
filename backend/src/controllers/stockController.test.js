@@ -30,8 +30,9 @@ test('stock edit saves Code, Unit and all other details while retaining historic
   assert.equal(result.item.nameHindi, 'Hindi name');
   assert.equal(result.item.kind, 'medicine');
   assert.equal(result.item.minLevel, 15);
-  assert.equal(result.item.batchNo, 'B2');
-  assert.ok(result.item.expiryDate);
+  // Batch and expiry are not kept any more (taken out 2026-12-08): sent by an older page, they are ignored.
+  assert.equal(result.item.batchNo, undefined);
+  assert.equal(result.item.expiryDate, undefined);
   assert.equal(result.item.gramsPerSpoon, 4);
   assert.equal(result.item.dropsPerMl, 20);
   assert.equal(result.item.notes, 'Corrected');

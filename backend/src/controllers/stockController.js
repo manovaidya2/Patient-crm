@@ -5,6 +5,13 @@ const { asyncHandler } = require('../middleware/errorHandler');
 const { ROLES } = require('../constants/roles');
 const { bottleUsageFrom, withBottles } = require('../utils/bottleUsage');
 const { stockCodeQuery } = require('../utils/stockCodes');
+// A code already used: exactly (by any item, deleted ones too: their ledger keeps it), or in another spelling by an
+// item still in Stocks ("MEDHYA SIRUP" is MEDHYA-SIRUP: spaces, dashes and capitals make no new code).
+const assertCodeFree = async (code, exceptId = null) => {
+  const other = exceptId ? { _id: { $ne: exceptId } } : {};
+  if (await StockItem.exists({ $or: [{ code }, { codeAliases: code }], ...other })) fail(`Code ${code} already exists`, 409);
+  if (await StockItem.exists({ ...stockCodeQuery([code]), deletedAt: null, ...other })) fail(`Code ${code} is already in Stocks written another way (spaces, dashes and capitals do not make a new code)`, 409);
+};
 const { hasFormula, formulaSplit } = require('../utils/stockFormula');
 
 const STOCK_ROLES = [ROLES.ADMIN, ROLES.DOCTOR, ROLES.MEDICINE_DEPARTMENT];
@@ -18,7 +25,6 @@ const qtyOf = (value, label = 'quantity') => {
   if (!Number.isFinite(n) || n < 0) fail(`Enter a valid ${label}`);
   return Math.round(n * 1000) / 1000;
 };
-const dateOrNull = (v) => { if (!v) return null; const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T00:00:00.000+05:30` : v); if (Number.isNaN(d.getTime())) fail('Enter a valid date'); return d; };
 const iso = (v) => (v ? new Date(v).toISOString() : null);
 
 // The formula with its components by name and what is in stock of each; `byId`: Stocks items by id.
@@ -40,13 +46,14 @@ const formatItem = (item, byId = null) => {
   return {
     formula: formulaView(i, byId),
     id: String(i._id), code: i.code, codeAliases: i.codeAliases || [], name: i.name, nameHindi: i.nameHindi || '', kind: i.kind, unit: i.unit,
-    currentStock: stock, minLevel: Number(i.minLevel || 0), batchNo: i.batchNo || '', expiryDate: iso(i.expiryDate),
+    // Batch and expiry are not used any more (taken out 2026-12-08): not entered, not shown. Old values stay in the record.
+    currentStock: stock, minLevel: Number(i.minLevel || 0),
     gramsPerSpoon: i.gramsPerSpoon ?? null, dropsPerMl: i.dropsPerMl ?? null, notes: i.notes || '', isActive: i.isActive !== false,
-    low: stock <= Number(i.minLevel || 0), expired: Boolean(i.expiryDate && new Date(i.expiryDate) < new Date()),
+    low: stock <= Number(i.minLevel || 0),
     updatedAt: iso(i.updatedAt),
   };
 };
-const formatTx = (t) => ({ id: String(t._id), itemId: String(t.item), code: t.code, type: t.type, quantity: t.quantity, delta: t.delta, before: t.before, after: t.after, refType: t.refType, jobId: t.job ? String(t.job) : '', ref: t.ref, batchNo: t.batchNo, note: t.note, via: t.via || '', byName: t.byName, byRole: t.byRole, at: iso(t.createdAt) });
+const formatTx = (t) => ({ id: String(t._id), itemId: String(t.item), code: t.code, type: t.type, quantity: t.quantity, delta: t.delta, before: t.before, after: t.after, refType: t.refType, jobId: t.job ? String(t.job) : '', ref: t.ref, note: t.note, via: t.via || '', byName: t.byName, byRole: t.byRole, at: iso(t.createdAt) });
 const byIdOf = (items) => new Map(items.map((i) => [String(i._id), i]));
 // The components of an item's formula, loaded (for one item's response).
 const ingredientMap = async (item) => (hasFormula(item) ? byIdOf(await StockItem.find({ _id: { $in: item.formula.ingredients.map((g) => g.item) } })) : null);
@@ -63,7 +70,6 @@ const moveStock = async (item, { type, quantity, delta, user, refType = '', job 
   const after = Math.round((before + delta) * 1000) / 1000;
   if (after < 0) fail(`${item.name} (${item.code}): only ${before} ${item.unit} in stock, ${Math.abs(delta)} ${item.unit} needed`);
   item.currentStock = after;
-  if (batchNo) item.batchNo = batchNo;
   await item.save();
   return StockTransaction.create({ item: item._id, code: item.code, type, quantity, delta, before, after, refType, job, ref, batchNo, note, via, byName: user.name, byRole: user.role });
 };
@@ -91,14 +97,14 @@ const createStock = asyncHandler(async (req, res) => {
   if (!clean(b.name)) fail('Enter the item name');
   const kind = KINDS.includes(b.kind) ? b.kind : 'medicine';
   if (!StockItem.unitsFor(kind).includes(b.unit)) fail(StockItem.COMPONENT_UNITS.includes(b.unit) ? `A ${kind === 'packing' ? 'packing item' : 'medicine'} is kept in ${StockItem.unitsFor(kind).join(', ')}` : 'Select the unit');
-  if (await StockItem.exists(stockCodeQuery([code]))) fail(`Code ${code} already exists`, 409);
+  await assertCodeFree(code);
   const item = await StockItem.create({
     code, name: clean(b.name), nameHindi: clean(b.nameHindi), kind, unit: b.unit,
-    currentStock: 0, minLevel: qtyOf(b.minLevel || 0, 'minimum level'), batchNo: clean(b.batchNo, 80), expiryDate: dateOrNull(b.expiryDate),
+    currentStock: 0, minLevel: qtyOf(b.minLevel || 0, 'minimum level'),
     gramsPerSpoon: b.gramsPerSpoon ? qtyOf(b.gramsPerSpoon, 'grams per spoon') : null, dropsPerMl: b.dropsPerMl ? qtyOf(b.dropsPerMl, 'drops per ml') : null, notes: clean(b.notes, 1000),
   });
   const opening = qtyOf(b.openingStock || 0, 'opening stock');
-  if (opening > 0) await moveStock(item, { type: 'add', quantity: opening, delta: opening, user: req.user, refType: 'count', note: 'Opening stock', batchNo: item.batchNo });
+  if (opening > 0) await moveStock(item, { type: 'add', quantity: opening, delta: opening, user: req.user, refType: 'count', note: 'Opening stock' });
   res.status(201).json({ success: true, item: formatItem(item) });
 });
 
@@ -111,7 +117,7 @@ const updateStock = asyncHandler(async (req, res) => {
     const code = clean(b.code, 40).toUpperCase();
     if (!code) fail('Enter the item code');
     if (code !== item.code) {
-      if (await StockItem.exists({ ...stockCodeQuery([code]), _id: { $ne: item._id } })) fail(`Code ${code} already exists`, 409);
+      await assertCodeFree(code, item._id);
       item.codeAliases = [...new Set([...(item.codeAliases || []), item.code])].filter((alias) => alias !== code);
       item.code = code;
     }
@@ -132,8 +138,6 @@ const updateStock = asyncHandler(async (req, res) => {
     if (users.length) fail(`${item.code} is in the formula of ${users.map((m) => m.code).join(', ')}: its kind and unit cannot change while it is used there`);
   }
   if (b.minLevel !== undefined) item.minLevel = qtyOf(b.minLevel, 'minimum level');
-  if (b.batchNo !== undefined) item.batchNo = clean(b.batchNo, 80);
-  if (b.expiryDate !== undefined) item.expiryDate = dateOrNull(b.expiryDate);
   if (b.gramsPerSpoon !== undefined) item.gramsPerSpoon = b.gramsPerSpoon === '' || b.gramsPerSpoon === null ? null : qtyOf(b.gramsPerSpoon, 'grams per spoon');
   if (b.dropsPerMl !== undefined) item.dropsPerMl = b.dropsPerMl === '' || b.dropsPerMl === null ? null : qtyOf(b.dropsPerMl, 'drops per ml');
   if (b.notes !== undefined) item.notes = clean(b.notes, 1000);
@@ -142,7 +146,7 @@ const updateStock = asyncHandler(async (req, res) => {
   res.json({ success: true, item: formatItem(item, await ingredientMap(item)) });
 });
 
-// @route POST /api/stocks/:id/transactions   body: { type: add|return|consume|adjust, quantity, note, batchNo, expiryDate, withComponents }
+// @route POST /api/stocks/:id/transactions   body: { type: add|return|consume|adjust, quantity, note, withComponents }
 // add = stock received; return = unused material back from a job; consume = stock reduced (used / damaged, a note is
 // needed); adjust = physical count correction (quantity is the counted stock).
 // A medicine with a formula takes its components with it on add / return / consume (each by the formula, each with its
@@ -156,7 +160,6 @@ const addStockTransaction = asyncHandler(async (req, res) => {
   if (b.type !== 'adjust' && quantity <= 0) fail('Enter the quantity');
   if (b.type === 'adjust' && !clean(b.note)) fail('Write why the stock is being corrected');
   if (b.type === 'consume' && !clean(b.note)) fail('Write why the stock is being reduced');
-  if (b.expiryDate) item.expiryDate = dateOrNull(b.expiryDate);
   const sign = b.type === 'consume' ? -1 : 1;
   const delta = b.type === 'adjust' ? Math.round((quantity - Number(item.currentStock || 0)) * 1000) / 1000 : sign * quantity;
   const withComponents = b.type !== 'adjust' && hasFormula(item) && b.withComponents !== false && b.withComponents !== 'false';
@@ -168,7 +171,7 @@ const addStockTransaction = asyncHandler(async (req, res) => {
     if (short.length) fail(`Components short: ${short.map((p) => `${p.component.code} needs ${p.quantity} ${p.component.unit}, has ${p.component.currentStock}`).join('; ')}. Nothing was changed`);
   }
   const refType = b.type === 'add' ? 'purchase' : 'count';
-  const tx = await moveStock(item, { type: b.type, quantity, delta, user: req.user, refType, batchNo: clean(b.batchNo, 80), note: clean(b.note, 500) });
+  const tx = await moveStock(item, { type: b.type, quantity, delta, user: req.user, refType, note: clean(b.note, 500) });
   const via = `${item.code} ${quantity} ${item.unit}`;
   for (const p of parts) {
     // eslint-disable-next-line no-await-in-loop

@@ -151,11 +151,10 @@ const COUNTERS = {
     const handedOver = await handedOverRequestIds(jobs.map((j) => j.requestId));
     return jobs.filter((j) => jobActionBy(j, handedOver, { user, finalPcc }).includes(stepRole(user))).length;
   },
-  // Stock items at or below their minimum level (or expired).
+  // Stock items at or below their minimum level.
   async '/admin/stocks'() {
-    const items = await StockItem.find({ isActive: { $ne: false } }).select('currentStock minLevel expiryDate').lean();
-    const now = new Date();
-    return items.filter((i) => Number(i.currentStock || 0) <= Number(i.minLevel || 0) || (i.expiryDate && new Date(i.expiryDate) < now)).length;
+    const items = await StockItem.find({ isActive: { $ne: false } }).select('currentStock minLevel').lean();
+    return items.filter((i) => Number(i.currentStock || 0) <= Number(i.minLevel || 0)).length;
   },
   // Explanations assigned (to this PCC) and not completed yet, and the later supplies of a started phase that the
   // patient has and whose medicine start date is not filled yet.

@@ -4,7 +4,7 @@ const PurchaseOrder = require('../models/PurchaseOrder');
 const MedicineJob = require('../models/MedicineJob');
 const { cached } = require('../utils/readCache');
 const StockItem = require('../models/StockItem');
-const { stockCodeQuery, stockCodeMap } = require('../utils/stockCodes');
+const { stockCodeQuery, stockCodeMap, findStockItem } = require('../utils/stockCodes');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { ROLES, isAdminLike } = require('../constants/roles');
 const { STAGES: PHASES } = require('../constants/treatmentStages');
@@ -183,10 +183,10 @@ const editFormulation = asyncHandler(async (req, res) => {
   const codes = [...new Set(sheet.lines.flatMap((l) => [l.stockCode, ...(l.extraComponents || []).map((c) => c.code)]).filter(Boolean))];
   if (codes.length) {
     const items = await StockItem.find(stockCodeQuery(codes)).lean();
-    const known = new Set(stockCodeMap(items).keys());
-    const unknown = codes.filter((c) => !known.has(c));
-    if (unknown.length) fail(`Not in Stocks: ${unknown.join(', ')} - pick the item from the list`);
+    // Any spelling of a code finds its item ("MEDHYA SIRUP" = MEDHYA-SIRUP).
     const byCode = stockCodeMap(items);
+    const unknown = codes.filter((c) => !byCode.has(c));
+    if (unknown.length) fail(`Not in Stocks: ${unknown.join(', ')} - pick the item from the list`);
     for (const component of sheet.lines.flatMap((line) => line.extraComponents || [])) {
       if (component.unit !== byCode.get(component.code)?.unit) fail(`Use the stock unit for ${component.code}`);
     }
@@ -709,7 +709,8 @@ const revertJob = asyncHandler(async (req, res) => {
   if (['dispatched', 'delivered'].includes(request.courier?.status)) fail('The medicine has already left: revert the handover on the purchase order page first');
   const now = new Date();
   const returnStock = async (line) => {
-    const item = await StockItem.findOne(stockCodeQuery([line.code]));
+    // Back to the item in use for that code (not to a deleted one of the same code).
+    const item = await findStockItem(StockItem, line.code);
     if (!item) return;
     await moveStock(item, { type: 'return', quantity: line.actual, delta: Number(line.actual), user: req.user, refType: 'job', job: job._id, ref: `${job.poNumber || job.requestId} ${job.patientName}`, note: `Preparation reverted by ${req.user.role} for ${job.patientName} Phase ${job.phase}`, via: line.formulaOf ? `${line.for} (formula of ${line.formulaOf})` : '' });
   };

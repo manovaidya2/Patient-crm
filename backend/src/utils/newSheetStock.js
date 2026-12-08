@@ -1,4 +1,4 @@
-const { stockCodes } = require('./stockCodes');
+const { stockCodes, stockCodeMap, codeKey } = require('./stockCodes');
 const StockItem = require('../models/StockItem');
 const { moveStock } = require('../controllers/stockController');
 
@@ -11,9 +11,10 @@ const plainName = (v) => String(v || '').toLowerCase().replace(/[\s\-_.]+/g, ' '
 // MEDHYA GHRIT -> MEDHYA-GHRIT; a name with no Latin letters (Hindi) gets MED.
 const codeFrom = (name) => String(name || '').toUpperCase().normalize('NFKD').replace(/[^A-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'MED';
 
+// `taken`: loose codes (codeKey) already used.
 const uniqueCode = (base, taken) => {
-  if (!taken.has(base)) return base;
-  for (let n = 2; ; n += 1) if (!taken.has(`${base}-${n}`)) return `${base}-${n}`;
+  if (!taken.has(codeKey(base))) return base;
+  for (let n = 2; ; n += 1) if (!taken.has(codeKey(`${base}-${n}`))) return `${base}-${n}`;
 };
 
 // Links every medicine added to the sheet without a Stocks item: to the item of the same name when Stocks has one,
@@ -23,13 +24,13 @@ async function linkNewMedicines(sheet, { user, job = null } = {}) {
   const lines = (sheet?.lines || []).filter((l) => l.added && l.packed && !l.fromHome && !l.removed && !l.components && !l.stockCode);
   if (!lines.length) return [];
   const all = await StockItem.find({}).lean();
-  const taken = new Set(all.flatMap(stockCodes));
+  const taken = new Set(all.flatMap(stockCodes).map(codeKey));
   const byName = new Map();
   all.filter((s) => s.isActive !== false).forEach((s) => [s.name, s.nameHindi, ...stockCodes(s)].filter(Boolean).forEach((n) => { if (!byName.has(plainName(n))) byName.set(plainName(n), s); }));
   const done = [];
   // A name that ends with a Stocks code ("मेध्य घृत (GH-NM-03)") is that item: never a new one.
   const { codeInName } = require('../constants/formulationMaster');
-  const byCode = new Map(all.filter((s) => s.isActive !== false).flatMap((s) => stockCodes(s).map((c) => [c, s])));
+  const byCode = stockCodeMap(all.filter((s) => s.isActive !== false && !s.deletedAt));
   for (const line of lines) {
     const found = byCode.get(codeInName(line.name)) || byName.get(plainName(line.name));
     if (found) {
@@ -38,7 +39,7 @@ async function linkNewMedicines(sheet, { user, job = null } = {}) {
       continue;
     }
     const code = uniqueCode(codeFrom(line.name), taken);
-    taken.add(code);
+    taken.add(codeKey(code));
     const ref = job ? `${job.poNumber || job.requestId || ''} ${job.patientName || ''}`.trim() : '';
     // eslint-disable-next-line no-await-in-loop
     const item = await StockItem.create({

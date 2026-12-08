@@ -13,7 +13,8 @@ async function removeJob(job, user) {
   const StockItem = require('../models/StockItem');
   for (const line of job.consumption || []) {
     if (!line.txId || !(Number(line.actual) > 0)) continue;
-    const item = await StockItem.findOne({ code: line.code });
+    // Back to the item in use for that code, in any spelling (not to a deleted one of the same code).
+    const item = await require('./stockCodes').findStockItem(StockItem, line.code);
     if (!item) throw new Error(`Cannot return stock ${line.code} for deleted PO`);
     await moveStock(item, { type: 'return', quantity: line.actual, delta: Number(line.actual), user, refType: 'job', job: job._id, ref: job.poNumber || job.requestId, note: 'Purchase order deleted: return drawn stock', via: line.formulaOf ? `${line.for} (formula of ${line.formulaOf})` : '' });
     line.actual = null; line.txId = null;

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import useStaleState from '../../hooks/useStaleState.js';
-import { AlertTriangle, Boxes, CalendarX, CheckCircle2, FlaskConical, History, Leaf, Package, Pill, Plus, Search, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Boxes, CheckCircle2, FlaskConical, History, Leaf, Package, Pill, Plus, Search, Trash2, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { ROLES, roleAllowed } from '../../constants/roles.js';
 import api from '../../api/axios.js';
@@ -37,11 +37,11 @@ const num = (v) => (Number.isInteger(Number(v)) ? String(v) : String(Math.round(
 const ErrorText = ({ children }) => (children ? <p className="rounded-lg bg-[#8C3B2E]/8 px-3 py-2 text-sm text-[#8C3B2E]">{children}</p> : null);
 
 function ItemModal({ open, onClose, onSaved, item, kind = 'medicine' }) {
-  const blank = { code: '', name: '', nameHindi: '', kind, unit: 'g', openingStock: '', minLevel: '', batchNo: '', expiryDate: '', gramsPerSpoon: '', dropsPerMl: '', notes: '' };
+  const blank = { code: '', name: '', nameHindi: '', kind, unit: 'g', openingStock: '', minLevel: '', gramsPerSpoon: '', dropsPerMl: '', notes: '' };
   const [form, setForm] = useState(blank);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => { if (open) { setError(''); setForm(item ? { ...blank, ...item, expiryDate: item.expiryDate ? item.expiryDate.slice(0, 10) : '', gramsPerSpoon: item.gramsPerSpoon ?? '', dropsPerMl: item.dropsPerMl ?? '' } : blank); } }, [open, item]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (open) { setError(''); setForm(item ? { ...blank, ...item, gramsPerSpoon: item.gramsPerSpoon ?? '', dropsPerMl: item.dropsPerMl ?? '' } : blank); } }, [open, item]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   // A unit only a component can have goes back to grams when the kind changes.
   const setKind = (next) => setForm((f) => ({ ...f, kind: next, unit: unitsFor(next).includes(f.unit) ? f.unit : 'g' }));
@@ -64,8 +64,6 @@ function ItemModal({ open, onClose, onSaved, item, kind = 'medicine' }) {
           <div><p className="mb-1 text-sm font-medium text-charcoal">Unit<span className="text-red-700"> *</span></p><div className="flex flex-wrap gap-1.5">{unitsFor(form.kind).map((u) => <Chip key={u} active={form.unit === u} disabled={busy || Boolean(item?.usedIn?.length)} onClick={() => set('unit', u)}>{u}</Chip>)}</div>{item && <p className="mt-1 text-xs text-charcoal/55">Current stock: {num(item.currentStock)} {form.unit}. Changing the unit keeps this quantity.</p>}</div>
           {!item && <FieldLabel label="Opening stock"><input className={poInput} inputMode="decimal" value={form.openingStock} onChange={(e) => set('openingStock', e.target.value)} /></FieldLabel>}
           <FieldLabel label="Minimum level (low-stock alert)"><input className={poInput} inputMode="decimal" value={form.minLevel} onChange={(e) => set('minLevel', e.target.value)} /></FieldLabel>
-          <FieldLabel label="Batch no."><input className={poInput} value={form.batchNo} onChange={(e) => set('batchNo', e.target.value)} /></FieldLabel>
-          <FieldLabel label="Expiry date"><input className={poInput} type="date" value={form.expiryDate} onChange={(e) => set('expiryDate', e.target.value)} /></FieldLabel>
           <FieldLabel label="Grams per spoon (if stocked in g, dosed in spoons)"><input className={poInput} inputMode="decimal" value={form.gramsPerSpoon} onChange={(e) => set('gramsPerSpoon', e.target.value)} /></FieldLabel>
           <FieldLabel label="Drops per ml (if stocked in ml, dosed in drops)"><input className={poInput} inputMode="decimal" value={form.dropsPerMl} onChange={(e) => set('dropsPerMl', e.target.value)} /></FieldLabel>
           <FieldLabel label="Notes" className="sm:col-span-2"><input className={poInput} value={form.notes} onChange={(e) => set('notes', e.target.value)} /></FieldLabel>
@@ -78,10 +76,10 @@ function ItemModal({ open, onClose, onSaved, item, kind = 'medicine' }) {
 }
 
 function MoveModal({ open, onClose, onSaved, item }) {
-  const [form, setForm] = useState({ type: 'add', quantity: '', batchNo: '', expiryDate: '', note: '', withComponents: true });
+  const [form, setForm] = useState({ type: 'add', quantity: '', note: '', withComponents: true });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => { if (open) { setForm({ type: 'add', quantity: '', batchNo: item?.batchNo || '', expiryDate: '', note: '', withComponents: true }); setError(''); } }, [open, item]);
+  useEffect(() => { if (open) { setForm({ type: 'add', quantity: '', note: '', withComponents: true }); setError(''); } }, [open, item]);
   const submit = async (e) => {
     e.preventDefault(); setBusy(true); setError('');
     try { const { data } = await api.post(`/stocks/${item.id}/transactions`, form); onSaved(data); }
@@ -101,7 +99,6 @@ function MoveModal({ open, onClose, onSaved, item }) {
         <ErrorText>{error}</ErrorText>
         <div className="flex flex-wrap gap-1.5">{[['add', 'Stock received'], ['return', 'Returned from job'], ['consume', 'Stock reduced'], ['adjust', 'Physical count correction']].map(([v, l]) => <Chip key={v} active={form.type === v} onClick={() => setForm((f) => ({ ...f, type: v }))}>{l}</Chip>)}</div>
         <FieldLabel label={form.type === 'adjust' ? `Counted stock (${item.unit})` : `Quantity (${item.unit})`} required><input className={poInput} required inputMode="decimal" value={form.quantity} onChange={(e) => setForm((f) => ({ ...f, quantity: e.target.value }))} /></FieldLabel>
-        {form.type === 'add' && <div className="grid gap-3 sm:grid-cols-2"><FieldLabel label="Batch no."><input className={poInput} value={form.batchNo} onChange={(e) => setForm((f) => ({ ...f, batchNo: e.target.value }))} /></FieldLabel><FieldLabel label="Expiry date"><input className={poInput} type="date" value={form.expiryDate} onChange={(e) => setForm((f) => ({ ...f, expiryDate: e.target.value }))} /></FieldLabel></div>}
         <FieldLabel label="Note" required={noteNeeded}><input className={poInput} required={noteNeeded} value={form.note} onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))} placeholder={form.type === 'adjust' ? 'Why the count differs' : down ? 'Why it is reduced (used, damaged ...)' : 'Supplier / invoice'} /></FieldLabel>
         {formula && (
           <div className="space-y-2 rounded-lg border border-cardline bg-[#FBF7ED] p-3">
@@ -156,7 +153,7 @@ export default function Stocks() {
   const [error, setError] = useState('');
   // The search looks through every tab at once (components, medicines and packing together).
   const [query, setQuery] = useState('');
-  // 'low' / 'expired': only those items, again from every tab.
+  // 'low': only the items at or below their minimum, again from every tab.
   const [only, setOnly] = useState('');
   const [tab, setTab] = useState('medicine');
   // The medicine to open in Combined Formulation (from its row or from a component's "used in").
@@ -207,13 +204,12 @@ export default function Stocks() {
   const q = query.trim().toLowerCase();
   // Searching or filtering shows the matches of every tab in one list; otherwise the open tab's own list.
   const everywhere = Boolean(q) || Boolean(only);
-  const matches = (i) => (!q || [i.code, i.name, i.nameHindi, ...(i.codeAliases || [])].some((v) => String(v || '').toLowerCase().includes(q))) && (!only || (only === 'low' ? i.low : i.expired));
+  const matches = (i) => (!q || [i.code, i.name, i.nameHindi, ...(i.codeAliases || [])].some((v) => String(v || '').toLowerCase().includes(q))) && (!only || i.low);
   const inTab = all.filter((i) => i.kind === kind);
   const rows = everywhere ? all.filter(matches).sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || String(a.name).localeCompare(String(b.name))) : inTab;
   const ofKind = (key) => all.filter((i) => i.kind === key);
   const lowIn = (key) => ofKind(key).filter((i) => i.low).length;
   const lowAll = all.filter((i) => i.low).length;
-  const expiredAll = all.filter((i) => i.expired).length;
   const withFormula = all.filter((i) => i.formula).length;
   const loading = items === null;
   const openTab = (key) => { setTab(key); setQuery(''); setOnly(''); };
@@ -241,10 +237,6 @@ export default function Stocks() {
           className={`inline-flex h-11 items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold transition-colors disabled:cursor-default ${only === 'low' ? 'border-[#F97316] bg-[#F97316] text-white' : lowAll ? 'border-[#FDBA74] bg-[#FFF7ED] text-[#9A3412] hover:bg-[#FFEDD5]' : 'border-[#E8DFCB] bg-white text-charcoal/45'}`}>
           <AlertTriangle size={15} />Low stock<span className={`rounded-full px-1.5 text-[11px] font-bold ${only === 'low' ? 'bg-white/25' : 'bg-white'}`}>{loading ? '-' : lowAll}</span>
         </button>
-        <button type="button" aria-pressed={only === 'expired'} disabled={!expiredAll} onClick={() => setOnly((v) => (v === 'expired' ? '' : 'expired'))}
-          className={`inline-flex h-11 items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold transition-colors disabled:cursor-default ${only === 'expired' ? 'border-[#8C3B2E] bg-[#8C3B2E] text-white' : expiredAll ? 'border-[#8C3B2E]/30 bg-[#8C3B2E]/8 text-[#8C3B2E] hover:bg-[#8C3B2E]/15' : 'border-[#E8DFCB] bg-white text-charcoal/45'}`}>
-          <CalendarX size={15} />Expired<span className={`rounded-full px-1.5 text-[11px] font-bold ${only === 'expired' ? 'bg-white/25' : 'bg-white'}`}>{loading ? '-' : expiredAll}</span>
-        </button>
       </section>
 
       <div role="tablist" aria-label="Stock tabs" className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
@@ -271,7 +263,7 @@ export default function Stocks() {
 
       {everywhere ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-1">
-          <p className="text-sm font-bold text-charcoal">{rows.length} {rows.length === 1 ? 'item' : 'items'} in all tabs{q ? <> for "<span className="font-mono">{query.trim()}</span>"</> : ''}{only ? ` · ${only === 'low' ? 'low stock' : 'expired'} only` : ''}</p>
+          <p className="text-sm font-bold text-charcoal">{rows.length} {rows.length === 1 ? 'item' : 'items'} in all tabs{q ? <> for "<span className="font-mono">{query.trim()}</span>"</> : ''}{only ? ' · low stock only' : ''}</p>
           <p className="text-xs text-charcoal/60">{['component', 'medicine', 'packing'].map((key) => `${KIND_LABEL[key]} ${rows.filter((i) => i.kind === key).length}`).join(' · ')}</p>
           <button type="button" className="ml-auto text-sm font-semibold text-sage underline" onClick={() => { setQuery(''); setOnly(''); }}>Clear and go back to {TABS.find(([k]) => k === tab)[1]}</button>
         </div>
@@ -280,10 +272,10 @@ export default function Stocks() {
       {tab === 'formula' && !everywhere ? (loading ? <p className="p-6 text-center text-sm text-charcoal/55">Loading...</p> : <FormulaTab items={all} focusId={formulaFocus} canEdit={canEditFormula} onChanged={load} />) : (
         <div className="overflow-x-auto rounded-[14px] border border-[#E8DFCB] bg-white">
           <table className="w-full text-sm">
-            <thead className="bg-[#FBF7ED] text-[10.5px] font-bold uppercase tracking-wide text-charcoal/60"><tr><th className="px-4 py-2.5 text-left">Item</th><th className="px-3 py-2.5 text-right">In stock</th><th className="px-3 py-2.5 text-left">Status</th><th className="px-3 py-2.5 text-left">{everywhere ? 'Details' : tab === 'component' ? 'Used in' : tab === 'medicine' ? 'Formula & bottles' : 'Bottles'}</th><th className="px-3 py-2.5 text-left">Batch / expiry</th><th className="px-4 py-2.5" /></tr></thead>
+            <thead className="bg-[#FBF7ED] text-[10.5px] font-bold uppercase tracking-wide text-charcoal/60"><tr><th className="px-4 py-2.5 text-left">Item</th><th className="px-3 py-2.5 text-right">In stock</th><th className="px-3 py-2.5 text-left">Status</th><th className="px-3 py-2.5 text-left">{everywhere ? 'Details' : tab === 'component' ? 'Used in' : tab === 'medicine' ? 'Formula & bottles' : 'Bottles'}</th><th className="px-4 py-2.5" /></tr></thead>
             <tbody>
-              {loading ? <tr><td colSpan={6} className="p-8 text-center text-charcoal/55">Loading...</td></tr>
-                : !rows.length ? <tr><td colSpan={6} className="p-8 text-center text-charcoal/55">{everywhere ? 'Nothing in any tab matches. Check the spelling, or search by the code.' : `No ${TAB_ITEM[tab]}s yet. Use "New ${TAB_ITEM[tab]}" to add the first one.`}</td></tr>
+              {loading ? <tr><td colSpan={5} className="p-8 text-center text-charcoal/55">Loading...</td></tr>
+                : !rows.length ? <tr><td colSpan={5} className="p-8 text-center text-charcoal/55">{everywhere ? 'Nothing in any tab matches. Check the spelling, or search by the code.' : `No ${TAB_ITEM[tab]}s yet. Use "New ${TAB_ITEM[tab]}" to add the first one.`}</td></tr>
                   : rows.map((i) => {
                     const mark = recent.get(i.code);
                     const bar = Math.max(4, Math.min(100, Number(i.minLevel) > 0 ? (Number(i.currentStock) / (Number(i.minLevel) * 2)) * 100 : 100));
@@ -300,7 +292,7 @@ export default function Stocks() {
                         </td>
                         <td className="px-3 py-3">
                           <div className="flex flex-col items-start gap-1">
-                            {i.expired ? <Badge tone="danger">Expired</Badge> : i.low ? <Badge tone="orange">Low</Badge> : <Badge tone="green">OK</Badge>}
+                            {i.low ? <Badge tone="orange">Low</Badge> : <Badge tone="green">OK</Badge>}
                             {mark && <span className={`text-[11px] font-bold ${mark.delta < 0 ? 'text-[#8C3B2E]' : 'text-emerald-700'}`}>{signed(mark)} just now</span>}
                           </div>
                         </td>
@@ -320,7 +312,6 @@ export default function Stocks() {
                           )}
                           {i.kind === 'packing' && <BottleCell b={i.bottles} />}
                         </td>
-                        <td className="px-3 py-3 text-xs">{i.batchNo || <span className="text-charcoal/35">-</span>}{i.expiryDate ? <div className={i.expired ? 'font-semibold text-[#8C3B2E]' : 'text-charcoal/60'}>{day(i.expiryDate)}{i.expired ? ' (expired)' : ''}</div> : null}</td>
                         <td className="px-4 py-3"><div className="flex justify-end gap-1"><Button size="sm" onClick={() => setMoving(i)}><Plus size={13} />Stock</Button><Button size="sm" variant="outline" onClick={() => { setEditing(i); setItemOpen(true); }}>Edit</Button><Button size="sm" variant="ghost" aria-label={`Ledger of ${i.code}`} title="Ledger" onClick={() => setLedgerOf(i)}><History size={13} /></Button>{canDelete && <Button size="sm" variant="ghost" aria-label={`Delete ${i.code}`} title="Delete" onClick={() => remove(i)}><Trash2 size={13} className="text-[#8C3B2E]" /></Button>}</div></td>
                       </tr>
                     );

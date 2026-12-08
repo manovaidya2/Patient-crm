@@ -725,7 +725,8 @@ const updateMedicineRequest = asyncHandler(async (req, res) => {
 const stockReturner = (job, user) => async (line) => {
   const StockItem = require('../models/StockItem');
   const { moveStock } = require('./stockController');
-  const item = await StockItem.findOne({ code: line.code });
+  // Back to the item in use for that code, in any spelling (not to a deleted one of the same code).
+  const item = await require('../utils/stockCodes').findStockItem(StockItem, line.code);
   if (!item) return;
   await moveStock(item, { type: 'return', quantity: line.actual, delta: Number(line.actual), user, refType: 'job', job: job._id, ref: `${job.poNumber || job.requestId} ${job.patientName}`, note: `Preparation reverted by admin for ${job.patientName} Phase ${job.phase}`, via: line.formulaOf ? `${line.for} (formula of ${line.formulaOf})` : '' });
 };

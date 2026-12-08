@@ -54,15 +54,31 @@ function ChitCard({ chit, patientName, checked, onToggle, disabled }) {
   );
 }
 
-const STATUS_TONE = { ok: 'bg-emerald-100 text-emerald-800', short: 'bg-[#8C3B2E]/10 text-[#8C3B2E]', missing: 'bg-[#8C3B2E]/10 text-[#8C3B2E]', manual: 'bg-amber-100 text-amber-900', expires: 'bg-amber-100 text-amber-900' };
-const STATUS_TEXT = { ok: 'OK', short: 'Short', missing: 'Not in Stocks', manual: 'Enter actual', expires: 'Expires early' };
+const STATUS_TONE = { ok: 'bg-emerald-100 text-emerald-800', short: 'bg-[#8C3B2E]/10 text-[#8C3B2E]', missing: 'bg-[#8C3B2E]/10 text-[#8C3B2E]', manual: 'bg-amber-100 text-amber-900' };
+const STATUS_TEXT = { ok: 'OK', short: 'Short', missing: 'Not in Stocks', manual: 'Enter actual' };
 
-function StockTable({ rows, endDate }) {
+// The stock match of a job: the item takes the wider first column, the four after it share the rest equally.
+function StockTable({ rows }) {
+  const head = 'px-4 py-2.5 text-[11px] font-bold uppercase tracking-wide text-charcoal/55';
+  const amount = 'whitespace-nowrap px-4 py-3 text-right font-mono tabular-nums text-charcoal';
   return (
     <div className="overflow-x-auto rounded-lg border border-cardline">
-      <table className="w-full text-sm"><thead className="bg-offwhite-200 text-[11px] uppercase tracking-wide text-charcoal/55"><tr><th className="px-3 py-2 text-left">Item</th><th className="px-3 py-2 text-right">Needed</th><th className="px-3 py-2 text-right">In stock</th><th className="px-3 py-2 text-right">After</th><th className="px-3 py-2 text-left">Batch / expiry</th><th className="px-3 py-2 text-left">Status</th></tr></thead>
-        <tbody>{rows.map((r) => <tr key={r.code} className="border-t border-cardline"><td className="px-3 py-2"><b className="font-mono">{r.code}</b>{r.formulaOf && <span className="ml-1.5 rounded bg-sage/15 px-1.5 py-0.5 text-[10px] font-bold text-sage">component of {r.formulaOf}</span>}<div className="text-xs text-charcoal/55">{r.for}</div></td><td className="px-3 py-2 text-right font-mono">{num(r.qty)} {r.unit}{r.convertible && r.stockUnit && r.stockUnit !== r.unit ? <div className="text-xs text-charcoal/55">= {num(r.needInStock)} {r.stockUnit}</div> : null}</td><td className="px-3 py-2 text-right font-mono">{r.available == null ? '-' : `${num(r.available)} ${r.stockUnit}`}</td><td className="px-3 py-2 text-right font-mono">{r.balance == null ? '-' : num(r.balance)}</td><td className="px-3 py-2 text-xs">{r.batchNo || '-'}{r.expiryDate ? ` · ${day(r.expiryDate)}` : ''}</td><td className="px-3 py-2"><span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${STATUS_TONE[r.status]}`}>{STATUS_TEXT[r.status]}</span></td></tr>)}</tbody></table>
-      {endDate && <p className="px-3 py-2 text-xs text-charcoal/55">Treatment runs till about {day(endDate)}: do not use a batch that expires before that.</p>}
+      <table className="w-full min-w-[720px] table-fixed text-sm">
+        <colgroup><col className="w-[36%]" /><col className="w-[16%]" /><col className="w-[16%]" /><col className="w-[16%]" /><col className="w-[16%]" /></colgroup>
+        <thead className="bg-offwhite-200"><tr><th className={`${head} text-left`}>Item</th><th className={`${head} text-right`}>Needed</th><th className={`${head} text-right`}>In stock</th><th className={`${head} text-right`}>After</th><th className={`${head} text-center`}>Status</th></tr></thead>
+        <tbody>{rows.map((r) => (
+          <tr key={r.code} className="border-t border-cardline align-top">
+            <td className="px-4 py-3">
+              <b className="break-words font-mono text-charcoal">{r.code}</b>{r.formulaOf && <span className="ml-1.5 inline-block rounded bg-sage/15 px-1.5 py-0.5 text-[10px] font-bold text-sage">component of {r.formulaOf}</span>}
+              <div className="mt-0.5 break-words text-xs text-charcoal/55">{r.for}</div>
+            </td>
+            <td className={amount}>{num(r.qty)} <span className="text-charcoal/60">{r.unit}</span>{r.convertible && r.stockUnit && r.stockUnit !== r.unit ? <div className="text-xs text-charcoal/55">= {num(r.needInStock)} {r.stockUnit}</div> : null}</td>
+            <td className={amount}>{r.available == null ? <span className="text-charcoal/40">-</span> : <>{num(r.available)} <span className="text-charcoal/60">{r.stockUnit}</span></>}</td>
+            <td className={`${amount} ${r.balance != null && r.balance < 0 ? 'font-bold !text-[#8C3B2E]' : ''}`}>{r.balance == null ? <span className="text-charcoal/40">-</span> : <>{num(r.balance)} <span className="text-charcoal/60">{r.stockUnit}</span></>}</td>
+            <td className="px-4 py-3 text-center"><span className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold ${STATUS_TONE[r.status] || STATUS_TONE.ok}`}>{STATUS_TEXT[r.status] || STATUS_TEXT.ok}</span></td>
+          </tr>
+        ))}</tbody>
+      </table>
     </div>
   );
 }
@@ -75,7 +91,7 @@ const InfoRow = ({ label, value, sub }) => (value === '' || value == null ? null
 ));
 // What was done in a completed stage: every ticked checklist line, every value filled and the notes, each with a green tick.
 // Older jobs may still carry the removed formulation-check fields.
-const FIELD_LABEL = { shortageAccepted: 'Shortage request raised (stock was short)', readyByDate: 'Medicine will be ready by', formulaRef: 'Doctor approval / formula reference', exceptions: 'Patient-specific changes', batchRefs: 'Batch / lot references used', batchNo: 'Preparation batch / job reference', preparerName: 'Prepared by (operator)', unitLog: 'Per-unit fill log reference', kitLocation: 'Kit tray / location' };
+const FIELD_LABEL = { shortageAccepted: 'Shortage request raised (stock was short)', readyByDate: 'Medicine will be ready by', formulaRef: 'Doctor approval / formula reference', exceptions: 'Patient-specific changes', batchNo: 'Preparation batch / job reference', preparerName: 'Prepared by (operator)', unitLog: 'Per-unit fill log reference', kitLocation: 'Kit tray / location' };
 const fieldText = (field, value) => {
   if (value === true) return 'Yes';
   if (field?.type === 'datetime') return dateTime(value) || String(value);
@@ -113,7 +129,7 @@ function DoneList({ stage, job }) {
   if (stage.snapshot?.oldFlow) return <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900">Done before the fulfilment timeline (old request). Nothing was recorded for this step.</p>;
   const items = [
     ...stage.checks.filter((_, i) => stage.checksDone?.[i] !== false).map((text) => ({ text })),
-    ...Object.entries(stage.values || {}).filter(([, v]) => v !== '' && v != null && v !== false).map(([k, v]) => {
+    ...Object.entries(stage.values || {}).filter(([k, v]) => k !== 'batchRefs' && v !== '' && v != null && v !== false).map(([k, v]) => {
       const field = stage.fields.find((f) => f.key === k);
       const fixed = k === 'readyByDate' && job.request?.readyByDate ? (job.request.readyByFixed ? 'Fixed by post counselling on the PO paper' : `Filled by ${job.request.readyBySetByName || job.request.requestedByName || 'In Transit'}`) : '';
       return { text: `${field?.label || FIELD_LABEL[k] || k}: ${fieldText(field, v)}`, sub: fixed };
@@ -335,7 +351,6 @@ function StageWork({ job, stage, canAct, onDone, onError }) {
     const fixed = f.key === 'readyByDate' && Boolean(job.readyByDate) && !isAdminLike(user);
     return <FieldLabel key={f.key} label={f.label} required={f.required}><input className={poInput} type={f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text'} {...(f.type === 'number' ? { min: 0, step: f.step || 'any', inputMode: 'decimal' } : {})} value={v} onChange={(e) => set(e.target.value)} disabled={!canAct || fixed} />{fixed && <FixedNote />}</FieldLabel>;
   };
-  const endDate = job.readyByDate && job.formulation ? new Date(new Date(job.readyByDate).getTime() + job.formulation.days * 86400000) : null;
   const unticked = stage.checks.filter((_, i) => !checks[i]).length;
   const missingFields = stage.fields.filter((f) => f.required && !String(fields[f.key] ?? '').trim()).map((f) => f.label);
   // A photo uploaded earlier (e.g. before a revert) counts.
@@ -384,7 +399,7 @@ function StageWork({ job, stage, canAct, onDone, onError }) {
         </p>
       )}
       {stage.key === 'stock' && <>
-        <StockTable rows={job.stockTable} endDate={endDate} />
+        <StockTable rows={job.stockTable} />
         {(job.unlinked || []).length > 0 && <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900"><b>Not linked to Stocks:</b> {job.unlinked.map((u) => `${u.name} (${num(u.qty)} ${u.unit})`).join(', ')}. At preparation pick the Stocks item each one is drawn from, or record it as made without Stocks.</p>}
         {job.stockTable.some((r) => r.status === 'short') && <label className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-amber-700" checked={Boolean(fields.shortageAccepted)} onChange={(e) => setFields((o) => ({ ...o, shortageAccepted: e.target.checked }))} disabled={!canAct} />Shortage request raised for the short items; continue (preparation will still need the stock).</label>}
       </>}

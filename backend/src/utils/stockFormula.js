@@ -3,7 +3,7 @@
 // the quantity on the sheet. The doctor can change one for this patient; the sheet is what is drawn from stock: the
 // medicine itself and every component.
 const mongoose = require('mongoose');
-const { stockCodes, stockCodeMap, stockCodeQuery } = require('./stockCodes');
+const { stockCodes, stockCodeMap, stockCodeQuery, codeKey } = require('./stockCodes');
 
 const round = (n, digits = 3) => Math.round(n * 10 ** digits) / 10 ** digits;
 
@@ -80,7 +80,7 @@ function attachFormulas(formulation, items = []) {
       continue;
     }
     delete line.formulaNote;
-    const same = line.formula && stockCodes(item).includes(line.formula.code) && line.formula.version === snap.version && line.formula.factor === factor;
+    const same = line.formula && stockCodes(item).some((c) => codeKey(c) === codeKey(line.formula.code)) && line.formula.version === snap.version && line.formula.factor === factor;
     if (same) continue;
     const kept = new Map([...(line.formulaComponents || []).filter((c) => c.changed), ...typed].map((c) => [c.code, c]));
     const had = Boolean(line.formula);

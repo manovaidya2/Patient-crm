@@ -27,7 +27,7 @@ export const PAGES = {
   '/admin/medicine-requests': ['Medicine Requests', 'Requests to accept / make'],
   '/admin/medicine-jobs': ['Fulfilment Queue', 'Fulfilment steps waiting on you'],
   '/admin/medicine-made': ['Medicine Made', 'Made, waiting for release'],
-  '/admin/stocks': ['Stocks', 'Items low or expired'],
+  '/admin/stocks': ['Stocks', 'Items at or below minimum'],
   '/admin/treatment-papers': ['Make Treatment Paper', 'Treatment papers to make (fulfilment step 9)'],
   '/admin/final-check': ['Medicine Final Check', 'Parcels to check (fulfilment step 11)'],
   '/admin/medicine-explanations': ['Medicine Explanations', 'Explanations to complete (PCC)'],

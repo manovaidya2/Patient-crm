@@ -38,9 +38,9 @@ const STAGES = [
     checks: ['Formulation sheet received from the doctor; patient name and ID match', 'Age group and supply part match the purchase order', 'Every medicine, dose, timing and total quantity is clear', 'Unclear points asked to the doctor - nothing assumed'],
     fields: [] },
   { key: 'stock', n: 3, label: 'Stock match', hi: 'स्टॉक मिलान', roles: MED, sop: 'SOP 6 · D-19',
-    purpose: 'Every ingredient and bottle is in stock with a valid batch; shortages are requested now, not when the shelf is empty.',
-    checks: ['Required quantities compared with Stocks (table below)', 'Batch / expiry valid beyond the treatment end date', 'Bottles, droppers, pouches, chits and labels available', 'Shortage request raised where needed'],
-    // The batch of each item is already shown in the stock table (from Stocks), so nothing is typed here.
+    purpose: 'Every ingredient and bottle is in stock; shortages are requested now, not when the shelf is empty.',
+    // Batch / expiry is not checked any more (taken out 2026-12-08). Older jobs that ticked it keep the tick in their record.
+    checks: ['Required quantities compared with Stocks (table below)', 'Bottles, droppers, pouches, chits and labels available', 'Shortage request raised where needed'],
     fields: [] },
   { key: 'prepare', n: 4, label: 'Medicine preparation', hi: 'दवा बनाना', roles: MED, sop: 'SOP S1 · D-11-14',
     purpose: 'Prepare in prescription order for one patient at a time. Completing this stage draws the actual quantities from Stocks.',
@@ -169,8 +169,7 @@ function buildJobView(jobDoc, { stocks = [], payment = null, master = null, incl
     return {
       ...n, itemId: item ? String(item._id) : null, stockUnit: item?.unit || '', available, needInStock: convertible ? needInStock : null, convertible,
       balance: item && convertible ? Math.round((available - needInStock) * 100) / 100 : null,
-      expiryDate: iso(item?.expiryDate), batchNo: item?.batchNo || '',
-      status: !item ? 'missing' : !convertible ? 'manual' : available < needInStock ? 'short' : item.expiryDate && job.readyByDate && new Date(item.expiryDate) < new Date(new Date(job.readyByDate).getTime() + (job.formulation?.days || 0) * 86400000) ? 'expires' : 'ok',
+      status: !item ? 'missing' : !convertible ? 'manual' : available < needInStock ? 'short' : 'ok',
     };
   });
   const u = urgency(job.readyByDate, now);
