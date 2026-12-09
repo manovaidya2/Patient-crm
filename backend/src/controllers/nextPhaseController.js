@@ -151,7 +151,7 @@ const bookAppointment = asyncHandler(async (req, res) => {
   const date = text(req.body?.date, 10);
   if (!C.validDay(date)) fail('Choose the appointment date');
   if (date < C.dayOf(new Date())) fail('The date cannot be in the past');
-  if (C.isOffDay(date, await require('../utils/careService').clinicHolidays())) fail('The clinic is closed that day (Wednesday / holiday). Choose another day.');
+  if (C.isOffDay(date)) fail('The clinic is closed on Wednesday. Choose another day.');
   const time = text(req.body?.time, 5);
   if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) fail('Enter a valid time');
   const mode = N.MODES.includes(req.body?.mode) ? req.body.mode : N.MODES[0];

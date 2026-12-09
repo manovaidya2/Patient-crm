@@ -11,7 +11,7 @@ const OPERATION_SYSTEM = Object.freeze({
   id: 'operation',
   key: 'operation',
   name: 'Operation',
-  description: 'The current CRM: reception, sales, post counselling, In Transit, medicine, PCC & care, accounts and HR.',
+  description: 'The current CRM: reception, sales, post counselling, In Transit, medicine, PCC & care, and accounts.',
   builtIn: true,
   isActive: true,
   order: -1,

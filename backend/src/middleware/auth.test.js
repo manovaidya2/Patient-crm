@@ -12,7 +12,7 @@ const run = (roles, role, method = 'GET') => {
 
 test('the manager covers In Transit, Reception, PCC, Sales Team and Medicine Department, never a DELETE', () => {
   assert.equal(run(['admin'], 'admin'), 'next');
-  assert.equal(run(['admin'], 'manager'), 403, 'an Admin-only route (settings, HR, configuration) stays with the Admin');
+  assert.equal(run(['admin'], 'manager'), 403, 'an Admin-only route (settings, configuration) stays with the Admin');
   assert.equal(run(['admin', 'manager'], 'manager'), 'next', 'a route that names the Manager');
   for (const dept of ['in_transit', 'receptionist', 'assistant_doctor', 'sales_team', 'medicine_department']) assert.equal(run(['admin', dept], 'manager', 'PATCH'), 'next', dept);
   assert.equal(run(['admin', 'in_transit'], 'manager', 'DELETE'), 403);

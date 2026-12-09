@@ -34,7 +34,7 @@ export default function MobileTabBar({ onMenu }) {
   const location = useLocation();
   const counts = useTaskCounts(`${user?.role}|${location.pathname}`);
   const role = user?.role;
-  if (!role || role === ROLES.HR) return null;
+  if (!role) return null;
 
   const allowed = navItems.filter((item) => item.to && item.icon && canSeeNavItem(item, role));
   const byPath = new Map(allowed.map((item) => [item.to, item]));

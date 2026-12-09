@@ -51,8 +51,8 @@ const PAGES = {
   '/admin/family-sessions': [MANAGER, ASSISTANT_DOCTOR, DOCTOR],
   '/admin/post-counseling-patients': [ADMIN, POST_COUNSELOR, DOCTOR, MANAGER],
   '/admin/package-not-bought': [ADMIN, POST_COUNSELOR, MANAGER],
-  '/admin/enquiries': Object.values(ROLES).filter((role) => role !== ROLES.HR),
-  '/admin/team-chat': Object.values(ROLES).filter((role) => role !== ROLES.HR),
+  '/admin/enquiries': Object.values(ROLES),
+  '/admin/team-chat': Object.values(ROLES),
 };
 
 // Whose steps count as this person's: the Manager has the Admin's.

@@ -5,13 +5,9 @@ import useTaskCounts from '../hooks/useTaskCounts.js';
 import SystemTabs, { SystemNav, useOtherSystem } from './superadmin/SystemTabs.jsx';
 import {
   TrendingUp,
-  LayoutGrid,
   Sun,
   Users,
-  ClipboardList,
   Layers,
-  CalendarClock,
-  HeartHandshake,
   IndianRupee,
   CreditCard,
   BadgeCheck,
@@ -35,18 +31,12 @@ import {
   BookOpen,
   FileArchive,
   FileText,
-  CheckSquare,
   RotateCcw,
   History,
-  Briefcase,
   PhoneCall,
   PhoneIncoming,
   Receipt,
   PackageX,
-  UserPlus,
-  Send,
-  Target,
-  Activity,
   BarChart3,
   FlaskConical,
   Ban,
@@ -85,7 +75,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { STAGES, STAGE_LABELS } from '../constants/treatmentStages.js';
-import { HR_ACCESS_ROLES, ROLES, isAdminLike, roleAllowed } from '../constants/roles.js';
+import { ROLES, isAdminLike, roleAllowed } from '../constants/roles.js';
 import api from '../api/axios.js';
 import BrandLogo from './BrandLogo.jsx';
 
@@ -101,7 +91,7 @@ export const canSeeNavItem = (item, role) => (!item.adminOnly || role === ROLES.
 
 export const navItems = [
   // Every role's open work in one list (the orange counts, item by item).
-  { to: '/admin/my-day', icon: Sun, label: 'My day', roles: Object.values(ROLES).filter((role) => role !== ROLES.HR) },
+  { to: '/admin/my-day', icon: Sun, label: 'My day', roles: Object.values(ROLES) },
   // Every appointment of a day and how the visit went - for everyone.
   { to: '/admin/appointments', icon: CalendarCheck, label: 'OPD Sheets', roles: Object.values(ROLES) },
   // Expenses & vouchers: Admin / Doctor see both kinds together; each department has its own page in its group.
@@ -111,12 +101,11 @@ export const navItems = [
   { to: '/admin/team-pending', icon: Users, label: 'Team pending', roles: [ROLES.ADMIN, ROLES.MANAGER] },
   { to: '/admin', icon: LayoutDashboard, label: 'Control Room', end: true, roles: [ROLES.ADMIN, ROLES.DOCTOR, ROLES.MANAGER, ROLES.ASSISTANT_DOCTOR] },
   { to: '/admin', icon: LayoutDashboard, label: 'Dashboard', end: true, roles: [ROLES.RECEPTIONIST], hiddenFor: [ROLES.MANAGER] }, // the Manager has Control Room on the same page
-  { to: '/admin/hr', type: 'hr', roles: HR_ACCESS_ROLES },
   { to: '/admin/appointment-management', icon: CalendarCheck, label: 'Appointment Management', roles: [ROLES.ADMIN, ROLES.RECEPTIONIST, ROLES.SALES_TEAM], group: 'reception' },
   { to: '/admin/receptionist-checklist', icon: ListChecks, label: 'Reception Checklist', roles: [ROLES.ADMIN, ROLES.DOCTOR, ROLES.RECEPTIONIST], group: 'reception' },
-  { to: '/admin/knowledge-library', icon: Library, label: 'Knowledge Library', roles: Object.values(ROLES).filter((role) => role !== ROLES.HR) },
-  { to: '/admin/team-chat', icon: MessagesSquare, label: 'Team Chat', roles: Object.values(ROLES).filter((role) => role !== ROLES.HR) },
-  { to: '/admin/enquiries', icon: MessageSquareWarning, label: 'Enquiries & Escalations', roles: Object.values(ROLES).filter((role) => role !== ROLES.HR) },
+  { to: '/admin/knowledge-library', icon: Library, label: 'Knowledge Library', roles: Object.values(ROLES) },
+  { to: '/admin/team-chat', icon: MessagesSquare, label: 'Team Chat', roles: Object.values(ROLES) },
+  { to: '/admin/enquiries', icon: MessageSquareWarning, label: 'Enquiries & Escalations', roles: Object.values(ROLES) },
   { to: '/admin/record-room', icon: FolderArchive, label: 'Record Room', roles: [ROLES.ADMIN, ROLES.RECEPTIONIST], group: 'reception' },
   { to: '/admin/record-room-overdue', icon: FolderArchive, label: 'Record Room Overdue', roles: [ROLES.ADMIN, ROLES.MANAGER], group: 'reception' },
   { to: '/admin/visitors', icon: DoorOpen, label: 'Visitor Register', roles: [ROLES.ADMIN, ROLES.RECEPTIONIST], group: 'reception' },
@@ -297,48 +286,6 @@ const InvoiceMenu = ({ collapsed, onNavigate }) => {
   </div>;
 };
 
-const HrMenu = ({ collapsed, onNavigate }) => {
-  const location = useLocation();
-  const isOnHr = location.pathname.startsWith('/admin/hr');
-  const [open, setOpen] = useState(isOnHr);
-  useEffect(() => { if (isOnHr) setOpen(true); }, [isOnHr]);
-  const links = [
-    ['/admin/hr', 'HR Dashboard', LayoutGrid],
-    ['/admin/hr/requirements', 'Hiring Requirements', ClipboardCheck],
-    ['/admin/hr/job-descriptions', 'Job Descriptions', FileText],
-    ['/admin/hr/campaigns', 'Job Campaigns', Megaphone],
-    ['/admin/hr/candidates', 'Candidates', UserPlus],
-    ['/admin/hr/calls', 'Manual Call Register', PhoneCall],
-    ['/admin/hr/interviews', 'Interviews', CalendarClock],
-    ['/admin/hr/offers', 'Offers', Send],
-    ['/admin/hr/onboarding', 'Onboarding', CheckSquare],
-    ['/admin/hr/employees', 'Employees', Users],
-    ['/admin/hr/attendance', 'Attendance', CalendarClock],
-    ['/admin/hr/leaves', 'Leave Administration', ClipboardList],
-    ['/admin/hr/holidays', 'Holiday Calendar', CalendarClock],
-    ['/admin/hr/training', 'Training', BadgeCheck],
-    ['/admin/hr/kpis', 'Team KPIs', Target],
-    ['/admin/hr/performance', 'Performance', Activity],
-    ['/admin/hr/appraisals', 'Appraisals', BadgeCheck],
-    ['/admin/hr/pip', 'PIP', TrendingDown],
-    ['/admin/hr/grievances', 'Grievances', HeartHandshake],
-    ['/admin/hr/policies', 'Policies', ShieldCheck],
-    ['/admin/hr/payroll', 'Payroll Records', IndianRupee],
-    ['/admin/hr/exits', 'Exit Management', UserX],
-    ['/admin/hr/worksheet', 'Daily HR Worksheet', ClipboardCheck],
-    ['/admin/hr/incidents','Complaints & Conflicts', HeartHandshake],
-    ['/admin/hr/expenses', 'Clinic Expenses', IndianRupee],
-    ['/admin/hr/reports', 'HR Reports', BarChart3],
-  ];
-  if (collapsed) return <NavLink to="/admin/hr" onClick={onNavigate} title="HR Management" aria-label="HR Management" className={`flex items-center justify-center rounded-lg py-2.5 ${isOnHr ? 'bg-teal-700 text-white' : 'text-teal-100/70 hover:bg-teal-800'}`}><Briefcase size={17} /></NavLink>;
-  return <div className="my-2 border-y border-offwhite-100/10 py-2">
-    <button type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)} className={`flex w-full items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm font-semibold ${isOnHr ? 'bg-teal-800 text-white' : 'text-teal-100/80 hover:bg-teal-800 hover:text-white'}`}>
-      <Briefcase size={17} /><span className="flex-1 text-left">HR Management</span><ChevronDown size={15} className={open ? 'rotate-180' : ''} />
-    </button>
-    {open && <div className="ml-4 mt-1 space-y-0.5 border-l border-offwhite-100/10 pl-3.5">{links.map(([to, label, Icon]) => <NavLink key={to} to={to} end={to === '/admin/hr'} onClick={onNavigate} className={({ isActive }) => `flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium ${isActive ? 'bg-teal-700 text-white shadow-sm' : 'text-teal-100/60 hover:bg-teal-800 hover:text-white'}`}><Icon size={15} />{label}</NavLink>)}</div>}
-  </div>;
-};
-
 const Sidebar = ({ mobile = false, onClose }) => {
   const { user, logout } = useAuth();
   const [pinned, setPinned] = useState(() => { try { return localStorage.getItem(PIN_KEY) === 'true'; } catch { return false; } });
@@ -469,9 +416,6 @@ const Sidebar = ({ mobile = false, onClose }) => {
           if (item.type === 'invoices') {
             return <InvoiceMenu key="invoices" collapsed={isCollapsed} onNavigate={onClose} />;
           }
-          if (item.type === 'hr') {
-            return <HrMenu key="hr" collapsed={isCollapsed} onNavigate={onClose} />;
-          }
           const { to, icon: Icon, label, end } = item;
           const taskCount = to === '/admin/my-day' ? Object.values(taskCounts).reduce((sum, n) => sum + Number(n || 0), 0) : Number(taskCounts[to] || 0);
           const showEmergencyAlert = to === '/admin/request-for-advice' && urgentAdviceCount > 0;
@@ -517,13 +461,12 @@ const Sidebar = ({ mobile = false, onClose }) => {
           );
         };
         const countOf = (item) => (item.to === '/admin/my-day' ? 0 : Number(taskCounts[item.to] || 0));
-        const hrItem = visibleNavItems.find((item) => item.type === 'hr');
         // Order inside the menu: home pages, the role's own work, patient pages, then reference pages at the bottom.
         const TOP = ['/admin/my-day', ...(user?.role === ROLES.DOCTOR ? ['/admin/exception-payments'] : []), '/admin/team-pending', '/admin'];
         const REFERENCE = ['/admin/knowledge-library', '/admin/enquiries'];
         const top = visibleNavItems.filter((item) => TOP.includes(item.to));
         const reference = visibleNavItems.filter((item) => REFERENCE.includes(item.to));
-        const patientPages = visibleNavItems.filter((item) => !item.group && item.type !== 'hr' && !TOP.includes(item.to) && !REFERENCE.includes(item.to));
+        const patientPages = visibleNavItems.filter((item) => !item.group && !TOP.includes(item.to) && !REFERENCE.includes(item.to));
         const workPages = visibleNavItems.filter((item) => item.group && !TOP.includes(item.to));
         const home = HOME_GROUP[user?.role];
         // Admin and Doctor see every department, so every department keeps its own group.
@@ -546,7 +489,6 @@ const Sidebar = ({ mobile = false, onClose }) => {
             {patientPages.map(renderItem)}
             {reference.length > 0 && divider('d3')}
             {reference.map(renderItem)}
-            {hrItem && renderItem(hrItem)}
           </>;
         }
         const isActiveIn = (items) => items.some((item) => item.to && (item.end ? location.pathname === item.to : location.pathname.startsWith(item.to)));
@@ -571,7 +513,6 @@ const Sidebar = ({ mobile = false, onClose }) => {
             {patientPages.map(renderItem)}
             {reference.length > 0 && divider('d3')}
             {reference.map(renderItem)}
-            {hrItem && renderItem(hrItem)}
           </>;
         }
         return <>
@@ -587,7 +528,6 @@ const Sidebar = ({ mobile = false, onClose }) => {
             return <NavGroup key={group.key} group={group} items={items} open={open} active={active} count={items.reduce((sum, item) => sum + countOf(item), 0)} renderItem={renderItem}
               onToggle={() => setOpenGroups((prev) => { const next = { ...prev, [group.key]: !open }; try { localStorage.setItem(GROUP_STORAGE_KEY, JSON.stringify(next)); } catch { /* optional */ } return next; })} />;
           })}
-          {hrItem && renderItem(hrItem)}
         </>;
         })()}
       </nav>

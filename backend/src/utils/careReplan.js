@@ -33,10 +33,10 @@ const movesOf = (sessions) => {
 };
 
 // The foundation sessions still ahead (dated today or later) that the phase does not have yet.
-const foundationToAdd = ({ part, sessions, skip = [], today, holidays }) => {
+const foundationToAdd = ({ part, sessions, skip = [], today }) => {
   if (!part || Number(part.offsetDays || 0) !== 0) return [];
   const have = new Set(sessions.map((s) => s.code));
-  return C.itemsForPart({ startDate: part.startDate, offsetDays: 0, days: Number(part.days || 0), skip, holidays })
+  return C.itemsForPart({ startDate: part.startDate, offsetDays: 0, days: Number(part.days || 0), skip })
     .filter((item) => item.kind === 'foundation' && !have.has(item.code) && item.targetDate >= today);
 };
 
@@ -46,7 +46,6 @@ const replanSessions = async ({ now = new Date(), ready = () => mongoose.connect
   const CareSession = require('../models/CareSession');
   const Patient = require('../models/Patient');
   const today = C.dayOf(now);
-  const holidays = await require('./careService').clinicHolidays();
   const old = await CareSession.find({ code: { $regex: /^(FU|DT)-0\d$/ } }).select('patient phase code day').lean();
   const phases = [...new Map(old.filter(needsMove).map((s) => [`${s.patient}:${s.phase}`, { patient: s.patient, phase: s.phase }])).values()];
   for (const { patient, phase } of phases) {
@@ -79,7 +78,7 @@ const replanSessions = async ({ now = new Date(), ready = () => mongoose.connect
     const part = (stage?.carePlan?.parts || []).find((p) => Number(p.offsetDays || 0) === 0);
     const skip = await require('./careService').foundationSkips({ patientId: patient, phase });
     const owner = sessions.find((s) => s.owner) || sessions[0];
-    const docs = foundationToAdd({ part, sessions: await CareSession.find({ patient, phase }).select('code').lean(), skip, today, holidays }).map((item) => ({
+    const docs = foundationToAdd({ part, sessions: await CareSession.find({ patient, phase }).select('code').lean(), skip, today }).map((item) => ({
       patient, patientName: owner.patientName, patientCode: owner.patientCode || '', phase,
       kind: item.kind, seq: item.seq, code: item.code, title: item.title, day: item.day, supplyKey: part.requestId, targetDate: item.targetDate,
       owner: owner.owner, ownerName: owner.ownerName, assignee: owner.owner, assigneeName: owner.ownerName,

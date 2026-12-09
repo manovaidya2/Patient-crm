@@ -1,11 +1,11 @@
 const express = require('express');
 const controller = require('../controllers/teamChatController');
 const { protect, authorize } = require('../middleware/auth');
-const { GENERAL_CRM_ROLES } = require('../constants/roles');
+const { ALL_ROLES } = require('../constants/roles');
 const { uploadTeamChatFile } = require('../middleware/fileUploads');
 
 const router = express.Router();
-router.use(protect, authorize(...GENERAL_CRM_ROLES));
+router.use(protect, authorize(...ALL_ROLES));
 // Alarms: ring a member for something important (before /:id so they are not read as a chat id).
 const alarms = require('../controllers/chatAlarmController');
 router.post('/alarms', alarms.ringAlarm);

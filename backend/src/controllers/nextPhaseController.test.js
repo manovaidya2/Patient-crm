@@ -56,7 +56,7 @@ test('booking puts an existing-patient appointment on that date in Appointment M
   mock.method(Management, 'create', async (doc) => { made.push(doc); return { _id: entryId, ...doc }; });
   mock.method(Management, 'find', () => chain([{ _id: entryId, appointmentDate: day, values: {}, registration: {} }]));
   mock.method(SalesSheetAudit, 'create', async () => ({}));
-  assert.match((await call(c.bookAppointment, { params, body: { date: wed }, user: pcc })).error.message, /closed that day/);
+  assert.match((await call(c.bookAppointment, { params, body: { date: wed }, user: pcc })).error.message, /closed on Wednesday/);
   assert.match((await call(c.bookAppointment, { params, body: { date: '2020-01-01' }, user: pcc })).error.message, /past/);
   const booked = await call(c.bookAppointment, { params, body: { date: day, time: '10:30', mode: 'Clinic Visit', note: 'Father comes' }, user: pcc });
   assert.equal(booked.error, null);

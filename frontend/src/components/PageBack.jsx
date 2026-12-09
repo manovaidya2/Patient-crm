@@ -3,7 +3,7 @@ import { ArrowLeft } from 'lucide-react';
 
 // One "Back" on every page reached from another page of the app (e.g. Team Chat opened from a purchase order's
 // "Raise query"): it goes back to where you came from. Pages that already have their own Back are skipped.
-const OWN_BACK = [/^\/admin\/purchase-orders\/[^/]+$/, /^\/admin\/medicine-jobs\/[^/]+$/, /^\/admin\/patients\/[^/]+$/, /^\/admin\/package-not-bought\/[^/]+$/, /^\/admin\/hr\/candidates\/[^/]+$/];
+const OWN_BACK = [/^\/admin\/purchase-orders\/[^/]+$/, /^\/admin\/medicine-jobs\/[^/]+$/, /^\/admin\/patients\/[^/]+$/, /^\/admin\/package-not-bought\/[^/]+$/];
 
 export default function PageBack() {
   const navigate = useNavigate();

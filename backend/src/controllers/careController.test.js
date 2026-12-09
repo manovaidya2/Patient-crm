@@ -271,7 +271,7 @@ test('development tracker: no call time or form; the filled tracker uploaded (ca
 
 test('FCF-08: made only when the doctor recommended an additional component, on the working day after FCF-07', async () => {
   const C = require('../utils/careSchedule');
-  const [MedicineJob, HrHoliday, Management] = ['MedicineJob', 'HrHoliday', 'AppointmentManagementEntry'].map((name) => require(`../models/${name}`));
+  const [MedicineJob, Management] = ['MedicineJob', 'AppointmentManagementEntry'].map((name) => require(`../models/${name}`));
   // The database "is there" (every model it reads is mocked below).
   mock.method(service.db, 'up', () => true);
   mock.method(require('../utils/treatmentScope').db, 'ready', () => true);
@@ -280,7 +280,6 @@ test('FCF-08: made only when the doctor recommended an additional component, on 
   mock.method(CareSession, 'find', () => chain([]));
   mock.method(CareSession, 'insertMany', async (docs) => { inserted.push(...docs); return docs; });
   mock.method(MedicineJob, 'findOne', () => chain(null));
-  mock.method(HrHoliday, 'find', () => chain([]));
   const poAsked = [];
   mock.method(Management, 'findOne', (filter) => ({ select: async () => { poAsked.push(filter['postCounseling.purchase.values.poNo']); return { postCounseling: { record: { otherComponent: component } } }; } }));
   const schedule = async () => {
@@ -341,7 +340,7 @@ test("query follow-up: the patient's PCC makes one by hand (what to confirm + th
   assert.match((await make({ topic: 'x' })).error.message, /what to confirm/);
   assert.match((await make({ note: ' ' })).error.message, /Write what to confirm/);
   assert.match((await make({ dueDate: C.addDays(C.dayOf(new Date()), -1) })).error.message, /past/);
-  assert.match((await make({ dueDate: C.addDays(C.dayOf(new Date()), wed) })).error.message, /closed that day/);
+  assert.match((await make({ dueDate: C.addDays(C.dayOf(new Date()), wed) })).error.message, /closed on Wednesday/);
 
   const made = await make({ fromSession: String(fu02._id) });
   assert.equal(made.error, null);

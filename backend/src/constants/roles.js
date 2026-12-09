@@ -26,21 +26,22 @@ const CREATABLE_ROLES = [
   ROLES.DIGITAL_MARKETING,
   ROLES.SALES_TEAM,
   ROLES.RECEPTIONIST,
-  ROLES.HR,
 ];
 
 const ALL_ROLES = [ROLES.ADMIN, ...CREATABLE_ROLES];
 // Roles no longer in use. Existing accounts keep the value so old records still show who did the work,
-// but these accounts cannot sign in and no new account can get the role. Family sessions now belong to the PCC.
-const RETIRED_ROLES = [ROLES.PSYCHOLOGIST];
+// but these accounts cannot sign in and no new account can get the role. Family sessions now belong to the PCC;
+// the HR system was taken out of this CRM (2026-12-08; its records stay in the database).
+const RETIRED_ROLES = [ROLES.PSYCHOLOGIST, ROLES.HR];
 const isRetiredRole = (role) => RETIRED_ROLES.includes(role);
+// What a retired-role account is told when it tries to sign in.
+const RETIRED_ROLE_MESSAGES = {
+  [ROLES.PSYCHOLOGIST]: 'The Psychologist role has been retired. Family sessions are now done by the PCC. Ask the admin to give your account a new role.',
+  [ROLES.HR]: 'The HR system has been removed from this CRM. Ask the admin to give your account a new role.',
+};
+const retiredRoleMessage = (role) => RETIRED_ROLE_MESSAGES[role] || 'This role has been retired. Ask the admin to give your account a new role.';
 // Every value a stored user may carry (active roles + retired ones).
 const STORED_ROLES = [...ALL_ROLES, ...RETIRED_ROLES];
-const GENERAL_CRM_ROLES = ALL_ROLES.filter((role) => role !== ROLES.HR);
-const HR_ACCESS_ROLES = [ROLES.ADMIN, ROLES.DOCTOR, ROLES.HR];
-const HR_FULL_ACCESS_ROLES = [ROLES.ADMIN, ROLES.DOCTOR];
-// The Manager gets the same HR access (kept out of the list itself, which also guards HR deletes).
-const hasHrFullAccess = (role) => HR_FULL_ACCESS_ROLES.includes(role);
 
 // Roles that can open All Patients / Patient Details and see every patient, same as Admin.
 const PATIENT_FULL_ACCESS_ROLES = [ROLES.ADMIN, ROLES.MANAGER, ROLES.POST_COUNSELOR, ROLES.DOCTOR, ROLES.RECEPTIONIST, ROLES.IN_TRANSIT];
@@ -57,7 +58,7 @@ const ASSIGN_DOCTOR_ROLES = [ROLES.ADMIN, ROLES.MANAGER, ROLES.DOCTOR, ROLES.IN_
 // reading other people's private Team Chat - those stay with the Admin only.
 const ADMIN_LIKE_ROLES = [ROLES.ADMIN, ROLES.MANAGER];
 // The departments the Manager covers: anything their staff can do (and correct or cancel), the Manager can do too,
-// with their notifications and pending work. Nothing that belongs only to the Admin (settings, HR, deleting).
+// with their notifications and pending work. Nothing that belongs only to the Admin (settings, deleting).
 const MANAGER_DEPARTMENTS = [ROLES.IN_TRANSIT, ROLES.RECEPTIONIST, ROLES.ASSISTANT_DOCTOR, ROLES.SALES_TEAM, ROLES.MEDICINE_DEPARTMENT];
 const isAdminLike = (userOrRole) => ADMIN_LIKE_ROLES.includes(typeof userOrRole === 'string' ? userOrRole : userOrRole?.role);
 
@@ -73,7 +74,7 @@ const ROLE_LABELS = {
   [ROLES.DIGITAL_MARKETING]: 'Digital Marketing',
   [ROLES.SALES_TEAM]: 'Sales Team',
   [ROLES.RECEPTIONIST]: 'Receptionist',
-  [ROLES.HR]: 'HR',
+  [ROLES.HR]: 'HR (retired role)',
 };
 
 module.exports = {
@@ -82,11 +83,8 @@ module.exports = {
   ALL_ROLES,
   RETIRED_ROLES,
   isRetiredRole,
+  retiredRoleMessage,
   STORED_ROLES,
-  GENERAL_CRM_ROLES,
-  HR_ACCESS_ROLES,
-  HR_FULL_ACCESS_ROLES,
-  hasHrFullAccess,
   ROLE_LABELS,
   PATIENT_FULL_ACCESS_ROLES,
   PATIENT_ACCESS_ROLES,

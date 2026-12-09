@@ -60,8 +60,8 @@ const clearReadCache = () => {
   })().finally(() => { refreshing = null; refreshedListeners.forEach((fn) => { try { fn(); } catch { /* a listener never breaks the cache */ } }); });
 };
 
-// Writes that never change a pending list (chat messages, logins, HR, the library) leave the cache alone.
-const UNRELATED = ['/api/auth', '/api/team-chat', '/api/crm-chat', '/api/hr', '/api/knowledge', '/api/webhook', '/api/digital-marketing'];
+// Writes that never change a pending list (chat messages, logins, the library) leave the cache alone.
+const UNRELATED = ['/api/auth', '/api/team-chat', '/api/crm-chat', '/api/knowledge', '/api/webhook', '/api/digital-marketing'];
 // Express middleware: a successful write refreshes the cache once the response has gone out.
 const clearOnWrite = (req, res, next) => {
   if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !UNRELATED.some((prefix) => req.originalUrl.startsWith(prefix))) {

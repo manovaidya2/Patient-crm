@@ -194,7 +194,7 @@ function Calendar({ onOpen }) {
                 <p className="flex items-center justify-between text-[11.5px] font-bold text-charcoal/70"><span>{Number(d.day.slice(8))}</span>{d.closed && <span className="text-[10px] font-semibold text-charcoal/45">Closed</span>}</p>
                 {d.leave && (
                   <p className="mt-0.5 flex items-center justify-between gap-1 rounded bg-[#C2780C] px-1 py-0.5 text-[10.5px] font-bold text-white">
-                    <span className="truncate">Leave{d.leave.source === 'hr' ? ' (HR)' : ''}{d.leave.reason ? `: ${d.leave.reason}` : ''}</span>
+                    <span className="truncate">Leave{d.leave.reason ? `: ${d.leave.reason}` : ''}</span>
                     {data.canMark && d.leave.source === 'calendar' && d.leave.from === d.day && <button type="button" onClick={() => remove(d.leave.id)} aria-label="Remove leave"><Trash2 size={11} /></button>}
                   </p>
                 )}

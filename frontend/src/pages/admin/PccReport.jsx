@@ -114,7 +114,7 @@ export default function PccReport() {
       <ul className="space-y-0.5 text-[11.5px] text-charcoal/55">
         <li><b>Due</b>: sessions given to the PCC whose day (call time, else due day) fell in the range, up to today. <b>On time</b>: done on or before that day.</li>
         <li><b>Overdue now</b> and <b>Next 7 days</b> are as of today, whatever the range. <b>Covers</b>: done for a colleague's patient. <b>Avg form</b>: time from opening the form to saving it.</li>
-        <li><b>Explanations</b>: medicine explanations completed in the range. <b>Queries</b>: questions sent to the doctor. <b>Leave days</b>: from the PCC calendar / HR.</li>
+        <li><b>Explanations</b>: medicine explanations completed in the range. <b>Queries</b>: questions sent to the doctor. <b>Leave days</b>: from the PCC calendar.</li>
       </ul>
     </div>
   );

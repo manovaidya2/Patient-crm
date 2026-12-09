@@ -24,11 +24,11 @@ export const CREATABLE_ROLES = [
   ROLES.DIGITAL_MARKETING,
   ROLES.SALES_TEAM,
   ROLES.RECEPTIONIST,
-  ROLES.HR,
 ];
 
-// Roles no longer in use (kept so old records still show who did the work). Family sessions are done by the PCC.
-export const RETIRED_ROLES = [ROLES.PSYCHOLOGIST];
+// Roles no longer in use (kept so old records still show who did the work). Family sessions are done by the PCC; the
+// HR system was taken out of this CRM (2026-12-08).
+export const RETIRED_ROLES = [ROLES.PSYCHOLOGIST, ROLES.HR];
 
 export const ROLE_LABELS = {
   [ROLES.ADMIN]: 'Admin',
@@ -42,7 +42,7 @@ export const ROLE_LABELS = {
   [ROLES.DIGITAL_MARKETING]: 'Digital Marketing',
   [ROLES.SALES_TEAM]: 'Sales Team',
   [ROLES.RECEPTIONIST]: 'Receptionist',
-  [ROLES.HR]: 'HR',
+  [ROLES.HR]: 'HR (retired role)',
 };
 
 // The Manager covers five departments (In Transit, Reception, PCC, Sales Team, Medicine Department): their work, edits,
@@ -58,12 +58,7 @@ export const roleAllowed = (roles = [], userOrRole) => {
 
 // Roles that can open All Patients / Patient Details (the PCC is scoped to assigned patients by the backend)
 export const PATIENT_ACCESS_ROLES = [ROLES.ADMIN, ROLES.MANAGER, ROLES.POST_COUNSELOR, ROLES.ASSISTANT_DOCTOR, ROLES.DOCTOR, ROLES.RECEPTIONIST, ROLES.IN_TRANSIT];
-export const ADMIN_LAYOUT_ROLES = [...PATIENT_ACCESS_ROLES, ROLES.MEDICINE_DEPARTMENT, ROLES.DIGITAL_MARKETING, ROLES.SALES_TEAM, ROLES.HR];
-export const HR_ACCESS_ROLES = [ROLES.ADMIN, ROLES.DOCTOR, ROLES.HR];
-export const HR_FULL_ACCESS_ROLES = [ROLES.ADMIN, ROLES.DOCTOR];
-export const hasHrFullAccess = (role) => HR_FULL_ACCESS_ROLES.includes(role);
-// Deleting HR records stays with the Admin and the Doctor (not the Manager).
-export const canHrDelete = (role) => HR_FULL_ACCESS_ROLES.includes(role);
+export const ADMIN_LAYOUT_ROLES = [...PATIENT_ACCESS_ROLES, ROLES.MEDICINE_DEPARTMENT, ROLES.DIGITAL_MARKETING, ROLES.SALES_TEAM];
 
 // Roles allowed to assign/reassign a patient's PCC
 // Who may change a patient's PCC: the Admin, the Manager, the Doctor and In Transit (a new patient gets one automatically).
@@ -81,7 +76,6 @@ export const getDefaultRoute = (role) => {
   if (role === ROLES.IN_TRANSIT) return '/admin/my-day';
   if (role === ROLES.POST_COUNSELOR) return '/admin/my-day';
   if (role === ROLES.DIGITAL_MARKETING) return '/admin/digital-marketing';
-  if (role === ROLES.HR) return '/admin/hr';
   if (PATIENT_ACCESS_ROLES.includes(role)) return '/admin/patients';
   return '/dashboard';
 };

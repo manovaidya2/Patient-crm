@@ -6,7 +6,7 @@ import EnquiryNotifications from './components/EnquiryNotifications.jsx';
 import { superAdminRoutes } from './pages/superadmin/superAdminRoutes.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import { useAuth } from './context/AuthContext.jsx';
-import { ADMIN_LAYOUT_ROLES, HR_ACCESS_ROLES, PATIENT_ACCESS_ROLES, ROLES, getDefaultRoute, isAdminLike } from './constants/roles.js';
+import { ADMIN_LAYOUT_ROLES, PATIENT_ACCESS_ROLES, ROLES, getDefaultRoute, isAdminLike } from './constants/roles.js';
 
 const GenericDashboard = lazy(() => import('./pages/GenericDashboard.jsx'));
 // The parent's digital purchase order link (no login).
@@ -88,17 +88,6 @@ const RecordRoom = lazy(() => import('./pages/admin/RecordRoom.jsx'));
 const RecordRoomOverdue = lazy(() => import('./pages/admin/RecordRoomOverdue.jsx'));
 const ReceptionRegister = lazy(() => import('./pages/admin/ReceptionRegister.jsx'));
 const CrmHistory = lazy(() => import('./pages/admin/CrmHistory.jsx'));
-const HrDashboard = lazy(() => import('./pages/hr/HrDashboard.jsx'));
-const HrCandidates = lazy(() => import('./pages/hr/HrCandidates.jsx'));
-const HrCandidateDetails = lazy(() => import('./pages/hr/HrCandidateDetails.jsx'));
-const HrCallRegister = lazy(() => import('./pages/hr/HrCallRegister.jsx'));
-const HrRecruitmentPage = lazy(() => import('./pages/hr/HrRecruitmentPage.jsx'));
-const HrOperationsPage = lazy(() => import('./pages/hr/HrOperationsPage.jsx'));
-const HrLifecyclePage = lazy(() => import('./pages/hr/HrLifecyclePage.jsx'));
-const HrReports = lazy(() => import('./pages/hr/HrReports.jsx'));
-const HrWorksheet = lazy(() => import('./pages/hr/HrWorksheet.jsx'));
-const HrIncidents = lazy(() => import('./pages/hr/HrIncidents.jsx'));
-const HrClinicExpenses = lazy(() => import('./pages/hr/HrClinicExpenses.jsx'));
 
 const WORKSHEET_ACCESS_ROLES = [ROLES.ADMIN, ROLES.DOCTOR, ROLES.MANAGER, ROLES.ASSISTANT_DOCTOR];
 const DASHBOARD_ACCESS_ROLES = [ROLES.ADMIN, ROLES.DOCTOR, ROLES.MANAGER, ROLES.ASSISTANT_DOCTOR, ROLES.RECEPTIONIST];
@@ -120,7 +109,7 @@ function App() {
 
   return (
     <Suspense fallback={<div className="p-4 text-sm text-charcoal/60" role="status">Loading page...</div>}>
-    {user?.role !== ROLES.HR && <EnquiryNotifications />}
+    <EnquiryNotifications />
     <Routes>
       <Route
         path="/login"
@@ -135,27 +124,6 @@ function App() {
           </ProtectedRoute>
         }
       >
-        <Route path="hr" element={<ProtectedRoute roles={HR_ACCESS_ROLES}><HrDashboard /></ProtectedRoute>} />
-        <Route path="hr/candidates" element={<ProtectedRoute roles={HR_ACCESS_ROLES}><HrCandidates /></ProtectedRoute>} />
-        <Route path="hr/candidates/:id" element={<ProtectedRoute roles={HR_ACCESS_ROLES}><HrCandidateDetails /></ProtectedRoute>} />
-        <Route path="hr/calls" element={<ProtectedRoute roles={HR_ACCESS_ROLES}><HrCallRegister /></ProtectedRoute>} />
-        <Route path="hr/requirements" element={<ProtectedRoute roles={HR_ACCESS_ROLES}><HrRecruitmentPage mode="requirements" /></ProtectedRoute>} />
-        <Route path="hr/job-descriptions" element={<ProtectedRoute roles={HR_ACCESS_ROLES}><HrRecruitmentPage mode="jds" /></ProtectedRoute>} />
-        <Route path="hr/campaigns" element={<ProtectedRoute roles={HR_ACCESS_ROLES}><HrRecruitmentPage mode="campaigns" /></ProtectedRoute>} />
-        <Route path="hr/interviews" element={<ProtectedRoute roles={HR_ACCESS_ROLES}><HrRecruitmentPage mode="interviews" /></ProtectedRoute>} />
-        <Route path="hr/offers" element={<ProtectedRoute roles={HR_ACCESS_ROLES}><HrRecruitmentPage mode="offers" /></ProtectedRoute>} />
-        <Route path="hr/onboarding" element={<ProtectedRoute roles={HR_ACCESS_ROLES}><HrRecruitmentPage mode="onboarding" /></ProtectedRoute>} />
-        <Route path="hr/employees" element={<ProtectedRoute roles={HR_ACCESS_ROLES}><HrOperationsPage mode="employees" /></ProtectedRoute>} />
-        <Route path="hr/attendance" element={<ProtectedRoute roles={HR_ACCESS_ROLES}><HrOperationsPage mode="attendance" /></ProtectedRoute>} />
-        <Route path="hr/leaves" element={<ProtectedRoute roles={HR_ACCESS_ROLES}><HrOperationsPage mode="leaves" /></ProtectedRoute>} />
-        <Route path="hr/holidays" element={<ProtectedRoute roles={HR_ACCESS_ROLES}><HrOperationsPage mode="holidays" /></ProtectedRoute>} />
-        <Route path="hr/training" element={<ProtectedRoute roles={HR_ACCESS_ROLES}><HrOperationsPage mode="training" /></ProtectedRoute>} />
-        <Route path="hr/policies" element={<ProtectedRoute roles={HR_ACCESS_ROLES}><HrOperationsPage mode="policies" /></ProtectedRoute>} />
-        {['kpis', 'performance', 'appraisals', 'pip', 'grievances', 'payroll', 'exits'].map((mode) => <Route key={mode} path={`hr/${mode}`} element={<ProtectedRoute roles={HR_ACCESS_ROLES}><HrLifecyclePage mode={mode} /></ProtectedRoute>} />)}
-        <Route path="hr/worksheet" element={<ProtectedRoute roles={HR_ACCESS_ROLES}><HrWorksheet /></ProtectedRoute>} />
-        <Route path="hr/incidents"element={<ProtectedRoute roles={HR_ACCESS_ROLES}><HrIncidents /></ProtectedRoute>} />
-        <Route path="hr/expenses"element={<ProtectedRoute roles={HR_ACCESS_ROLES}><HrClinicExpenses /></ProtectedRoute>} />
-        <Route path="hr/reports"element={<ProtectedRoute roles={HR_ACCESS_ROLES}><HrReports /></ProtectedRoute>} />
         {/* Super Admin: Business Systems settings and each system's pages. */}
         {superAdminRoutes}
         <Route
@@ -487,15 +455,15 @@ function App() {
             </ProtectedRoute>
           }
         />
-        <Route path="team-chat" element={<ProtectedRoute roles={ADMIN_LAYOUT_ROLES.filter((role) => role !== ROLES.HR)}><TeamChat /></ProtectedRoute>} />
+        <Route path="team-chat" element={<ProtectedRoute roles={ADMIN_LAYOUT_ROLES}><TeamChat /></ProtectedRoute>} />
         <Route
           path="enquiries"
-          element={<ProtectedRoute roles={ADMIN_LAYOUT_ROLES.filter((role) => role !== ROLES.HR)}><Enquiries /></ProtectedRoute>}
+          element={<ProtectedRoute roles={ADMIN_LAYOUT_ROLES}><Enquiries /></ProtectedRoute>}
         />
         <Route
           path="knowledge-library"
           element={
-            <ProtectedRoute roles={ADMIN_LAYOUT_ROLES.filter((role) => role !== ROLES.HR)}>
+            <ProtectedRoute roles={ADMIN_LAYOUT_ROLES}>
               <KnowledgeLibrary />
             </ProtectedRoute>
           }
@@ -503,7 +471,7 @@ function App() {
         <Route
           path="knowledge-library/:categoryId"
           element={
-            <ProtectedRoute roles={ADMIN_LAYOUT_ROLES.filter((role) => role !== ROLES.HR)}>
+            <ProtectedRoute roles={ADMIN_LAYOUT_ROLES}>
               <KnowledgeLibrary />
             </ProtectedRoute>
           }

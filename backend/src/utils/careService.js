@@ -35,13 +35,6 @@ const ownerOf = async (patient, stage) => {
   return { id, name };
 };
 
-// The clinic's holidays (HR → Holidays, active ones): closed like a Wednesday, so no session date falls on one.
-const clinicHolidays = async () => {
-  if (!dbUp()) return new Set();
-  const rows = await require('../models/HrHoliday').find({ isActive: { $ne: false } }).select('date').lean().catch(() => []);
-  return new Set((rows || []).map((h) => h.date).filter(Boolean));
-};
-
 // Foundation sessions that do not apply to the phase (their day goes to the next one, careSchedule.itemsForPart):
 // FCF-04 (panchakarma home care) when the formulation sheet has no nasya / oil / abhyang line, and those already closed
 // as not applicable. `sessions`: the phase's foundation sessions (null: look them up).
@@ -76,8 +69,7 @@ const insertSessions = async ({ patient, stage, part, owner, user, now }) => {
   const first = Number(part.offsetDays || 0) === 0;
   const skip = first ? await foundationSkips({ patientId: patient._id, phase: stage.number }) : [];
   const component = first ? await doctorComponentOf({ stage, part }) : '';
-  const holidays = await clinicHolidays();
-  const items = C.itemsForPart({ ...part, skip, holidays, doctorDay: Boolean(component) });
+  const items = C.itemsForPart({ ...part, skip, doctorDay: Boolean(component) });
   if (!items.length) return 0;
   const existing = await CareSession.find({ patient: patient._id, phase: stage.number, code: { $in: items.map((i) => i.code) } }).select('code').lean();
   const have = new Set(existing.map((s) => s.code));
@@ -111,15 +103,14 @@ const moveSessions = async ({ patient, stage, part, before, user, now }) => {
   if (!shift) return 0;
   const sessions = await CareSession.find({ patient: patient._id, phase: stage.number, supplyKey: part.requestId, status: { $in: C.OPEN } });
   const skip = Number(part.offsetDays || 0) === 0 ? await foundationSkips({ patientId: patient._id, phase: stage.number }) : [];
-  const holidays = await clinicHolidays();
-  const target = new Map(C.itemsForPart({ ...part, skip, holidays, doctorDay: sessions.some(C.isDoctorDay) }).map((item) => [item.code, item.targetDate]));
+  const target = new Map(C.itemsForPart({ ...part, skip, doctorDay: sessions.some(C.isDoctorDay) }).map((item) => [item.code, item.targetDate]));
   for (const session of sessions) {
     // A session made on the earlier plan (FU-01 on day 10 ...) keeps its own day from the new start date.
-    const day = C.isLegacySession(session) ? C.workingDay(C.addDays(part.startDate, Number(session.day) - Number(part.offsetDays || 0)), holidays) : target.get(session.code);
+    const day = C.isLegacySession(session) ? C.workingDay(C.addDays(part.startDate, Number(session.day) - Number(part.offsetDays || 0))) : target.get(session.code);
     if (!day) continue;
     session.targetDate = day;
     if (session.callAt && !session.reschedules.length) {
-      const moved = C.workingDay(C.addDays(C.dayOf(session.callAt), shift), holidays);
+      const moved = C.workingDay(C.addDays(C.dayOf(session.callAt), shift));
       const time = new Date(session.callAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' });
       session.callAt = C.atTime(moved, time);
       syncCallReminder(session, user?.name);
@@ -140,7 +131,7 @@ const repackFoundation = async ({ session, user, now = new Date() }) => {
   if (!part) return 0;
   const all = await CareSession.find({ patient: session.patient, phase: session.phase, kind: 'foundation' });
   const skip = await foundationSkips({ patientId: session.patient, phase: session.phase, sessions: all.map((s) => s.toObject()) });
-  const target = new Map(C.itemsForPart({ ...plain(part), skip, holidays: await clinicHolidays(), doctorDay: all.some(C.isDoctorDay) }).map((item) => [item.code, item.targetDate]));
+  const target = new Map(C.itemsForPart({ ...plain(part), skip, doctorDay: all.some(C.isDoctorDay) }).map((item) => [item.code, item.targetDate]));
   let moved = 0;
   for (const s of all) {
     const day = target.get(s.code);
@@ -170,11 +161,10 @@ const syncDoctorDay = async ({ patientId, phase, component, user, now = new Date
   const session = await CareSession.findOne({ patient: patient._id, phase: stage.number, code });
   const closedByRemoval = session?.status === 'cancelled' && session.closed?.reason === C.NOT_APPLICABLE;
   if (said && (!session || closedByRemoval)) {
-    const holidays = await clinicHolidays();
     const skip = (await foundationSkips({ patientId: patient._id, phase: stage.number })).filter((c) => c !== code);
-    const item = C.itemsForPart({ ...part, skip, holidays, doctorDay: true }).find(C.isDoctorDay);
+    const item = C.itemsForPart({ ...part, skip, doctorDay: true }).find(C.isDoctorDay);
     if (!item) return '';
-    const today = C.workingDay(C.dayOf(now), holidays);
+    const today = C.workingDay(C.dayOf(now));
     const targetDate = item.targetDate < today ? today : item.targetDate;
     const line = { at: now, byName: by, text: `The doctor recommended an additional component (${said}): ${code} scheduled for ${targetDate}` };
     if (session) {
@@ -265,8 +255,7 @@ const stampStart = (stage, key, day, user, now, note = null) => [...(stage.medic
 
 // ---- PCC leave ------------------------------------------------------------------------------------------------------
 // Leave days of these users between two days: Map(userId -> [{ id, from, to, status, source, reason }]) - the leave
-// marked on the PCC's calendar (by the PCC or the Manager), and HR leave requests (approved or still pending) of the
-// HR employee linked to the user.
+// marked on the PCC's calendar (by the PCC or the Manager).
 const leavesOf = async (userIds, from, to) => {
   const ids = [...new Set((userIds || []).filter(Boolean).map(String))];
   const out = new Map();
@@ -274,18 +263,11 @@ const leavesOf = async (userIds, from, to) => {
   const add = (user, leave) => { if (!out.has(user)) out.set(user, []); out.get(user).push(leave); };
   const marked = await require('../models/StaffLeave').find({ user: { $in: ids }, removedAt: null, from: { $lte: to }, to: { $gte: from } }).select('user from to reason createdByName').lean();
   marked.forEach((l) => add(String(l.user), { id: String(l._id), from: l.from, to: l.to, status: 'approved', source: 'calendar', reason: l.reason || '', by: l.createdByName || '' }));
-  const employees = await require('../models/HrEmployee').find({ user: { $in: ids } }).select('_id user').lean();
-  if (!employees.length) return out;
-  const userOf = new Map(employees.map((e) => [String(e._id), String(e.user)]));
-  const leaves = await require('../models/HrLeaveRequest').find({
-    employee: { $in: employees.map((e) => e._id) }, status: { $in: ['approved', 'pending'] }, startDate: { $lte: to }, endDate: { $gte: from },
-  }).select('employee startDate endDate status leaveType').lean();
-  leaves.forEach((leave) => add(userOf.get(String(leave.employee)), { id: String(leave._id), from: leave.startDate, to: leave.endDate, status: leave.status, source: 'hr', reason: leave.leaveType || '' }));
   return out;
 };
 const leaveOn = (leaves, userId, day) => (leaves.get(String(userId || '')) || []).find((l) => l.from <= day && l.to >= day) || null;
 
 module.exports = {
-  supplyLengthOf, ownerOf, insertSessions, moveSessions, startCarePlan, continueCarePlan, stampStart, leavesOf, leaveOn, syncCallReminder, foundationSkips, repackFoundation, clinicHolidays,
+  supplyLengthOf, ownerOf, insertSessions, moveSessions, startCarePlan, continueCarePlan, stampStart, leavesOf, leaveOn, syncCallReminder, foundationSkips, repackFoundation,
   doctorComponentOf, syncDoctorDay, db,
 };

@@ -56,10 +56,10 @@ const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY).t
 const diffDays = (a, b) => Math.round((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / DAY);
 const weekdayOf = (day) => new Date(`${day}T00:00:00Z`).getUTCDay();
 const validDay = (day) => /^\d{4}-\d{2}-\d{2}$/.test(String(day || '')) && !Number.isNaN(Date.parse(`${day}T00:00:00Z`));
-// The clinic is closed on Wednesdays and on the HR holidays (`holidays`: a Set of YYYY-MM-DD, careService.clinicHolidays).
-const isOffDay = (day, holidays) => OFF_WEEKDAYS.includes(weekdayOf(day)) || Boolean(holidays?.has?.(day));
-// A closed day moves to the next open day (a Wednesday to Thursday, a holiday to the day after).
-const workingDay = (day, holidays) => { let d = day; for (let i = 0; i < 60 && isOffDay(d, holidays); i += 1) d = addDays(d, 1); return d; };
+// The clinic is closed on Wednesdays.
+const isOffDay = (day) => OFF_WEEKDAYS.includes(weekdayOf(day));
+// A closed day moves to the next open day (a Wednesday to Thursday).
+const workingDay = (day) => { let d = day; for (let i = 0; i < 60 && isOffDay(d); i += 1) d = addDays(d, 1); return d; };
 const atTime = (day, hhmm = '11:00') => new Date(`${day}T${hhmm}:00+05:30`);
 
 // ---- Supplies ----------------------------------------------------------------------------------------------------
@@ -71,27 +71,26 @@ const supplyDone = (plan) => Boolean(plan?.parts?.length) && coveredDays(plan.pa
 // The sessions one supply schedules: the plan days after `offsetDays`, up to the days it covers (never past day 180),
 // each dated from the supply's own start date. The foundation sessions (first supply only) take consecutive working
 // days from the start date itself; `skip`: foundation codes that do not apply (their day goes to the next one);
-// `holidays`: the clinic's holidays (closed like a Wednesday); `doctorDay`: the phase has the doctor's additional
+// `doctorDay`: the phase has the doctor's additional
 // component, so FCF-08 comes after the other foundation sessions.
-const itemsForPart = ({ startDate, offsetDays = 0, days, skip = [], holidays, doctorDay = false }) => {
+const itemsForPart = ({ startDate, offsetDays = 0, days, skip = [], doctorDay = false }) => {
   if (!validDay(startDate) || !(days > 0)) return [];
   const end = Math.min(PHASE_DAYS, offsetDays + days);
   let last = '';
   return (doctorDay ? PLAN_WITH_DOCTOR_DAY : PLAN).filter((item) => item.day > offsetDays && item.day <= end && !(item.kind === 'foundation' && skip.includes(item.code)))
     .map((item) => {
-      if (item.kind !== 'foundation') return { ...item, targetDate: workingDay(addDays(startDate, item.day - offsetDays), holidays) };
-      last = last ? workingDay(addDays(last, 1), holidays) : workingDay(startDate, holidays);
+      if (item.kind !== 'foundation') return { ...item, targetDate: workingDay(addDays(startDate, item.day - offsetDays)) };
+      last = last ? workingDay(addDays(last, 1)) : workingDay(startDate);
       return { ...item, targetDate: last };
     });
 };
 
 // ---- Call time ---------------------------------------------------------------------------------------------------
 // Why this call time cannot be used ('' when it can).
-const callTimeProblem = (value, now = new Date(), holidays) => {
+const callTimeProblem = (value, now = new Date()) => {
   const at = new Date(value);
   if (!value || Number.isNaN(at.getTime())) return 'Choose the date and time of the call';
   if (isOffDay(dayOf(at))) return 'The clinic is closed on Wednesday. Choose another day.';
-  if (isOffDay(dayOf(at), holidays)) return 'The clinic is closed that day (holiday). Choose another day.';
   if (at.getTime() < now.getTime() - 15 * 60000) return 'The call time cannot be in the past';
   if (at.getTime() > now.getTime() + 200 * DAY) return 'The call time is too far ahead';
   return '';

@@ -86,7 +86,7 @@ const viewOf = (s, { now = new Date(), leaves = new Map(), full = false } = {}) 
     reschedulesUsed: (s.reschedules || []).length, rescheduleLimit: C.RESCHEDULE_LIMIT, attempts: C.missedCalls(s).length,
     calls: (s.attempts || []).length, talked: (s.attempts || []).length - C.missedCalls(s).length,
     lastAttempt: C.missedCalls(s).slice(-1)[0] || null,
-    leave: leave ? { ...leave, text: `${s.assigneeName || s.ownerName || 'The PCC'} is on leave${leave.source === 'hr' ? ` (HR, ${leave.status === 'approved' ? 'approved' : 'requested'})` : ''} ${leave.from === leave.to ? leave.from : `${leave.from} to ${leave.to}`}` } : null,
+    leave: leave ? { ...leave, text: `${s.assigneeName || s.ownerName || 'The PCC'} is on leave ${leave.from === leave.to ? leave.from : `${leave.from} to ${leave.to}`}` } : null,
     final: s.form?.answers?.final || s.confirmation?.label || (s.status === 'completed' && (s.tracker?.files?.length || s.tracker?.filledLink) ? (C.isDoctorDay(s) ? 'Uploaded' : 'Tracker filled') : ''), hasDraft: Boolean(s.form?.savedAt) && s.status !== 'completed',
     tracker: s.tracker || null, query: s.query || null, confirmation: s.confirmation || null,
     whatsappSent: whatsappSent(s), whatsapp: s.whatsapp || null,
@@ -236,7 +236,7 @@ const createQuery = asyncHandler(async (req, res) => {
   const day = callAt ? C.dayOf(callAt) : String(req.body?.dueDate || '');
   if (!C.validDay(day)) fail('Choose the day of the call');
   if (day < C.dayOf(new Date())) fail('The day cannot be in the past');
-  if (C.isOffDay(day, await require('../utils/careService').clinicHolidays())) fail('The clinic is closed that day (Wednesday / holiday). Choose another day.');
+  if (C.isOffDay(day)) fail('The clinic is closed on Wednesday. Choose another day.');
   const from = mongoose.isValidObjectId(req.body?.fromSession) ? await CareSession.findOne({ _id: req.body.fromSession, patient: patient._id }).select('code').lean() : null;
   const seq = Math.max(0, ...sessions.filter(isQuery).map((s) => Number(s.seq) || 0)) + 1;
   const owned = sessions.find((s) => s.owner);
@@ -287,9 +287,9 @@ const hasForm = (session) => {
   if (C.isDoctorDay(session)) fail(`${session.code} has no form: call the parents, then upload (with a note) to complete it`);
   if (isQuery(session)) fail('A query follow-up has no form: record the call, then confirm it (Confirmation tab)');
 };
-// A call time: not in the past, not on a Wednesday or a clinic holiday.
+// A call time: not in the past, not on a Wednesday.
 const callTime = async (value) => {
-  const problem = C.callTimeProblem(value, new Date(), await require('../utils/careService').clinicHolidays());
+  const problem = C.callTimeProblem(value, new Date());
   if (problem) fail(problem);
   return new Date(value);
 };
@@ -903,9 +903,8 @@ const calendar = asyncHandler(async (req, res) => {
     (stage.familySessions || []).forEach((e) => add(e, 'family'));
   }));
   const days = [];
-  const holidays = await require('../utils/careService').clinicHolidays();
   for (let day = from; day <= to; day = C.addDays(day, 1)) {
-    days.push({ day, weekday: C.weekdayOf(day), closed: C.isOffDay(day, holidays), leave: leaveOn(leaves, userId, day), sessions: sessions.filter((s) => s.dueDay === day), old: old.filter((o) => o.day === day).sort((a, b) => new Date(a.at) - new Date(b.at)) });
+    days.push({ day, weekday: C.weekdayOf(day), closed: C.isOffDay(day), leave: leaveOn(leaves, userId, day), sessions: sessions.filter((s) => s.dueDay === day), old: old.filter((o) => o.day === day).sort((a, b) => new Date(a.at) - new Date(b.at)) });
   }
   const staff = seesAll(req.user) ? (await User.find({ role: { $in: PCC_ROLES }, isActive: { $ne: false } }).select('name').sort({ name: 1 }).lean()).map((u) => ({ id: String(u._id), name: u.name })) : [];
   res.json({ success: true, user: { id: String(person._id), name: person.name, role: person.role }, month, days, leaves: leaves.get(String(userId)) || [], staff, canMark: manages(req.user) || String(userId) === String(req.user._id) });
