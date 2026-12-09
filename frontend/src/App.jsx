@@ -4,6 +4,11 @@ import Login from './pages/Login.jsx';
 import AdminLayout from './pages/admin/AdminLayout.jsx';
 import EnquiryNotifications from './components/EnquiryNotifications.jsx';
 import { superAdminRoutes } from './pages/superadmin/superAdminRoutes.jsx';
+// The HR business system: its pages and its own frame live in src/hr.
+import { hrRoutes } from './hr/hrRoutes.jsx';
+import HrLayout from './hr/HrLayout.jsx';
+import { HR_ROLE_LIST } from './hr/constants.js';
+import { worksInOperation } from './constants/platform.js';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import { useAuth } from './context/AuthContext.jsx';
 import { ADMIN_LAYOUT_ROLES, PATIENT_ACCESS_ROLES, ROLES, getDefaultRoute, isAdminLike } from './constants/roles.js';
@@ -109,7 +114,7 @@ function App() {
 
   return (
     <Suspense fallback={<div className="p-4 text-sm text-charcoal/60" role="status">Loading page...</div>}>
-    <EnquiryNotifications />
+    {worksInOperation(user) && <EnquiryNotifications />}
     <Routes>
       <Route
         path="/login"
@@ -119,13 +124,15 @@ function App() {
       <Route
         path="/admin"
         element={
-          <ProtectedRoute roles={ADMIN_LAYOUT_ROLES}>
-            <AdminLayout />
+          <ProtectedRoute roles={[...ADMIN_LAYOUT_ROLES, ...HR_ROLE_LIST]}>
+            {worksInOperation(user) ? <AdminLayout /> : <HrLayout />}
           </ProtectedRoute>
         }
       >
         {/* Super Admin: Business Systems settings and each system's pages. */}
         {superAdminRoutes}
+        {/* HR system: the Super Admin and the HR team (HR Admin, HR). */}
+        {hrRoutes}
         <Route
           index
           element={

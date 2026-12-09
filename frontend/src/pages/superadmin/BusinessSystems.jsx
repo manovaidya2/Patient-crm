@@ -6,7 +6,7 @@ import Button from '../../components/ui/Button.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import useBusinessSystems, { setBusinessSystems } from '../../hooks/useBusinessSystems.js';
 import { keyFromName } from '../../constants/platform.js';
-import { systemModule } from '../../systems/registry.js';
+import { SYSTEM_MODULES, systemModule } from '../../systems/registry.js';
 import { systemHomePath } from '../../components/superadmin/SystemTabs.jsx';
 
 const inputClass = 'w-full min-w-0 rounded-md border border-cardline bg-white px-3 py-2 text-sm text-charcoal outline-none focus:border-sage focus:ring-2 focus:ring-sage/15';
@@ -22,6 +22,8 @@ export default function BusinessSystems() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const added = systems.filter((system) => !system.builtIn);
+  // Systems whose pages are built in code but that are not added here yet (so they have no tab and stay switched off).
+  const readyToAdd = loaded ? Object.entries(SYSTEM_MODULES).filter(([key]) => !systems.some((system) => system.key === key)) : [];
 
   const call = async (request, done) => {
     setBusy(true); setError(''); setNotice('');
@@ -43,7 +45,9 @@ export default function BusinessSystems() {
     else await call(() => api.post('/platform/systems', body), (data) => { setForm(null); setNotice(`${data.system.name} added. It now has a tab on top of the sidebar.`); });
   };
   const toggle = (system) => call(() => api.patch(`/platform/systems/${system.id}`, { isActive: !system.isActive }),
-    () => setNotice(system.isActive ? `${system.name} is hidden (no tab)` : `${system.name} has its tab again`));
+    () => setNotice(system.isActive
+      ? `${system.name} is hidden (no tab)${systemModule(system.key) ? `, and switched off for its team until you show it again` : ''}`
+      : `${system.name} has its tab again${systemModule(system.key) ? ' and is switched on for its team' : ''}`));
   const move = (index, step) => {
     const ids = added.map((system) => system.id);
     [ids[index], ids[index + step]] = [ids[index + step], ids[index]];
@@ -69,6 +73,13 @@ export default function BusinessSystems() {
 
       {(error || loadError) && <p className="rounded-lg bg-[#8C3B2E]/8 px-3.5 py-3 text-sm text-[#8C3B2E]" role="alert">{error || loadError}</p>}
       {notice && <p className="rounded-lg bg-sage/10 px-3.5 py-3 text-sm text-charcoal" role="status">{notice}</p>}
+
+      {readyToAdd.map(([key, module]) => (
+        <div key={key} className="flex flex-col gap-3 rounded-xl border border-[#D8E3DC] bg-[#EFF4F0] px-4 py-3.5 sm:flex-row sm:items-center">
+          <p className="min-w-0 flex-1 text-sm text-charcoal"><strong>{module.name}</strong> is built and ready. Add it to give it a tab and switch it on for its team. You stay in control: hide it here any time to switch it off.</p>
+          <Button disabled={busy} onClick={() => call(() => api.post('/platform/systems', { name: module.name, description: module.description || '' }), (data) => setNotice(`${data.system.name} added. It now has a tab on top of the sidebar.`))}><Plus size={15} />Add {module.name}</Button>
+        </div>
+      ))}
 
       <ul className="divide-y divide-cardline overflow-hidden rounded-xl border border-cardline bg-white">
         {systems.map((system) => {

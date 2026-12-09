@@ -40,8 +40,10 @@ const RETIRED_ROLE_MESSAGES = {
   [ROLES.HR]: 'The HR system has been removed from this CRM. Ask the admin to give your account a new role.',
 };
 const retiredRoleMessage = (role) => RETIRED_ROLE_MESSAGES[role] || 'This role has been retired. Ask the admin to give your account a new role.';
-// Every value a stored user may carry (active roles + retired ones).
-const STORED_ROLES = [...ALL_ROLES, ...RETIRED_ROLES];
+// The HR business system has its own roles (HR Admin, HR). They are not Operation roles: its code is in src/hr.
+const { HR_ROLE_LIST, HR_ROLE_LABELS } = require('../hr/constants');
+// Every value a stored user may carry (active roles + retired ones + the roles of the other business systems).
+const STORED_ROLES = [...ALL_ROLES, ...RETIRED_ROLES, ...HR_ROLE_LIST];
 
 // Roles that can open All Patients / Patient Details and see every patient, same as Admin.
 const PATIENT_FULL_ACCESS_ROLES = [ROLES.ADMIN, ROLES.MANAGER, ROLES.POST_COUNSELOR, ROLES.DOCTOR, ROLES.RECEPTIONIST, ROLES.IN_TRANSIT];
@@ -75,6 +77,7 @@ const ROLE_LABELS = {
   [ROLES.SALES_TEAM]: 'Sales Team',
   [ROLES.RECEPTIONIST]: 'Receptionist',
   [ROLES.HR]: 'HR (retired role)',
+  ...HR_ROLE_LABELS,
 };
 
 module.exports = {

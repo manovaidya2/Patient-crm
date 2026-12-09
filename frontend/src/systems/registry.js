@@ -11,6 +11,9 @@
 //          navItems: [{ to: '/admin/marketing', icon: Megaphone, label: 'Marketing Dashboard', end: true }, ...],
 //        },
 // A system without an entry opens its "not built yet" home page.
-export const SYSTEM_MODULES = {};
+import { HR_MODULE } from '../hr/nav.js';
+
+// HR: its pages are in src/hr (its own folder), its routes are mounted in App.jsx.
+export const SYSTEM_MODULES = { hr: HR_MODULE };
 
 export const systemModule = (key) => SYSTEM_MODULES[key] || null;

@@ -158,6 +158,8 @@ app.use('/api/reception-registers', require('./src/routes/receptionRegisterRoute
 app.use('/api/crm-history', require('./src/routes/crmHistoryRoutes'));
 // Super Admin: the business systems shown as tabs on top of the sidebar (Operation is the current CRM).
 app.use('/api/platform', require('./src/routes/platformRoutes'));
+// The HR business system (its own tab, Admin and HR role). All of its code is in src/hr.
+app.use('/api/hr', require('./src/hr/routes'));
 
 // 404 handler for unknown routes
 app.use((req, res) => {
