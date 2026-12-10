@@ -57,7 +57,7 @@ function ItemModal({ open, onClose, onSaved, item, kind = 'medicine' }) {
       <form onSubmit={submit} className="space-y-3">
         <ErrorText>{error}</ErrorText>
         <div className="grid gap-3 sm:grid-cols-2">
-          <FieldLabel label="Code" required><input className={poInput} required maxLength={40} disabled={busy} value={form.code} onChange={(e) => set('code', e.target.value.toUpperCase())} placeholder="e.g. MEDHYA-GHRIT" /></FieldLabel>
+          <FieldLabel label="Code"><input className={poInput} maxLength={40} disabled={busy} value={form.code} onChange={(e) => set('code', e.target.value.toUpperCase())} placeholder={item ? 'Empty = keep the code' : 'Empty = made from the name'} /></FieldLabel>
           <FieldLabel label="Name" required><input className={poInput} required value={form.name} onChange={(e) => set('name', e.target.value)} /></FieldLabel>
           <FieldLabel label="Hindi name"><input className={poInput} value={form.nameHindi} onChange={(e) => set('nameHindi', e.target.value)} /></FieldLabel>
           <div><p className="mb-1 text-sm font-medium text-charcoal">Kind</p><div className="flex flex-wrap gap-1.5">{KINDS.map(([v, l]) => <Chip key={v} active={form.kind === v} disabled={busy || Boolean(locked)} onClick={() => setKind(v)}>{l}</Chip>)}</div>{locked && <p className="mt-1 text-xs text-charcoal/55">{locked}</p>}</div>

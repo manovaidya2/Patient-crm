@@ -49,7 +49,8 @@ test('stock edits reject duplicate/reserved codes and invalid units without savi
   StockItem.exists.mock.mockImplementation(async () => true);
   await assert.rejects(run(controller.updateStock, item, { code: 'RESERVED' }), (error) => error.statusCode === 409);
   assert.equal(item.code, 'OLD-CODE');
-  for (const body of [{ code: ' ' }, { unit: 'invalid' }, { name: ' ' }]) await assert.rejects(run(controller.updateStock, item, body));
+  // An empty code keeps the item's code (asked 2026-12-10), so only a bad unit or an empty name is refused.
+  for (const body of [{ unit: 'invalid' }, { name: ' ' }]) await assert.rejects(run(controller.updateStock, item, body));
   await assert.rejects(run(controller.createStock, item, { code: 'RESERVED', name: 'New item', unit: 'g' }), /already exists/);
   assert.equal(saves(), 0);
 });

@@ -4,7 +4,7 @@ const StockTransaction = require('../models/StockTransaction');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { ROLES } = require('../constants/roles');
 const { bottleUsageFrom, withBottles } = require('../utils/bottleUsage');
-const { stockCodeQuery } = require('../utils/stockCodes');
+const { stockCodeQuery, stockCodes, codeKey, codeFrom, uniqueCode } = require('../utils/stockCodes');
 // A code already used: exactly (by any item, deleted ones too: their ledger keeps it), or in another spelling by an
 // item still in Stocks ("MEDHYA SIRUP" is MEDHYA-SIRUP: spaces, dashes and capitals make no new code).
 const assertCodeFree = async (code, exceptId = null) => {
@@ -92,9 +92,14 @@ const listStocks = asyncHandler(async (req, res) => {
 // @route POST /api/stocks
 const createStock = asyncHandler(async (req, res) => {
   const b = req.body || {};
-  const code = clean(b.code, 40).toUpperCase();
-  if (!code) fail('Enter the item code');
   if (!clean(b.name)) fail('Enter the item name');
+  // The code may be left empty (asked 2026-12-10): it is then made from the name ("मेध्य घृत (GH-NM-0)" -> GH-NM-0),
+  // with -2, -3 ... when that code is already used by any item, deleted ones too.
+  let code = clean(b.code, 40).toUpperCase();
+  if (!code) {
+    const all = await StockItem.find({}).select('code codeAliases').lean();
+    code = uniqueCode(codeFrom(clean(b.name) || clean(b.nameHindi)), new Set(all.flatMap(stockCodes).map(codeKey)));
+  }
   const kind = KINDS.includes(b.kind) ? b.kind : 'medicine';
   if (!StockItem.unitsFor(kind).includes(b.unit)) fail(StockItem.COMPONENT_UNITS.includes(b.unit) ? `A ${kind === 'packing' ? 'packing item' : 'medicine'} is kept in ${StockItem.unitsFor(kind).join(', ')}` : 'Select the unit');
   await assertCodeFree(code);
@@ -114,8 +119,8 @@ const updateStock = asyncHandler(async (req, res) => {
   if (!item) fail('Stock item not found', 404);
   const b = req.body || {};
   if (b.code !== undefined) {
-    const code = clean(b.code, 40).toUpperCase();
-    if (!code) fail('Enter the item code');
+    // An empty code keeps the item's code.
+    const code = clean(b.code, 40).toUpperCase() || item.code;
     if (code !== item.code) {
       await assertCodeFree(code, item._id);
       item.codeAliases = [...new Set([...(item.codeAliases || []), item.code])].filter((alias) => alias !== code);

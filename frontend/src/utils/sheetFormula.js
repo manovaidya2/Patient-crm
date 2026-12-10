@@ -65,6 +65,10 @@ const numberOr = (value, fallback) => (value !== undefined && value !== '' && va
 export function sheetStockNeeds({ lines = [], draft = {}, adds = [], options = [] }) {
   const byCode = new Map();
   options.forEach((o) => [o.code, ...(o.aliases || [])].forEach((c) => { if (!byCode.has(codeKey(c))) byCode.set(codeKey(c), o); }));
+  // No item with the code: the one item named so (any spelling), as on the server.
+  const named = new Map();
+  options.forEach((o) => [...new Set([o.name, o.nameHindi].filter(Boolean).map(codeKey))].forEach((k) => named.set(k, named.has(k) && named.get(k) !== o ? null : o)));
+  named.forEach((o, k) => { if (o && !byCode.has(k)) byCode.set(k, o); });
   const needs = [];
   const fresh = [];
   const push = (code, name, qty, unit, forName, formulaOf = '') => { if (code && qty > 0) needs.push({ code: String(code).toUpperCase(), key: codeKey(code), name, qty: Number(qty), unit, for: forName, formulaOf }); };

@@ -71,6 +71,8 @@ function StockTable({ rows }) {
             <td className="px-4 py-3">
               <b className="break-words font-mono text-charcoal">{r.code}</b>{r.formulaOf && <span className="ml-1.5 inline-block rounded bg-sage/15 px-1.5 py-0.5 text-[10px] font-bold text-sage">component of {r.formulaOf}</span>}
               <div className="mt-0.5 break-words text-xs text-charcoal/55">{r.for}</div>
+              {r.itemCode && r.itemCode !== r.code && <div className="mt-0.5 break-words text-xs font-semibold text-teal-800">From Stocks: {r.itemCode} · {r.itemName}</div>}
+              {r.status === 'missing' && <div className="mt-0.5 break-words text-xs text-[#8C3B2E]">No item in use in Stocks has this code or name</div>}
             </td>
             <td className={amount}>{num(r.qty)} <span className="text-charcoal/60">{r.unit}</span>{r.convertible && r.stockUnit && r.stockUnit !== r.unit ? <div className="text-xs text-charcoal/55">= {num(r.needInStock)} {r.stockUnit}</div> : null}</td>
             <td className={amount}>{r.available == null ? <span className="text-charcoal/40">-</span> : <>{num(r.available)} <span className="text-charcoal/60">{r.stockUnit}</span></>}</td>

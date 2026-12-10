@@ -1,4 +1,4 @@
-const { stockCodes, stockCodeMap, codeKey } = require('./stockCodes');
+const { stockCodes, stockCodeMap, codeKey, codeFrom, uniqueCode } = require('./stockCodes');
 const StockItem = require('../models/StockItem');
 const { moveStock } = require('../controllers/stockController');
 
@@ -8,14 +8,7 @@ const NEW_MEDICINE_OPENING = 100;
 
 const plainName = (v) => String(v || '').toLowerCase().replace(/[\s\-_.]+/g, ' ').trim();
 
-// MEDHYA GHRIT -> MEDHYA-GHRIT; a name with no Latin letters (Hindi) gets MED.
-const codeFrom = (name) => String(name || '').toUpperCase().normalize('NFKD').replace(/[^A-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'MED';
-
-// `taken`: loose codes (codeKey) already used.
-const uniqueCode = (base, taken) => {
-  if (!taken.has(codeKey(base))) return base;
-  for (let n = 2; ; n += 1) if (!taken.has(codeKey(`${base}-${n}`))) return `${base}-${n}`;
-};
+// Codes for new items: codeFrom / uniqueCode (utils/stockCodes.js).
 
 // Links every medicine added to the sheet without a Stocks item: to the item of the same name when Stocks has one,
 // otherwise to a new item made with NEW_MEDICINE_OPENING units (written in the ledger as its opening stock).

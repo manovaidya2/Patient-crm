@@ -167,7 +167,7 @@ function buildJobView(jobDoc, { stocks = [], payment = null, master = null, incl
     }
     const available = item ? Number(item.currentStock || 0) : null;
     return {
-      ...n, itemId: item ? String(item._id) : null, stockUnit: item?.unit || '', available, needInStock: convertible ? needInStock : null, convertible,
+      ...n, itemId: item ? String(item._id) : null, itemCode: item?.code || '', itemName: item?.name || '', stockUnit: item?.unit || '', available, needInStock: convertible ? needInStock : null, convertible,
       balance: item && convertible ? Math.round((available - needInStock) * 100) / 100 : null,
       status: !item ? 'missing' : !convertible ? 'manual' : available < needInStock ? 'short' : 'ok',
     };
