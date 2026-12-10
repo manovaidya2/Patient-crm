@@ -2,11 +2,14 @@ import { useMemo, useState } from 'react';
 import api from '../../api/axios.js';
 import Button from '../../components/ui/Button.jsx';
 import Modal from '../../components/ui/Modal.jsx';
-import { BLOOD_GROUPS, EMPLOYMENT_TYPES, GENDERS, STATUS, WEEKDAYS, formatClock } from '../constants.js';
+import { BLOOD_GROUPS, EMPLOYMENT_TYPES, GENDERS, ROLE_FAMILIES, STATUS, WEEKDAYS, formatClock, formatMoney } from '../constants.js';
+import PersonSelect from './PersonSelect.jsx';
+import usePeople from '../usePeople.js';
 import { errorText } from '../useHr.js';
 import { Field, Notice, inputClass } from './HrUi.jsx';
 
-const blank = { name: '', email: '', system: 'operation', code: '', phone: '', department: '', designation: '', employmentType: 'full_time', status: 'active', joiningDate: '', confirmationDate: '', exitDate: '', weeklyOff: '', shiftStart: '', shiftEnd: '', dob: '', gender: '', bloodGroup: '', address: '', emergency: { name: '', relation: '', phone: '' }, notes: '' };
+const blank = { name: '', email: '', system: 'operation', code: '', phone: '', department: '', designation: '', employmentType: 'full_time', status: 'active', joiningDate: '', confirmationDate: '', exitDate: '', weeklyOff: '', shiftStart: '', shiftEnd: '', dob: '', gender: '', bloodGroup: '', address: '', emergency: { name: '', relation: '', phone: '' }, notes: '', roleFamily: '', reportsTo: '', pay: { ctc: '', basic: '', hra: '', allowance: '' }, bank: { accountName: '', accountNumber: '', ifsc: '', bankName: '', pan: '' } };
+const moneyText = (value) => (value ? String(value) : '');
 
 // What the form starts with: only what HR itself has typed. A value that comes from the person's role or from the
 // office (department, timing, weekly off) stays empty here, so it keeps following its source until HR changes it.
@@ -22,6 +25,9 @@ const startOf = (person) => (!person ? blank : {
   shiftStart: person.ownShift ? person.shiftStart : '', shiftEnd: person.ownShift ? person.shiftEnd : '',
   dob: person.dob, gender: person.gender, bloodGroup: person.bloodGroup, address: person.address,
   emergency: { ...person.emergency }, notes: person.notes,
+  roleFamily: person.roleFamily || '', reportsTo: person.reportsTo || '',
+  pay: { ctc: moneyText(person.pay?.ctc), basic: moneyText(person.pay?.basic), hra: moneyText(person.pay?.hra), allowance: moneyText(person.pay?.allowance) },
+  bank: { ...blank.bank, ...(person.bank || {}) },
 });
 
 const Group = ({ title, children }) => (
@@ -34,6 +40,7 @@ const Group = ({ title, children }) => (
 // Add a person who works without a login (`person` empty), or edit HR's details of anyone.
 export default function EmployeeForm({ open, person = null, systems = [], departments = [], office, onClose, onSaved }) {
   const adding = !person;
+  const { everyone } = usePeople();
   const hasLogin = Boolean(person?.hasLogin);
   const initial = useMemo(() => startOf(person), [person]);
   const [form, setForm] = useState(initial);
@@ -41,6 +48,11 @@ export default function EmployeeForm({ open, person = null, systems = [], depart
   const [error, setError] = useState('');
   const set = (key) => (event) => setForm((prev) => ({ ...prev, [key]: event.target.value }));
   const setEmergency = (key) => (event) => setForm((prev) => ({ ...prev, emergency: { ...prev.emergency, [key]: event.target.value } }));
+  const setPay = (key) => (event) => setForm((prev) => ({ ...prev, pay: { ...prev.pay, [key]: event.target.value } }));
+  const setBank = (key) => (event) => setForm((prev) => ({ ...prev, bank: { ...prev.bank, [key]: event.target.value } }));
+  // The sample's split of a monthly CTC: basic 60%, HRA 25%, the rest allowances.
+  const splitCtc = () => { const ctc = Number(form.pay.ctc) || 0; if (!ctc) return; const basic = Math.round(ctc * 0.6); const hra = Math.round(ctc * 0.25); setForm((prev) => ({ ...prev, pay: { ctc: String(ctc), basic: String(basic), hra: String(hra), allowance: String(ctc - basic - hra) } })); };
+  const gross = ['basic', 'hra', 'allowance'].reduce((sum, key) => sum + (Number(form.pay[key]) || 0), 0);
   const departmentOptions = [...new Set([...departments, form.department].filter(Boolean))];
 
   const submit = async (event) => {
@@ -93,6 +105,15 @@ export default function EmployeeForm({ open, person = null, systems = [], depart
           {(form.status === 'exited' || form.status === 'notice' || form.exitDate) && (
             <Field label="Last working day" required={form.status === 'exited'}><input className={inputClass} type="date" required={form.status === 'exited'} value={form.exitDate} onChange={set('exitDate')} /></Field>
           )}
+          <Field label="Role family" hint="Decides the interview kit, TRP module and KPIs.">
+            <select className={inputClass} value={form.roleFamily} onChange={set('roleFamily')}>
+              <option value="">{hasLogin ? 'As per role' : 'Choose'}</option>
+              {ROLE_FAMILIES.map((family) => <option key={family.key} value={family.key}>{family.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Reports to" hint="Their senior. Leave approval can move to the senior later.">
+            <PersonSelect value={everyone.find((p) => p.profileId && p.profileId === form.reportsTo)?.id || form.reportsTo} onChange={(value, chosen) => setForm((prev) => ({ ...prev, reportsTo: chosen?.profileId || value }))} placeholder="No one chosen" filter={(p) => !person || (p.id !== person.id && p.profileId !== person.profileId)} />
+          </Field>
           {!adding && <Field label="Employee code" hint="Given by the system. Change it only to match your paper records."><input className={inputClass} maxLength={12} value={form.code} onChange={set('code')} placeholder="Given on the first save" /></Field>}
         </Group>
 
@@ -108,6 +129,21 @@ export default function EmployeeForm({ open, person = null, systems = [], depart
             <Field label="Own end time"><input className={inputClass} type="time" value={form.shiftEnd} onChange={set('shiftEnd')} /></Field>
             {office && <p className="col-span-2 -mt-1 text-[11.5px] text-charcoal/55">Leave both empty for the office timing ({formatClock(office.shiftStart)} to {formatClock(office.shiftEnd)}).</p>}
           </div>
+        </Group>
+
+        <Group title="Salary (monthly)">
+          <Field label="CTC per month (₹)" hint={<button type="button" className="font-semibold text-sage hover:text-charcoal" onClick={splitCtc}>Split as basic 60%, HRA 25%, rest allowance</button>}><input className={inputClass} inputMode="numeric" value={form.pay.ctc} onChange={setPay('ctc')} /></Field>
+          <Field label="Basic (₹)"><input className={inputClass} inputMode="numeric" value={form.pay.basic} onChange={setPay('basic')} /></Field>
+          <Field label="HRA (₹)"><input className={inputClass} inputMode="numeric" value={form.pay.hra} onChange={setPay('hra')} /></Field>
+          <Field label="Allowances (₹)" hint={gross ? `Gross ${formatMoney(gross)} a month` : undefined}><input className={inputClass} inputMode="numeric" value={form.pay.allowance} onChange={setPay('allowance')} /></Field>
+        </Group>
+
+        <Group title="Bank and tax">
+          <Field label="Account holder"><input className={inputClass} maxLength={100} value={form.bank.accountName} onChange={setBank('accountName')} /></Field>
+          <Field label="Account number"><input className={inputClass} inputMode="numeric" maxLength={30} value={form.bank.accountNumber} onChange={setBank('accountNumber')} /></Field>
+          <Field label="IFSC"><input className={inputClass} maxLength={11} value={form.bank.ifsc} onChange={setBank('ifsc')} placeholder="e.g. HDFC0001234" /></Field>
+          <Field label="Bank"><input className={inputClass} maxLength={80} value={form.bank.bankName} onChange={setBank('bankName')} /></Field>
+          <Field label="PAN"><input className={inputClass} maxLength={10} value={form.bank.pan} onChange={setBank('pan')} /></Field>
         </Group>
 
         <Group title="Personal">

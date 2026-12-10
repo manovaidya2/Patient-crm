@@ -1,8 +1,27 @@
-import { LayoutDashboard, UsersRound, ShieldCheck, Settings2 } from 'lucide-react';
-import { HR_HOME } from './constants.js';
+import {
+  Activity, BadgeCheck, BookOpen, Briefcase, CalendarDays, ClipboardCheck, ClipboardList, Crown, FileText, Footprints,
+  Gauge, IndianRupee, KeyRound, LayoutDashboard, LineChart, LogOut, Megaphone, MessageSquareWarning,
+  Scale, Settings2, ShieldCheck, Sparkles, Target, UserCheck, UsersRound,
+} from 'lucide-react';
+import { HR_HOME, isHrAdminUser } from './constants.js';
 
-// The HR system's place in the app (src/systems/registry.js): its tab for the Super Admin and its menu, which is the
-// whole sidebar for an HR login. A heading starts a section; new HR pages are added under their section here.
+// The HR system's menu (src/systems/registry.js), the same order as the sample: the Admin panel (HR Admin and Super
+// Admin only), then the HR panel - Today, 1 Hiring, 2 Joining, 3 People, 4 Policy & exit, 5 Culture.
+// { heading } starts a section; `visible` hides an item (or a heading) from the people it is not for.
+const admin = (user) => isHrAdminUser(user);
+const p = (path) => `${HR_HOME}/${path}`;
+
+export const HR_PAGES = {
+  controlRoom: p('control-room'), reports: p('reports'), scorecard: p('scorecard'), verify: p('verify'), settings: p('settings'),
+  activity: p('activity'), access: p('access'),
+  dashboard: HR_HOME, myDay: p('my-day'), rounds: p('rounds'),
+  manpower: p('manpower'), posts: p('posts'), candidates: p('candidates'), interviews: p('interviews'), offers: p('offers'),
+  onboarding: p('onboarding'), training: p('training'),
+  employees: p('employees'), attendance: p('attendance'), payroll: p('payroll'), performance: p('performance'),
+  letters: p('letters'), policies: p('policies'), exits: p('exits'), grievances: p('grievances'),
+  culture: p('culture'), account: p('account'),
+};
+
 export const HR_MODULE = {
   name: 'HR',
   description: 'People: employees of every system, hiring, attendance and leave, payroll, policies and exits.',
@@ -10,12 +29,48 @@ export const HR_MODULE = {
   basePath: HR_HOME,
   home: HR_HOME,
   navItems: [
+    { heading: 'Admin panel', visible: admin },
+    { to: HR_PAGES.controlRoom, icon: Crown, label: 'Owner Control Room', visible: admin },
+    { to: HR_PAGES.reports, icon: LineChart, label: 'HR Analytics & Reports', visible: admin },
+    { to: HR_PAGES.scorecard, icon: Gauge, label: 'HR Scorecard', visible: admin },
+    { to: HR_PAGES.verify, icon: BadgeCheck, label: 'Task Verification', visible: admin },
+    { to: HR_PAGES.settings, icon: Settings2, label: 'HR Settings', visible: admin },
+    { to: HR_PAGES.activity, icon: Activity, label: 'Activity Log', visible: admin },
+    { to: HR_PAGES.access, icon: ShieldCheck, label: 'Roles & Access', visible: admin },
+
     { heading: 'Today' },
-    { to: HR_HOME, icon: LayoutDashboard, label: 'HR Dashboard', end: true },
-    { heading: 'People' },
-    { to: `${HR_HOME}/employees`, icon: UsersRound, label: 'Employees' },
-    { heading: 'Setup' },
-    { to: `${HR_HOME}/team`, icon: ShieldCheck, label: 'HR Team & Access' },
-    { to: `${HR_HOME}/settings`, icon: Settings2, label: 'HR Settings' },
+    { to: HR_PAGES.dashboard, icon: LayoutDashboard, label: 'HR Dashboard', end: true },
+    { to: HR_PAGES.myDay, icon: ClipboardCheck, label: 'My Day' },
+    { to: HR_PAGES.rounds, icon: Footprints, label: 'Floor Rounds & Checks' },
+
+    { heading: '1 · Hiring' },
+    { to: HR_PAGES.manpower, icon: Briefcase, label: 'Manpower & JDs' },
+    { to: HR_PAGES.posts, icon: Megaphone, label: 'Job Posts & Sourcing' },
+    { to: HR_PAGES.candidates, icon: UsersRound, label: 'Candidates' },
+    { to: HR_PAGES.interviews, icon: ClipboardList, label: 'Interviews' },
+    { to: HR_PAGES.offers, icon: FileText, label: 'Final Round & Offers' },
+
+    { heading: '2 · Joining' },
+    { to: HR_PAGES.onboarding, icon: UserCheck, label: 'Onboarding & TRP' },
+    { to: HR_PAGES.training, icon: BookOpen, label: 'Training' },
+
+    { heading: '3 · People' },
+    { to: HR_PAGES.employees, icon: UsersRound, label: 'Employees (360°)' },
+    { to: HR_PAGES.attendance, icon: CalendarDays, label: 'Attendance & Leave' },
+    { to: HR_PAGES.payroll, icon: IndianRupee, label: 'Payroll & Incentives' },
+    { to: HR_PAGES.performance, icon: Target, label: 'Performance & Growth' },
+
+    { heading: '4 · Policy & exit' },
+    { to: HR_PAGES.letters, icon: FileText, label: 'Letters & Templates' },
+    { to: HR_PAGES.policies, icon: Scale, label: 'Policies' },
+    { to: HR_PAGES.exits, icon: LogOut, label: 'Exit Management' },
+    { to: HR_PAGES.grievances, icon: MessageSquareWarning, label: 'Grievances' },
+
+    { heading: '5 · Culture' },
+    { to: HR_PAGES.culture, icon: Sparkles, label: 'Culture & Engagement' },
+
+    { heading: 'Account' },
+    { to: HR_PAGES.account, icon: KeyRound, label: 'My account' },
   ],
 };
+

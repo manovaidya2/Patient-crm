@@ -1,5 +1,6 @@
 // One person as HR shows them: the login (from the system they work in) joined with HR's own record.
 const { describeRole, connectorOf } = require('../connectors');
+const { FAMILY_OF_ROLE, DOCUMENTS, roleFamilyOf } = require('../constants');
 const { addDays, daysBetween } = require('./dates');
 
 const id = (value) => (value ? String(value._id || value) : '');
@@ -69,6 +70,16 @@ const buildPerson = ({ user = null, profile = null, settings }) => {
     address: profile?.address || '',
     emergency: { name: profile?.emergency?.name || '', relation: profile?.emergency?.relation || '', phone: profile?.emergency?.phone || '' },
     notes: profile?.notes || '',
+    roleFamily: profile?.roleFamily || FAMILY_OF_ROLE[user?.role] || 'other',
+    reportsTo: profile?.reportsTo ? String(profile.reportsTo) : '',
+    pay: { ctc: profile?.pay?.ctc || 0, basic: profile?.pay?.basic || 0, hra: profile?.pay?.hra || 0, allowance: profile?.pay?.allowance || 0 },
+    bank: { accountName: profile?.bank?.accountName || '', accountNumber: profile?.bank?.accountNumber || '', ifsc: profile?.bank?.ifsc || '', bankName: profile?.bank?.bankName || '', pan: profile?.bank?.pan || '' },
+    // Every joining document, in the standard order, with what HR has recorded for it.
+    documents: [...DOCUMENTS, ...(profile?.documents || []).map((d) => d.name).filter((name) => !DOCUMENTS.includes(name))].map((name) => {
+      const saved = (profile?.documents || []).find((d) => d.name === name);
+      return { name, status: saved?.status || 'pending', hasFile: Boolean(saved?.file), fileName: saved?.fileName || '', at: saved?.at || null, byName: saved?.byName || '' };
+    }),
+    candidateId: profile?.candidate ? String(profile.candidate) : '',
     excluded: Boolean(profile?.excluded),
     excludedReason: profile?.excludedReason || '',
     loginSince: user?.createdAt || null,
@@ -79,6 +90,8 @@ const buildPerson = ({ user = null, profile = null, settings }) => {
   person.loginOffButWorking = loginActive === false && person.status !== 'exited';
   // When the probation ends (joining date + the office's probation days).
   person.probationEnds = person.status === 'probation' && person.joiningDate && !person.confirmationDate ? addDays(person.joiningDate, settings.probationDays) : '';
+  person.roleFamilyName = roleFamilyOf(person.roleFamily).name;
+  person.documentsPending = person.documents.filter((d) => d.status === 'pending').length;
   person.completeness = completeness(person);
   return person;
 };

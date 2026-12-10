@@ -133,3 +133,53 @@ export function SystemOff({ message }) {
     </div>
   );
 }
+
+// Tabs kept in the page address (?tab=...), so a link can open a page on the right tab.
+// tabs: [{ key, label, count? }]. Returns the open tab's key through `value` / `onChange` (see useTab).
+export function Tabs({ tabs, value, onChange }) {
+  return (
+    <div role="tablist" className="-mx-1 flex gap-1 overflow-x-auto border-b border-[#E8DFCB] px-1">
+      {tabs.map((tab) => {
+        const on = tab.key === value;
+        return (
+          <button key={tab.key} type="button" role="tab" aria-selected={on} onClick={() => onChange(tab.key)}
+            className={`-mb-px flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 text-[13px] font-semibold transition ${on ? 'border-teal-700 text-teal-800' : 'border-transparent text-charcoal/60 hover:text-charcoal'}`}>
+            {tab.label}
+            {tab.count > 0 && <span className={`rounded-full px-1.5 py-0.5 text-[10.5px] font-bold leading-none ${tab.alert ? 'bg-[#F97316] text-white' : on ? 'bg-teal-700 text-white' : 'bg-[#EFE8D8] text-charcoal/70'}`}>{tab.count}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// A count tile that is a button (the sample's "Today" tiles). tone: good | warn | bad | ''.
+export function TodayTile({ label, value, sub, tone = '', onClick, to }) {
+  const edge = { good: 'border-l-4 border-l-[#2F7D55]', warn: 'border-l-4 border-l-[#D9A441]', bad: 'border-l-4 border-l-[#C2410C]' }[tone] || '';
+  const body = (<><span className="text-xs font-semibold text-charcoal/60">{label}</span><span className="font-display text-2xl font-extrabold leading-tight tabular-nums text-charcoal">{value}</span>{sub && <span className="text-[11.5px] leading-snug text-charcoal/60">{sub}</span>}</>);
+  const className = `flex flex-col gap-0.5 rounded-xl border border-[#E8DFCB] bg-white p-3 text-left shadow-card transition ${edge} ${onClick || to ? 'hover:border-sage/60' : ''}`;
+  if (to) return <Link to={to} className={className}>{body}</Link>;
+  if (onClick) return <button type="button" onClick={onClick} className={className}>{body}</button>;
+  return <div className={className}>{body}</div>;
+}
+
+// A small table with the app's look. columns: [{ key, label, align?, render? }]
+export function DataTable({ columns, rows, rowKey = (row) => row.id, onRowClick, empty = 'Nothing here yet.' }) {
+  if (!rows.length) return <Empty>{empty}</Empty>;
+  return (
+    <div className="overflow-x-auto rounded-xl border border-[#E8DFCB] bg-white">
+      <table className="w-full min-w-[36rem] text-left text-[13px]">
+        <thead className="bg-offwhite-100/80 text-[11px] font-bold uppercase tracking-wide text-charcoal/55">
+          <tr>{columns.map((col) => <th key={col.key} scope="col" className={`px-3 py-2.5 ${col.align === 'right' ? 'text-right' : ''}`}>{col.label}</th>)}</tr>
+        </thead>
+        <tbody className="divide-y divide-[#F0E8D8]">
+          {rows.map((row, index) => (
+            <tr key={rowKey(row, index)} onClick={onRowClick ? () => onRowClick(row) : undefined} className={onRowClick ? 'cursor-pointer hover:bg-offwhite-100/70' : ''}>
+              {columns.map((col) => <td key={col.key} className={`px-3 py-2.5 align-top text-charcoal ${col.align === 'right' ? 'text-right tabular-nums' : ''}`}>{col.render ? col.render(row) : (row[col.key] ?? '')}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

@@ -197,3 +197,35 @@ test('change history lists only what changed', () => {
   assert.deepEqual(changedLabels(before, { department: 'Sales', shiftStart: '09:00', shiftEnd: '17:00', emergency: { name: 'Ma', relation: '', phone: '9999999999' } }), ['Timing', 'Emergency contact']);
   assert.deepEqual(changedLabels({}, { weeklyOff: null, notes: '' }), []);
 });
+
+test('settings form: every module setting, with rules across fields', () => {
+  const { readSettings: read, checkSettings } = require('./utils/settings');
+  assert.deepEqual(read({ lateToHalfDay: '3', pipDays: 45 }).value, { lateToHalfDay: 3, pipDays: 45 });
+  assert.match(read({ pipDays: 2 }).error, /PIP length/);
+  assert.match(read({ trpSelect: 1.5 }).error, /TRP select/);
+  assert.equal(read({ pfRate: '12.5' }).value.pfRate, 12.5);
+  assert.equal(read({ esiOn: 'true' }).value.esiOn, true);
+  assert.match(read({ unmarkedDay: 'maybe' }).error, /unmarked days/);
+  // Hold below advance, extend below select, weights adding to 100 (checked against the saved settings).
+  assert.match(read({ ivHold: 80 }).error, /hold score must be below/);
+  assert.equal(read({ ivHold: 80, ivAdvance: 85 }).error, undefined);
+  assert.match(read({ trpExtend: 70 }).error, /extend score must be below/);
+  assert.match(read({ ivCommonWeight: 50 }).error, /add up to 100/);
+  assert.equal(read({ ivCommonWeight: 50, ivRoleWeight: 50 }).error, undefined);
+  assert.match(read({ wKpi: 70 }).error, /performance weights/);
+  assert.equal(read({ wKpi: 70, wFeedback: 10 }).error, undefined);
+  assert.match(read({ wKpi: 70 }, { ...settings, wAttendance: 10, wFeedback: 10, wKpi: 80 }).error, /performance weights/);
+  assert.equal(read({ wKpi: 80 }, { ...settings, wAttendance: 10, wFeedback: 10 }).error, undefined);
+  assert.equal(checkSettings(settings), '', 'the defaults pass');
+});
+
+test('settings form: leave types', () => {
+  const { readSettings: read } = require('./utils/settings');
+  const ok = read({ leaveTypes: [{ code: 'cl', name: 'Casual leave', daysPerYear: '12', paid: true }, { code: 'LOP', name: 'Leave without pay', daysPerYear: 0, paid: false }] });
+  assert.deepEqual(ok.value.leaveTypes, [{ code: 'CL', name: 'Casual leave', daysPerYear: 12, paid: true }, { code: 'LOP', name: 'Leave without pay', daysPerYear: 0, paid: false }]);
+  assert.match(read({ leaveTypes: [] }).error, /at least one leave type/);
+  assert.match(read({ leaveTypes: [{ code: 'C', name: 'X' }] }).error, /code of 2 to 6/);
+  assert.match(read({ leaveTypes: [{ code: 'CL', name: 'A' }, { code: 'cl', name: 'B' }] }).error, /twice/);
+  assert.match(read({ leaveTypes: [{ code: 'CL', name: '' }] }).error, /Name the leave type CL/);
+  assert.match(read({ leaveTypes: [{ code: 'CL', name: 'A', daysPerYear: 400 }] }).error, /Days a year/);
+});

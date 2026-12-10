@@ -1,6 +1,7 @@
 // Reading the employee form and checking the record as a whole.
 const input = require('./input');
-const { EMPLOYMENT_TYPES, EMPLOYEE_STATUSES, GENDERS, BLOOD_GROUPS } = require('../constants');
+const mongoose = require('mongoose');
+const { EMPLOYMENT_TYPES, EMPLOYEE_STATUSES, GENDERS, BLOOD_GROUPS, ROLE_FAMILY_KEYS } = require('../constants');
 const { connectorOf } = require('../connectors');
 
 // Names of the details, for the change history and the messages.
@@ -9,8 +10,9 @@ const FIELD_LABELS = {
   employmentType: 'Employment type', status: 'Status', joiningDate: 'Joining date', confirmationDate: 'Confirmation date',
   exitDate: 'Last working day', weeklyOff: 'Weekly off', shiftStart: 'Timing', shiftEnd: 'Timing', dob: 'Date of birth',
   gender: 'Gender', bloodGroup: 'Blood group', address: 'Address', emergency: 'Emergency contact', notes: 'Notes',
-  excluded: 'Not an employee', excludedReason: 'Not an employee',
+  excluded: 'Not an employee', excludedReason: 'Not an employee', roleFamily: 'Role family', reportsTo: 'Reports to', pay: 'Salary', bank: 'Bank details',
 };
+const money = (value) => { if (value === '' || value === null || value === undefined) return 0; const n = Number(value); return Number.isFinite(n) && n >= 0 && n <= 10000000 ? Math.round(n) : undefined; };
 
 // Reads the fields that were sent. `hasLogin`: name, email and system come from the login and are not taken here.
 // `canSetAside`: may mark a login as "not an employee". Returns { value } or { error }.
@@ -47,6 +49,22 @@ const readProfile = (body = {}, { hasLogin = false, canSetAside = false } = {}) 
   read('bloodGroup', () => input.oneOf(BLOOD_GROUPS, body.bloodGroup), 'Choose the blood group');
   read('address', () => input.longText(body.address, 400), 'Enter the address');
   read('notes', () => input.longText(body.notes, 1000), 'Enter the notes');
+  read('roleFamily', () => input.oneOf(ROLE_FAMILY_KEYS, body.roleFamily), 'Choose the role family');
+  read('reportsTo', () => (!body.reportsTo ? null : mongoose.isValidObjectId(body.reportsTo) ? body.reportsTo : undefined), 'Choose who this person reports to');
+  if (sent('pay')) {
+    const pay = body.pay || {};
+    const values = ['ctc', 'basic', 'hra', 'allowance'].map((key) => [key, money(pay[key])]);
+    if (values.some(([, v]) => v === undefined)) problems.push('Salary amounts must be rupees, 0 or more');
+    else value.pay = Object.fromEntries(values);
+  }
+  if (sent('bank')) {
+    const bank = body.bank || {};
+    const ifsc = input.text(bank.ifsc, 15).toUpperCase();
+    const pan = input.text(bank.pan, 12).toUpperCase();
+    if (ifsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) problems.push('Enter a valid IFSC code (11 characters, e.g. HDFC0001234)');
+    else if (pan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) problems.push('Enter a valid PAN (e.g. ABCDE1234F)');
+    else value.bank = { accountName: input.text(bank.accountName, 100), accountNumber: input.text(bank.accountNumber, 30).replace(/s/g, ''), ifsc, bankName: input.text(bank.bankName, 80), pan };
+  }
   if (sent('emergency')) {
     const emergency = body.emergency || {};
     const contactPhone = input.phone(emergency.phone);

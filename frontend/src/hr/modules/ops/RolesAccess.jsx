@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Crown, KeyRound, Pencil, Power, ShieldCheck, UserCog, UserPlus, UserRound } from 'lucide-react';
-import api from '../../api/axios.js';
-import Button from '../../components/ui/Button.jsx';
-import Badge from '../../components/ui/Badge.jsx';
-import Modal from '../../components/ui/Modal.jsx';
-import { useAuth } from '../../context/AuthContext.jsx';
-import { HR_ROLES, HR_ROLE_LABELS, formatDay } from '../constants.js';
-import { errorText } from '../useHr.js';
-import { Avatar, Empty, Field, Loading, Notice, PageHeader, Panel, inputClass } from '../components/HrUi.jsx';
+import api from '../../../api/axios.js';
+import Button from '../../../components/ui/Button.jsx';
+import Badge from '../../../components/ui/Badge.jsx';
+import Modal from '../../../components/ui/Modal.jsx';
+import { useAuth } from '../../../context/AuthContext.jsx';
+import { HR_ROLES, HR_ROLE_LABELS, formatDay } from '../../constants.js';
+import { errorText } from '../../useHr.js';
+import { Avatar, Empty, Field, Loading, Notice, PageHeader, Panel, inputClass } from '../../components/HrUi.jsx';
 
 // Who is above whom. `level` matches GET /hr/team (owner = Super Admin, admin = HR Admin, staff = HR).
 const LADDER = [
@@ -42,7 +42,7 @@ function LoginForm({ form, setForm, onSubmit, onClose, busy, error, canAddAdmin,
 }
 
 // The HR system's own logins, and who controls what.
-export default function HrTeam() {
+export default function RolesAccess() {
   const { user } = useAuth();
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState('');
@@ -99,7 +99,7 @@ export default function HrTeam() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="HR Team & Access" icon={ShieldCheck}
+      <PageHeader title="Roles & Access" icon={ShieldCheck}
         actions={<>
           {level !== 'owner' && <Button variant="outline" onClick={() => open(() => setMine({ currentPassword: '', newPassword: '' }))}><KeyRound size={15} />Change my password</Button>}
           {can.addHrStaff && <Button onClick={() => open(() => setForm({ role: HR_ROLES.STAFF, name: '', email: '', phone: '', password: '' }))}><UserPlus size={15} />Add HR login</Button>}

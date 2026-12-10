@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Check, ChevronRight, CircleDashed, History, KeyRound, Link2, Mail, Pencil, Phone, UserRoundCheck, UserRoundX } from 'lucide-react';
-import api from '../../api/axios.js';
-import Button from '../../components/ui/Button.jsx';
-import Badge from '../../components/ui/Badge.jsx';
-import Modal from '../../components/ui/Modal.jsx';
-import { EMPLOYMENT_TYPES, GENDERS, HR_HOME, WEEKDAYS, addMinutes, formatClock, formatDay, formatStamp } from '../constants.js';
-import { errorText } from '../useHr.js';
-import EmployeeForm from '../components/EmployeeForm.jsx';
-import { Avatar, Detail, Field, Loading, Notice, Panel, Progress, StatusPill, SystemChip, inputClass } from '../components/HrUi.jsx';
+import api from '../../../api/axios.js';
+import Button from '../../../components/ui/Button.jsx';
+import Badge from '../../../components/ui/Badge.jsx';
+import Modal from '../../../components/ui/Modal.jsx';
+import { EMPLOYMENT_TYPES, GENDERS, HR_HOME, WEEKDAYS, addMinutes, formatClock, formatDay, formatStamp } from '../../constants.js';
+import { errorText } from '../../useHr.js';
+import usePeople from '../../usePeople.js';
+import EmployeeForm from '../../components/EmployeeForm.jsx';
+import { ActionBar, DocumentsPanel, EmployeeJourney, ModuleSections, PayPanel } from './Employee360Parts.jsx';
+import { roleFamilyName } from '../../constants.js';
+import { Avatar, Detail, Field, Loading, Notice, Panel, Progress, StatusPill, SystemChip, inputClass } from '../../components/HrUi.jsx';
 
 const CHECKS = ['Department', 'Designation', 'Phone', 'Joining date', 'Date of birth', 'Address', 'Emergency contact'];
 const yearsSince = (day) => {
@@ -17,6 +20,12 @@ const yearsSince = (day) => {
   if (months < 0) return '';
   return months < 12 ? `${months} month${months === 1 ? '' : 's'}` : `${Math.floor(months / 12)} yr ${months % 12} mo`;
 };
+
+function ReportsTo({ id }) {
+  const { everyone } = usePeople();
+  const senior = everyone.find((p) => p.profileId === id);
+  return senior ? <Link to={`${HR_HOME}/employees/${senior.id}`} className="font-semibold text-teal-700 hover:underline">{senior.name}</Link> : 'Chosen';
+}
 
 // One person, everything HR keeps about them, and every change made to it.
 export default function EmployeeProfile() {
@@ -93,11 +102,14 @@ export default function EmployeeProfile() {
             {can.setAside && person.hasLogin && !person.excluded && <Button variant="outline" onClick={() => { setAsideError(''); setAside({ reason: '' }); }}><UserRoundX size={14} />Not an employee</Button>}
           </div>
         </div>
+        {!person.excluded && <div className="mt-4"><ActionBar person={person} /></div>}
         <div className="mt-5 flex flex-wrap gap-x-6 gap-y-2 border-t border-[#F0E8D8] pt-4 text-sm text-charcoal/75">
           <span className="flex items-center gap-2"><Mail size={14} aria-hidden="true" className="text-charcoal/40" />{person.email || <span className="text-charcoal/40">No email</span>}</span>
           <span className="flex items-center gap-2"><Phone size={14} aria-hidden="true" className="text-charcoal/40" />{person.phone || <span className="text-charcoal/40">No phone</span>}</span>
         </div>
       </section>
+
+      <EmployeeJourney person={person} />
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="space-y-5">
@@ -106,6 +118,8 @@ export default function EmployeeProfile() {
               <Detail label="Department">{person.department}</Detail>
               <Detail label="Designation">{person.designation}</Detail>
               <Detail label="Employment type">{EMPLOYMENT_TYPES[person.employmentType]}</Detail>
+              <Detail label="Role family">{roleFamilyName(person.roleFamily)}</Detail>
+              <Detail label="Reports to">{person.reportsTo ? <ReportsTo id={person.reportsTo} /> : ''}</Detail>
               <Detail label="Joining date">{formatDay(person.joiningDate)}</Detail>
               <Detail label="Confirmation date">{formatDay(person.confirmationDate) || (person.probationEnds ? `Probation ends ${formatDay(person.probationEnds)}` : '')}</Detail>
               {(person.exitDate || person.status === 'exited') && <Detail label="Last working day">{formatDay(person.exitDate)}</Detail>}
@@ -136,6 +150,9 @@ export default function EmployeeProfile() {
               <Detail label="Phone">{person.emergency.phone}</Detail>
             </dl>
           </Panel>
+
+          <PayPanel person={person} />
+          <DocumentsPanel person={person} onSaved={(next) => setData((prev) => ({ ...prev, person: next }))} />
 
           {person.notes && <Panel title="Notes"><p className="whitespace-pre-line text-sm leading-relaxed text-charcoal">{person.notes}</p></Panel>}
         </div>
@@ -180,6 +197,8 @@ export default function EmployeeProfile() {
           </Panel>
         </div>
       </div>
+
+      <ModuleSections personId={person.id} />
 
       {editing && <EmployeeForm open person={person} systems={data.systems} departments={data.departments} office={office} onClose={() => setEditing(false)} onSaved={(body) => { saved(body, 'Saved.'); setEditing(false); }} />}
 

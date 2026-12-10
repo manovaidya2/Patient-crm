@@ -41,3 +41,34 @@ export const formatClock = (clock) => {
   if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return '';
   return `${hours % 12 || 12}:${String(minutes).padStart(2, '0')} ${hours < 12 ? 'AM' : 'PM'}`;
 };
+
+// The HR Admin and the Super Admin: they see the Admin panel as well as the HR panel.
+export const isHrAdminUser = (user) => Boolean(user?.isSuperAdmin) || user?.role === HR_ROLES.ADMIN;
+
+// Same lists as backend/src/hr/constants.js.
+export const ROLE_FAMILIES = [
+  { key: 'counsellor', name: 'Sales Counsellor / Telecaller', department: 'Sales', login: 'sales_team' },
+  { key: 'postcounsellor', name: 'Post Counsellor (patient care)', department: 'Post Counselling', login: 'post_counselor' },
+  { key: 'reception', name: 'Receptionist', department: 'Reception', login: 'receptionist' },
+  { key: 'clinical', name: 'Assistant Doctor / PCC', department: 'PCC & Care', login: 'assistant_doctor' },
+  { key: 'doctor', name: 'Doctor', department: 'Clinical', login: 'doctor' },
+  { key: 'medicine', name: 'Medicine Department', department: 'Medicine Department', login: 'medicine_department' },
+  { key: 'dispatch', name: 'Dispatch and Courier (In Transit)', department: 'In Transit', login: 'in_transit' },
+  { key: 'accounts', name: 'Accounts', department: 'Accounts', login: '' },
+  { key: 'marketing', name: 'Marketing and Creative', department: 'Digital Marketing', login: 'digital_marketing' },
+  { key: 'hr', name: 'HR', department: 'HR', login: 'hr_staff' },
+  { key: 'manager', name: 'Manager / Team Lead', department: 'Management', login: 'manager' },
+  { key: 'other', name: 'Other', department: '', login: '' },
+];
+export const roleFamilyName = (key) => ROLE_FAMILIES.find((family) => family.key === key)?.name || 'Other';
+export const CANDIDATE_STAGES = ['New', 'Contacted', 'Interested', 'Pre-form done', 'Round 1 (HR)', 'Round 2 (Role)', 'Final round', 'Offer', 'Joined (TRP)', 'Hold', 'Rejected', 'Dropped'];
+export const PIPELINE_STAGES = CANDIDATE_STAGES.slice(0, 9);
+export const INTERVIEW_ROUNDS = ['Round 1 (HR)', 'Round 2 (Role)', 'Trial or task', 'Final round'];
+export const CHANNELS = ['Naukri', 'Indeed', 'LinkedIn', 'Apna', 'WorkIndia', 'Facebook groups', 'Instagram', 'Meta hiring ad', 'College or institute', 'Referral', 'Walk-in', 'Other'];
+export const ATTENDANCE_CODES = { P: 'Present', L: 'Late', H: 'Half day', A: 'Absent', V: 'Paid leave', U: 'Unpaid leave', W: 'Weekly off', O: 'Holiday' };
+export const DOCUMENTS = ['Resume', 'ID proof', 'Address proof', 'Education certificates', 'Previous relieving letter', 'Photographs', 'Bank details', 'Signed appointment letter', 'Policy acknowledgements'];
+
+// ₹ 25,000
+export const formatMoney = (value) => `₹${Number(value || 0).toLocaleString('en-IN')}`;
+// Today in the clinic's time, 'YYYY-MM-DD'.
+export const todayDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());

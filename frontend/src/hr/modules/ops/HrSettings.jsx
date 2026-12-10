@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CalendarPlus, Plus, Settings2, Trash2, X } from 'lucide-react';
-import api from '../../api/axios.js';
-import Button from '../../components/ui/Button.jsx';
-import { WEEKDAYS, addMinutes, formatClock, formatDay, formatStamp } from '../constants.js';
-import { errorText } from '../useHr.js';
-import { Empty, Field, Loading, Notice, PageHeader, Panel, inputClass } from '../components/HrUi.jsx';
+import api from '../../../api/axios.js';
+import Button from '../../../components/ui/Button.jsx';
+import { WEEKDAYS, addMinutes, formatClock, formatDay, formatStamp } from '../../constants.js';
+import { errorText } from '../../useHr.js';
+import { Empty, Field, Loading, Notice, PageHeader, Panel, inputClass } from '../../components/HrUi.jsx';
 
 const formOf = (settings) => ({
   shiftStart: settings.shiftStart, shiftEnd: settings.shiftEnd, graceMinutes: String(settings.graceMinutes),

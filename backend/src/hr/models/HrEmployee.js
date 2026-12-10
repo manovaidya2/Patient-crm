@@ -46,6 +46,38 @@ const hrEmployeeSchema = new mongoose.Schema(
     notes: { type: String, trim: true, maxlength: 1000, default: '' },
 
     // Someone who has a login but is not staff (the owner, a test login): hidden from the lists and the counts.
+    // The kind of job (constants ROLE_FAMILIES); empty = from the login's role.
+    roleFamily: { type: String, trim: true, default: '' },
+    // The senior this person reports to (another HR record). Leave approval moves to the senior later.
+    reportsTo: { type: mongoose.Schema.Types.ObjectId, ref: 'HrEmployee', default: null },
+    // Monthly pay in rupees. Confidential: shown only to the HR team and the Super Admin.
+    pay: {
+      ctc: { type: Number, min: 0, default: 0 },
+      basic: { type: Number, min: 0, default: 0 },
+      hra: { type: Number, min: 0, default: 0 },
+      allowance: { type: Number, min: 0, default: 0 },
+    },
+    bank: {
+      accountName: { type: String, trim: true, maxlength: 100, default: '' },
+      accountNumber: { type: String, trim: true, maxlength: 30, default: '' },
+      ifsc: { type: String, trim: true, uppercase: true, maxlength: 15, default: '' },
+      bankName: { type: String, trim: true, maxlength: 80, default: '' },
+      pan: { type: String, trim: true, uppercase: true, maxlength: 12, default: '' },
+    },
+    // Joining documents (constants DOCUMENTS): received or not, and the uploaded copy.
+    documents: [{
+      _id: false,
+      name: { type: String, trim: true, required: true },
+      status: { type: String, enum: ['pending', 'received', 'not_needed'], default: 'pending' },
+      file: { type: String, default: '' },
+      fileName: { type: String, default: '' },
+      at: { type: Date, default: null },
+      byName: { type: String, trim: true, default: '' },
+    }],
+    // The hiring records this person came from.
+    candidate: { type: mongoose.Schema.Types.ObjectId, ref: 'HrCandidate', default: null },
+    offer: { type: mongoose.Schema.Types.ObjectId, ref: 'HrOffer', default: null },
+
     excluded: { type: Boolean, default: false },
     excludedReason: { type: String, trim: true, maxlength: 200, default: '' },
 

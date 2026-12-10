@@ -44,3 +44,36 @@ const nextCode = async () => {
 };
 
 module.exports = { loadSettings, loadPeople, findPerson, nextCode, LOGIN_FIELDS };
+
+// The HR record of a person, made now if HR has none yet (a login HR never saved anything for). Every module stores
+// people by this record's id. `id`: a login's id or an HR record's id. Returns null when there is nobody.
+const ensureProfile = async (id, req) => {
+  const found = await findPerson(id);
+  if (!found) return null;
+  if (found.profile) return found.profile;
+  const { describeRole } = require('../connectors');
+  const { user } = found;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await HrEmployee.create({
+        user: user._id, system: describeRole(user.role).system || 'operation', name: user.name, email: user.email, code: await nextCode(),
+        createdBy: req?.user?._id || null, createdByName: req?.user?.name || '', updatedByName: req?.user?.name || '',
+        history: [{ at: new Date(), by: req?.user?._id || null, byName: req?.user?.name || '', changes: ['HR profile started'] }],
+      });
+    } catch (error) {
+      if (error?.code === 11000 && error.keyPattern?.user) return HrEmployee.findOne({ user: user._id });
+      if (!(error?.code === 11000 && error.keyPattern?.code) || attempt >= 4) throw error;
+    }
+  }
+};
+
+// The people a module shows in a picker or a register: everyone working (not exited, not set aside), with the id to
+// send back (login id or HR record id), the HR record id when there is one, and the basics.
+const workingPeople = async (settings) => {
+  const { isWorking } = require('../utils/person');
+  const people = await loadPeople(settings || await loadSettings());
+  return people.filter(isWorking);
+};
+
+module.exports.ensureProfile = ensureProfile;
+module.exports.workingPeople = workingPeople;

@@ -1,0 +1,126 @@
+// Reading attendance, leave and payroll data. Other modules use attendancePercent / monthSummary.
+const mongoose = require('mongoose');
+const HrAttendance = require('./models/HrAttendance');
+const HrLeave = require('./models/HrLeave');
+const HrPayRun = require('./models/HrPayRun');
+const HrAdvance = require('./models/HrAdvance');
+const { HrIncentiveRule, HrIncentiveEntry } = require('./models/HrIncentive');
+const { loadSettings, loadPeople, findPerson } = require('../../services/people');
+const { buildPerson } = require('../../utils/person');
+const { today: todayOf } = require('../../utils/dates');
+const R = require('./rules');
+
+const idOf = (value) => (value ? String(value._id || value) : '');
+const holidaySet = (settings) => new Set((settings.holidays || []).map((h) => h.date));
+// The weekly off to use for a person (their own, else the office's).
+const weeklyOffOf = (person, settings) => (Number.isInteger(person.weeklyOff) ? person.weeklyOff : settings.weeklyOff);
+
+// People on the register between two days: not set aside, joined by `to`, not gone before `from`.
+const peopleBetween = (people, from, to) => people.filter((p) => !p.excluded
+  && (!p.joiningDate || p.joiningDate <= to)
+  && (p.status !== 'exited' || (p.exitDate && p.exitDate >= from))
+  && (!p.exitDate || p.exitDate >= from));
+
+// Months (of the list) whose payroll is approved or paid: their attendance and pay inputs are frozen.
+const frozenMonths = async (months) => {
+  const list = [...new Set(months.filter(Boolean))];
+  if (!list.length) return new Set();
+  const runs = await HrPayRun.find({ month: { $in: list }, status: { $in: R.FROZEN_STATUSES } }).select('month').lean();
+  return new Set(runs.map((run) => run.month));
+};
+const isFrozen = async (month) => (await frozenMonths([month])).has(month);
+const FROZEN_MESSAGE = (month) => `Payroll for ${R.monthLabel(month)} is approved, so that month is locked. The HR Admin can reopen the payroll to change it.`;
+
+// Marks of these HR records between two days: Map(profileId -> Map(day -> mark)).
+const marksFor = async (profileIds, from, to) => {
+  const ids = profileIds.filter((id) => mongoose.isValidObjectId(id));
+  const out = new Map(ids.map((id) => [String(id), new Map()]));
+  if (!ids.length) return out;
+  const rows = await HrAttendance.find({ employee: { $in: ids }, date: { $gte: from, $lte: to } }).select('-history').lean();
+  rows.forEach((row) => {
+    const key = String(row.employee);
+    if (!out.has(key)) out.set(key, new Map());
+    out.get(key).set(row.date, { id: idOf(row), code: row.code, half: row.half, inTime: row.inTime, outTime: row.outTime, source: row.source, note: row.note, byName: row.byName, leave: idOf(row.leave), updatedAt: row.updatedAt });
+  });
+  return out;
+};
+
+// One person's month (HR record id). Null when there is no such record.
+const monthSummary = async (profileId, month) => {
+  if (!R.isMonth(month)) return null;
+  const found = await findPerson(profileId);
+  if (!found?.profile) return null;
+  const settings = await loadSettings();
+  const person = buildPerson({ user: found.user, profile: found.profile.toObject ? found.profile.toObject() : found.profile, settings });
+  const marks = (await marksFor([String(found.profile._id)], R.monthStart(month), R.monthEnd(month))).get(String(found.profile._id)) || new Map();
+  const result = R.monthAttendance({ person: { ...person, weeklyOff: weeklyOffOf(person, settings) }, month, marks, holidays: holidaySet(settings), settings, today: todayOf() });
+  return { ...result.counts, counts: result.counts, paid: result.paid, lop: result.lop, days: result.days, unmarked: result.unmarked, lateHalf: result.lateHalf, attPct: result.attPct, punct: result.punct, inService: result.inService };
+};
+// Attendance % of a month (null when nothing is marked yet).
+const attendancePercent = async (profileId, month) => (await monthSummary(profileId, month))?.attPct ?? null;
+
+// Leave used and waiting per HR record and type in a year: Map(profileId -> { [type]: { used, pending } }).
+const leaveUse = async (profileIds, year, exceptId = null) => {
+  const filter = { status: { $in: ['Approved', 'Pending'] }, from: { $gte: `${year}-01-01`, $lte: `${year}-12-31` } };
+  if (profileIds) filter.employee = { $in: profileIds };
+  if (exceptId) filter._id = { $ne: exceptId };
+  const leaves = await HrLeave.find(filter).select('employee type days status').lean();
+  const out = new Map();
+  leaves.forEach((leave) => {
+    const key = String(leave.employee);
+    const byType = out.get(key) || {};
+    const slot = byType[leave.type] || { used: 0, pending: 0 };
+    if (leave.status === 'Approved') slot.used += leave.days; else slot.pending += leave.days;
+    byType[leave.type] = slot;
+    out.set(key, byType);
+  });
+  return out;
+};
+
+// One person's balance of each leave type in a year, up to `uptoMonth` (default: this month, or December of a past
+// year). A type with 0 days a year keeps no balance (limit: null).
+const balancesOf = (person, settings, use, year, uptoMonth) => settings.leaveTypes.map((type) => {
+  const slot = use?.[type.code] || { used: 0, pending: 0 };
+  const limited = Number(type.daysPerYear) > 0;
+  const accrued = limited ? R.accruedLeave({ daysPerYear: type.daysPerYear, joiningDate: person.joiningDate, uptoMonth }) : null;
+  return { code: type.code, name: type.name, paid: type.paid !== false, daysPerYear: Number(type.daysPerYear) || 0, accrued, used: slot.used, pending: slot.pending, left: limited ? accrued - slot.used : null };
+});
+const uptoMonthOf = (year, today) => (String(year) === today.slice(0, 4) ? today.slice(0, 7) : String(year) < today.slice(0, 4) ? `${year}-12` : `${year}-01`);
+
+// Everything payroll needs for a month, worked out now (not the frozen copy).
+const computePayroll = async (month, settings, people) => {
+  const all = people || await loadPeople(settings);
+  const list = peopleBetween(all, R.monthStart(month), R.monthEnd(month));
+  const profileIds = list.map((p) => p.profileId).filter(Boolean);
+  const [marks, run, rules, entries, advances] = await Promise.all([
+    marksFor(profileIds, R.monthStart(month), R.monthEnd(month)),
+    HrPayRun.findOne({ month }).lean(),
+    HrIncentiveRule.find({ active: { $ne: false } }).lean(),
+    HrIncentiveEntry.find({ month, employee: { $in: profileIds } }).lean(),
+    HrAdvance.find({ employee: { $in: profileIds } }).lean(),
+  ]);
+  const holidays = holidaySet(settings);
+  const today = todayOf();
+  const adjOf = new Map((run?.adjustments || []).map((a) => [String(a.employee), a]));
+  const lines = list.map((person) => {
+    const key = person.profileId;
+    const attendance = R.monthAttendance({ person: { ...person, weeklyOff: weeklyOffOf(person, settings) }, month, marks: marks.get(key) || new Map(), holidays, settings, today });
+    const incentive = R.incentiveFor({ entries: entries.filter((e) => String(e.employee) === key), rules, roleFamily: person.roleFamily });
+    const advanceAuto = R.advanceRecovery(advances.filter((a) => String(a.employee) === key), month);
+    const adj = adjOf.get(key) || {};
+    const line = R.payLine({ pay: person.pay, attendance, incentive, advanceAuto, adj, settings });
+    return {
+      personId: person.id, profileId: key || '', name: person.name, code: person.code, designation: person.designation, department: person.department,
+      bank: person.bank, pay: person.pay, joiningDate: person.joiningDate,
+      attendance: { days: attendance.days, dim: attendance.dim, paid: attendance.paid, lop: attendance.lop, unmarked: attendance.unmarked, counts: attendance.counts, lateHalf: attendance.lateHalf },
+      note: adj.note || '', ...line,
+    };
+  });
+  return { lines, run, totals: totalsOf(lines) };
+};
+const totalsOf = (lines) => ['earned', 'incentive', 'bonus', 'pf', 'esi', 'advance', 'penalty', 'tds', 'deductions', 'net'].reduce((sum, key) => ({ ...sum, [key]: lines.reduce((s, l) => s + (Number(l[key]) || 0), 0) }), { people: lines.length });
+
+module.exports = {
+  holidaySet, weeklyOffOf, peopleBetween, frozenMonths, isFrozen, FROZEN_MESSAGE, marksFor,
+  monthSummary, attendancePercent, leaveUse, balancesOf, uptoMonthOf, computePayroll, totalsOf,
+};

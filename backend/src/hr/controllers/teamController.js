@@ -4,6 +4,7 @@ const { asyncHandler } = require('../../middleware/errorHandler');
 const input = require('../utils/input');
 const { HR_ROLES, HR_ROLE_LIST, HR_ROLE_LABELS, HR_LEVELS } = require('../constants');
 const { canManageHrLogin, permissionsOf } = require('../utils/access');
+const { logActivity } = require('../services/activity');
 
 // The HR system's own logins. The Super Admin makes the HR Admin; the HR Admin (or the Super Admin) makes the HR
 // logins. They sign in on the same login page as everyone and land in HR.
@@ -52,6 +53,7 @@ const createLogin = asyncHandler(async (req, res) => {
   if (password.length < 6) return fail(res, 400, 'The password must be at least 6 characters');
   if (await User.exists({ email })) return fail(res, 400, 'A login with this email already exists');
   const user = await User.create({ name, email, password, role, phone, createdBy: req.user._id });
+  logActivity(req, { area: 'access', action: 'Login added', text: `${HR_ROLE_LABELS[role]} login added for ${name}`, refType: 'login', refId: user._id });
   res.status(201).json({ success: true, login: formatLogin(user, req), logins: await allLogins(req) });
 });
 
@@ -96,7 +98,9 @@ const updateLogin = asyncHandler(async (req, res) => {
     if (String(body.password).length < 6) return fail(res, 400, 'The password must be at least 6 characters');
     user.password = String(body.password); // signs the person out everywhere (passwordChangedAt)
   }
+  const changed = user.modifiedPaths().filter((p) => !['passwordChangedAt', 'deactivatedAt', 'deactivatedByName'].includes(p));
   await user.save();
+  if (changed.length) logActivity(req, { area: 'access', action: body.isActive === false ? 'Login switched off' : body.isActive === true ? 'Login switched on' : 'Login changed', text: `${user.name}'s HR login: ${changed.map((p) => (p === 'password' ? 'new password' : p === 'isActive' ? (user.isActive ? 'switched on' : 'switched off') : p)).join(', ')}`, refType: 'login', refId: user._id });
   res.json({ success: true, login: formatLogin(user, req), logins: await allLogins(req), ...(passwordChanged ? { loggedOutEverywhere: true } : {}) });
 });
 

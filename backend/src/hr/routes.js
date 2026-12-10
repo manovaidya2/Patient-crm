@@ -4,26 +4,47 @@ const { hrAccess, hrAdminOnly } = require('./middleware/hrAccess');
 const { me, overview, listEmployees, getEmployee, createEmployee, updateEmployee } = require('./controllers/employeeController');
 const { listTeam, createLogin, updateLogin } = require('./controllers/teamController');
 const { getSettings, saveSettings } = require('./controllers/settingsController');
+const shared = require('./controllers/sharedController');
+const core = require('./controllers/coreController');
 
 // /api/hr - the HR business system. Open to the Super Admin (who owns every system) and the HR team (HR Admin, HR);
-// never to the Operation Admin or staff. Nothing here deletes a record.
+// never to the Operation Admin or staff. The Admin panel's routes are for the HR Admin and the Super Admin only.
 const router = express.Router();
 router.use(protect, hrAccess);
 
 router.get('/me', me);
 router.get('/overview', overview);
+router.get('/journey/:kind', shared.journey);
+router.get('/approvals', shared.approvals);
+router.get('/inbox', shared.inbox);
+router.get('/dashboard', core.dashboard);
+router.get('/control-room', hrAdminOnly, core.controlRoom);
+router.get('/reports', hrAdminOnly, core.reports);
+router.get('/documents', core.documentsMatrix);
 
 // Employees: the logins of every connected system (fetched live) + staff without a login.
 router.route('/employees').get(listEmployees).post(createEmployee);
 router.route('/employees/:id').get(getEmployee).patch(updateEmployee);
+router.get('/employees/:id/360', core.employee360);
+router.patch('/employees/:id/documents', core.setDocument);
+router.post('/employees/:id/documents/file', core.uploadDocument);
+router.get('/employees/:id/documents/file', core.downloadDocument);
 
-// Office rules (timing, weekly off, probation, departments, holidays).
+// Office rules: everyone in HR reads them; the HR Admin and the Super Admin change them.
 router.get('/settings', getSettings);
 router.put('/settings', hrAdminOnly, saveSettings);
 
-// The HR system's own logins.
-router.get('/team', listTeam);
+// The HR system's own logins (Roles & Access, Admin panel).
+router.get('/team', hrAdminOnly, listTeam);
 router.post('/team', hrAdminOnly, createLogin);
 router.patch('/team/:id', hrAdminOnly, updateLogin);
+
+// The modules (each in modules/<name>).
+router.use('/intake', require('./modules/intake/routes')); // Manpower & JDs, Job Posts, Candidates
+router.use('/interviews', require('./modules/interviews/routes')); // Interviews, Final Round & Offers
+router.use('/joining', require('./modules/joining/routes')); // Onboarding & TRP, Training, Performance & Growth
+router.use('/attendance', require('./modules/attendance/routes')); // Attendance & Leave, Payroll & Incentives
+router.use('/policy', require('./modules/policy/routes')); // Letters, Policies, Exit, Grievances, Culture
+router.use('/ops', require('./modules/ops/routes')); // My Day, Floor Rounds, Task Verification, HR Scorecard, Activity Log
 
 module.exports = router;

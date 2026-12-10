@@ -106,6 +106,8 @@ app.use('/uploads/invoices', (req, res) => res.status(404).end());
 app.use('/uploads/digital-po', (req, res) => res.status(404).end());
 // Call recordings from the staff phones: never public (served to the Admin by /api/phone-calls/:id/recording).
 app.use('/uploads/call-recordings', (req, res) => res.status(404).end());
+// HR files (resumes, joining documents): never public (served to the HR team by /api/hr routes).
+app.use('/uploads/hr', (req, res) => res.status(404).end());
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 app.use('/api/auth', authRoutes);

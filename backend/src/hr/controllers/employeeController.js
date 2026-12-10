@@ -5,7 +5,16 @@ const { permissionsOf } = require('../utils/access');
 const { buildPerson, overviewOf } = require('../utils/person');
 const { readProfile, checkProfile, changedLabels } = require('../utils/employeeInput');
 const { today } = require('../utils/dates');
-const { loadSettings, loadPeople, findPerson, nextCode } = require('../services/people');
+const { loadSettings, loadPeople, findPerson, nextCode, ensureProfile } = require('../services/people');
+
+// "Reports to" comes as any person id (a login's or an HR record's); it is stored as the senior's HR record.
+const resolveSenior = async (value, req) => {
+  if (!value.reportsTo) return '';
+  const senior = await ensureProfile(String(value.reportsTo), req);
+  if (!senior) return 'The senior chosen in "Reports to" was not found';
+  value.reportsTo = senior._id;
+  return '';
+};
 
 const fail = (res, status, message) => res.status(status).json({ success: false, message });
 const plain = (doc) => (doc?.toObject ? doc.toObject() : doc);
@@ -62,6 +71,8 @@ const codeTaken = (error) => error?.code === 11000 && error.keyPattern?.code;
 const createEmployee = asyncHandler(async (req, res) => {
   const { value, error } = readProfile(req.body, { hasLogin: false, canSetAside: false });
   if (error) return fail(res, 400, error);
+  const seniorProblem = await resolveSenior(value, req);
+  if (seniorProblem) return fail(res, 400, seniorProblem);
   const record = { system: 'operation', employmentType: 'full_time', status: 'active', ...value };
   const problem = checkProfile(record, { hasLogin: false, today: today() });
   if (problem) return fail(res, 400, problem);
@@ -90,6 +101,9 @@ const updateEmployee = asyncHandler(async (req, res) => {
   // A login cannot be set aside while HR keeps no login for it (staff without a login are simply marked Exited).
   if (!hasLogin && value.excluded) return fail(res, 400, 'Only a login can be marked as not an employee. For staff without a login, set the status to Exited.');
 
+  const seniorProblem = await resolveSenior(value, req);
+  if (seniorProblem) return fail(res, 400, seniorProblem);
+  if (value.reportsTo && ((profile && String(value.reportsTo) === String(profile._id)) || (user && (await findPerson(String(value.reportsTo)))?.user?._id?.toString() === String(user._id)))) return fail(res, 400, 'A person cannot report to themselves');
   const before = plain(profile) || {};
   const record = { ...before, ...value };
   const problem = checkProfile(record, { hasLogin, today: today() });
