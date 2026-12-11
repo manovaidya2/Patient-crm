@@ -44,12 +44,13 @@ const managerNameOf = async (person) => {
 };
 
 // Changes the HR status (and last working day) of a person's HR record, with a line in its history.
-const setEmployeeStatus = async (profileId, { status, exitDate }, req, why) => {
+const setEmployeeStatus = async (profileId, { status, exitDate, exitReason }, req, why) => {
   const profile = await HrEmployee.findById(profileId);
   if (!profile) return null;
   const changes = [];
   if (status !== undefined && profile.status !== status) { profile.status = status; changes.push('Status'); }
   if (exitDate !== undefined && profile.exitDate !== exitDate) { profile.exitDate = exitDate; changes.push('Last working day'); }
+  if (exitReason !== undefined && profile.exitReason !== exitReason) { profile.exitReason = exitReason; changes.push('Reason for leaving'); }
   if (!changes.length) return profile;
   profile.updatedByName = req.user?.name || '';
   profile.history.push({ at: new Date(), by: req.user?._id || null, byName: req.user?.name || '', changes: [`${changes.join(', ')} (${why})`] });

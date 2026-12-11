@@ -78,6 +78,13 @@ const hrEmployeeSchema = new mongoose.Schema(
     candidate: { type: mongoose.Schema.Types.ObjectId, ref: 'HrCandidate', default: null },
     offer: { type: mongoose.Schema.Types.ObjectId, ref: 'HrOffer', default: null },
 
+    // Leaving: why, and whether the person may be hired again (the HR Admin / Super Admin decide).
+    exitReason: { type: String, trim: true, maxlength: 200, default: '' },
+    doNotRehire: { type: Boolean, default: false },
+    doNotRehireReason: { type: String, trim: true, maxlength: 300, default: '' },
+    // Earlier spells of work (a rehire keeps the old joining and exit dates here).
+    pastSpells: [{ _id: false, joiningDate: String, exitDate: String, exitReason: String, code: String }],
+
     excluded: { type: Boolean, default: false },
     excludedReason: { type: String, trim: true, maxlength: 200, default: '' },
 

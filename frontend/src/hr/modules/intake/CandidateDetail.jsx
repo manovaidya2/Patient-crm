@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, CalendarPlus, ClipboardList, Download, FileText, Pencil, Phone, Play, Upload, UserCheck } from 'lucide-react';
+import { ArrowLeft, Ban, CalendarPlus, ClipboardList, Download, FileText, History, Pause, Pencil, Phone, Play, RotateCcw, ShieldAlert, Upload, UserCheck, UserX } from 'lucide-react';
 import api from '../../../api/axios.js';
 import Button from '../../../components/ui/Button.jsx';
 import Badge from '../../../components/ui/Badge.jsx';
@@ -9,6 +9,9 @@ import { HR_PAGES } from '../../nav.js';
 import { errorText } from '../../useHr.js';
 import { Detail, Empty, Loading, Notice, Panel, inputClass } from '../../components/HrUi.jsx';
 import { CallForm, CandidateForm, FollowUpPill, PreFormModal, StagePill, useIntakeMeta } from './intakeUi.jsx';
+import StageDialog, { DoNotHireDialog } from './StageDialog.jsx';
+import { useAuth } from '../../../context/AuthContext.jsx';
+import { isHrAdminUser } from '../../constants.js';
 
 const INTERVIEW_STAGES = ['Round 1 (HR)', 'Round 2 (Role)', 'Final round'];
 const pct = (value) => (value === null || value === undefined || value === '' ? '—' : `${Math.round(Number(value))}%`);
@@ -55,8 +58,8 @@ function nextStep(c, hiring) {
       ? { text: `Now an employee${c.employeeStatus ? ` (${c.employeeStatus === 'probation' ? 'on probation' : c.employeeStatus})` : ''}`, actions: [link(`${HR_PAGES.employees}/${c.employeePersonId}`, 'Open employee profile', UserCheck, true)] }
       : { text: 'Joined', actions: [] };
   }
-  if (c.stage === 'Hold') return { text: 'On hold: decide to move ahead or close', actions: [action('call', 'Log a call', Phone)] };
-  return { text: `Closed: ${c.stage}`, actions: [] };
+  if (c.stage === 'Hold') return { text: `On hold${c.closedReason ? ` (${c.closedReason})` : ''}: resume, or close`, actions: [action('resume', 'Resume', RotateCcw, true), action('call', 'Log a call', Phone)] };
+  return { text: `Closed: ${c.stage}${c.closedReason ? ` (${c.closedReason}${c.closedRound ? `, ${c.closedRound}` : ''})` : ''}`, actions: c.stage === 'Rejected' ? [action('reconsider', 'Reconsider', RotateCcw), link(`${HR_PAGES.letters}?tab=gen&template=regret-after-interview&candidate=${c.id}`, 'Regret letter', FileText)] : [action('reconsider', 'Reconsider', RotateCcw)] };
 }
 
 function NextStep({ candidate, hiring, onAction }) {
@@ -67,12 +70,14 @@ function NextStep({ candidate, hiring, onAction }) {
       <div className="min-w-0 flex-1">
         <p className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[#7C5B2E]">Next step</p>
         <p className="font-display text-[16px] font-bold text-charcoal">{text}</p>
-        <ol className="mt-2 flex flex-wrap gap-1" aria-label="Hiring stages">
+        {/* Where the candidate is on the pipeline: one segment per stage, filled up to now. */}
+        <ol className="mt-2.5 flex max-w-xl gap-1" aria-label="Hiring stages">
           {PIPELINE_STAGES.map((stage, index) => (
-            <li key={stage} aria-current={index === at ? 'step' : undefined}
-              className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${index < at ? 'bg-[#DCEBE6] text-teal-800' : index === at ? 'bg-teal-800 text-white' : 'bg-white/70 text-charcoal/45'}`}>{stage}</li>
+            <li key={stage} title={stage} aria-current={index === at ? 'step' : undefined}
+              className={`h-1.5 flex-1 rounded-full ${at === -1 ? 'bg-white' : index < at ? 'bg-teal-600' : index === at ? 'bg-[#D9A441]' : 'bg-white'}`}><span className="sr-only">{stage}</span></li>
           ))}
         </ol>
+        <p className="mt-1 text-[11.5px] text-[#7C5B2E]">{at === -1 ? `Off the pipeline: ${candidate.stage}` : `Stage ${at + 1} of ${PIPELINE_STAGES.length}: ${candidate.stage}${at < PIPELINE_STAGES.length - 1 ? ` · next ${PIPELINE_STAGES[at + 1]}` : ''}`}</p>
       </div>
       {actions.length > 0 && (
         <div className="flex flex-wrap gap-2">
@@ -90,6 +95,7 @@ export default function CandidateDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const meta = useIntakeMeta();
+  const { user } = useAuth();
   const [c, setC] = useState(null);
   const [today, setToday] = useState('');
   const [hiring, setHiring] = useState(null); // interviews, scorecards, score, offers (Interviews module)
@@ -113,11 +119,15 @@ export default function CandidateDetail() {
   }, [id]);
 
   const saved = (body, message) => { if (body?.candidate) setC(body.candidate); setModal(''); setNotice({ tone: 'good', text: message }); };
+  // Rejected / Dropped / Hold ask for the reason; other stages move straight away (and are kept on the history).
   const setStage = async (stage) => {
     if (!stage || stage === c.stage) return;
+    const ask = { Rejected: 'reject', Dropped: 'drop', Hold: 'hold' }[stage];
+    if (ask) { setModal(ask); return; }
     setBusy(true); setNotice(null);
-    try { const { data } = await api.patch(`/hr/intake/candidates/${c.id}`, { stage }); saved(data, `Moved to ${stage}.`); } catch (err) { setNotice({ tone: 'error', text: errorText(err) }); } finally { setBusy(false); }
+    try { const { data } = await api.post(`/hr/intake/candidates/${c.id}/stage`, { to: stage }); saved(data, `Moved to ${stage}.`); } catch (err) { setNotice({ tone: 'error', text: errorText(err) }); } finally { setBusy(false); }
   };
+  const stageSaved = (body) => { const closed = body.closed?.length ? ` ${body.closed.join(', ')}.` : ''; saved(body, `Now ${body.candidate.stage}${body.candidate.closedReason ? ` (${body.candidate.closedReason})` : ''}.${closed}`); };
   const upload = async (file) => {
     if (!file) return;
     setBusy(true); setNotice(null);
@@ -149,6 +159,8 @@ export default function CandidateDetail() {
       <Link to={HR_PAGES.candidates} className="inline-flex items-center gap-1.5 text-sm font-semibold text-sage hover:text-charcoal"><ArrowLeft size={15} />All candidates</Link>
       <NextStep candidate={c} hiring={hiring ? { ...hiring, today } : { today }} onAction={setModal} />
       {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
+      {c.doNotHire && <Notice tone="error">DO NOT HIRE: {c.doNotHireReason}. Only the HR Admin or the Super Admin can move this person ahead.</Notice>}
+      {['Rejected', 'Dropped', 'Hold'].includes(c.stage) && c.closedReason && <Notice tone="warn">{c.stage === 'Hold' ? 'On hold' : c.stage}{c.closedRound ? ` at ${c.closedRound}` : ''}: {c.closedReason}{c.closedNote ? ` · ${c.closedNote}` : ''}</Notice>}
 
       <section className="rounded-[14px] border border-[#E8DFCB] bg-white p-4 shadow-card sm:p-5">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
@@ -176,6 +188,13 @@ export default function CandidateDetail() {
           <Link to={`${HR_PAGES.interviews}?tab=schedule&candidate=${c.id}`}><Button size="sm" variant="outline"><CalendarPlus size={13} />Schedule interview</Button></Link>
           <Button size="sm" variant="outline" onClick={() => setModal('preform')}><ClipboardList size={13} />Pre-interview form</Button>
           {!['Joined (TRP)', 'Rejected', 'Dropped'].includes(c.stage) && <Link to={`${HR_PAGES.offers}?candidate=${c.id}&new=1`}><Button size="sm" variant="outline"><FileText size={13} />Create offer</Button></Link>}
+          {!['Joined (TRP)', 'Rejected', 'Dropped', 'Hold'].includes(c.stage) && <Button size="sm" variant="outline" onClick={() => setModal('hold')}><Pause size={13} />Hold</Button>}
+          {c.stage === 'Hold' && <Button size="sm" variant="outline" onClick={() => setModal('resume')}><RotateCcw size={13} />Resume</Button>}
+          {!['Joined (TRP)', 'Rejected', 'Dropped'].includes(c.stage) && <Button size="sm" variant="outline" onClick={() => setModal('drop')}><UserX size={13} />Drop</Button>}
+          {!['Joined (TRP)', 'Rejected', 'Dropped'].includes(c.stage) && <Button size="sm" variant="danger" onClick={() => setModal('reject')}><Ban size={13} />Reject</Button>}
+          {['Rejected', 'Dropped'].includes(c.stage) && <Button size="sm" variant="outline" onClick={() => setModal('reconsider')}><RotateCcw size={13} />Reconsider</Button>}
+          {c.stage === 'Rejected' && <Link to={`${HR_PAGES.letters}?tab=gen&template=regret-after-interview&candidate=${c.id}`}><Button size="sm" variant="outline"><FileText size={13} />Regret letter</Button></Link>}
+          {isHrAdminUser(user) && c.stage !== 'Joined (TRP)' && <Button size="sm" variant="ghost" onClick={() => setModal('dnh')}><ShieldAlert size={13} />{c.doNotHire ? 'Remove do not hire' : 'Do not hire'}</Button>}
         </div>
         <dl className="mt-5 grid gap-4 border-t border-[#F0E8D8] pt-4 sm:grid-cols-2 lg:grid-cols-4">
           <Detail label="Phone">{c.phone && <a className="font-semibold text-sage" href={`tel:${c.phone}`}>{c.phone}</a>}</Detail>
@@ -260,6 +279,25 @@ export default function CandidateDetail() {
         </div>
       )}
 
+      {c.stageHistory?.length > 0 && (
+        <Panel title="Stage history" hint="Every move, with its reason. Newest first.">
+          <ol className="space-y-2.5">
+            {c.stageHistory.map((h, index) => (
+              <li key={`${h.at}-${index}`} className="flex gap-2.5 text-[13px]">
+                <History size={14} aria-hidden="true" className="mt-0.5 shrink-0 text-charcoal/35" />
+                <span className="min-w-0">
+                  <span className="block text-charcoal">{h.from === h.to ? h.reason : `${h.from} → ${h.to}`}{h.from !== h.to && h.reason ? `: ${h.reason}` : ''}{h.round ? ` (${h.round})` : ''}</span>
+                  {h.note && <span className="block text-charcoal/65">{h.note}</span>}
+                  <span className="block text-xs text-charcoal/50">{h.byName || 'Unknown'} · {formatStamp(h.at)}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+        </Panel>
+      )}
+
+      {['reject', 'drop', 'hold', 'resume', 'reconsider'].includes(modal) && <StageDialog kind={modal} candidate={c} meta={meta} onClose={() => setModal('')} onSaved={stageSaved} />}
+      {modal === 'dnh' && <DoNotHireDialog candidate={c} onClose={() => setModal('')} onSaved={(body) => saved(body, body.candidate.doNotHire ? 'Marked do not hire.' : 'Do not hire removed.')} />}
       {modal === 'edit' && meta && <CandidateForm candidate={c} meta={meta} onClose={() => setModal('')} onOpen={(other) => navigate(`${HR_PAGES.candidates}/${other}`)} onSaved={(body) => saved(body, 'Saved.')} />}
       {modal === 'call' && <CallForm candidate={c} meta={meta} onClose={() => setModal('')} onSaved={(body) => saved(body, body.stageChanged ? `Call logged. Now ${body.candidate.stage}.` : 'Call logged.')} />}
       {modal === 'preform' && meta && <PreFormModal candidate={c} meta={meta} onClose={() => setModal('')} onSaved={(body) => saved(body, 'Pre-interview form saved.')} />}

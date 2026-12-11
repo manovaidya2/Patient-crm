@@ -6,12 +6,13 @@ const HrQuestion = require('./models/HrQuestion');
 const HrInterview = require('./models/HrInterview');
 const HrScorecard = require('./models/HrScorecard');
 const { INTERVIEW_STATUSES, INTERVIEW_MODES } = require('./models/HrInterview');
+const { applyStage } = require('../../services/candidateStage');
 const { INTERVIEW_ROUNDS, CLOSED_STAGES, ROLE_FAMILIES, ROLE_FAMILY_KEYS, roleFamilyOf } = require('../../constants');
 const { loadSettings } = require('../../services/people');
 const { logActivity } = require('../../services/activity');
 const { isHrAdminLevel } = require('../../utils/access');
 const input = require('../../utils/input');
-const { today } = require('../../utils/dates');
+const { today, addDays } = require('../../utils/dates');
 const { rulesOf, scoreInterview, stageAfter, carriedAnswers, candidateTotal, roundForStage } = require('./scoring');
 const { BANKS, BANK_TITLES, COMMON_BANKS, ensureKits, loadBanks, kitFrom, questionIndex } = require('./kits');
 
@@ -145,8 +146,20 @@ const updateInterview = asyncHandler(async (req, res) => {
   if (error) return fail(res, 400, error);
   if (value.status === 'Done') return fail(res, 400, 'An interview is marked Done by saving its scorecard. Use Conduct.');
   if (!Object.keys(value).length) return fail(res, 400, 'Nothing to save');
+  const wasNoShow = iv.status === 'No-show';
   iv.set({ ...value, updatedByName: req.user.name || '' });
   await iv.save();
+  // A candidate who does not turn up: a call tomorrow the first time, dropped the second time.
+  if (value.status === 'No-show' && !wasNoShow) {
+    const candidate = await HrCandidate.findById(iv.candidate);
+    if (candidate && !CLOSED_STAGES.includes(candidate.stage)) {
+      candidate.noShows = (candidate.noShows || 0) + 1;
+      if (candidate.noShows >= 2) await applyStage(candidate, 'Dropped', { reason: 'Did not turn up', round: iv.round, note: `No-show ${candidate.noShows} times`, byName: req.user.name || '' });
+      else candidate.nextFollowUp = addDays(today(), 1);
+      candidate.updatedByName = req.user.name || '';
+      await candidate.save();
+    }
+  }
   logActivity(req, { area: 'interviews', action: 'Interview updated', text: `${iv.round} of ${iv.candidateName}: ${iv.status}, ${iv.date}${iv.time ? ` ${iv.time}` : ''}`, refType: 'candidate', refId: iv.candidate });
   res.json({ success: true, interview: viewInterview(iv) });
 });
@@ -238,7 +251,10 @@ const saveConduct = asyncHandler(async (req, res) => {
   iv.set({ status: 'Done', scorecard: card._id, updatedByName: req.user.name || '' });
   await iv.save();
   if (target && target !== candidate.stage) {
-    candidate.set({ stage: target, stageAt: new Date(), updatedByName: req.user.name || '' });
+    // Rejected / on hold after an interview: the round, the score and the decision are kept as the reason.
+    const why = target === 'Rejected' ? 'Did not clear the interview' : target === 'Hold' ? 'Second opinion needed' : '';
+    await applyStage(candidate, target, { reason: why, round: iv.round, note: `${score.pct ?? '-'}% · ${score.decision.label}`, byName: req.user.name || '' });
+    candidate.updatedByName = req.user.name || '';
     await candidate.save();
   }
   logActivity(req, {

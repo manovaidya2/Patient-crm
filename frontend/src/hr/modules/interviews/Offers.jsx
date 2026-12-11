@@ -20,7 +20,7 @@ function OfferForm({ data, offer = null, candidateId = '', onClose, onSaved }) {
   const editing = Boolean(offer);
   const first = data.candidates.find((c) => c.id === candidateId);
   const [form, setForm] = useState(editing
-    ? { role: offer.role, ctc: offer.ctc, joiningDate: offer.joiningDate, offerDate: offer.offerDate, status: offer.status, referencesChecked: offer.referencesChecked, notes: offer.notes }
+    ? { role: offer.role, ctc: offer.ctc, joiningDate: offer.joiningDate, offerDate: offer.offerDate, status: offer.status, referencesChecked: offer.referencesChecked, notes: offer.notes, statusReason: '', didNotJoin: false }
     : { candidate: candidateId, role: first?.role || first?.roleFamilyName || '', ctc: first?.expectedSalary || '', joiningDate: '', offerDate: todayDay(), status: 'Draft', referencesChecked: 'No', notes: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -64,6 +64,15 @@ function OfferForm({ data, offer = null, candidateId = '', onClose, onSaved }) {
             <select className={inputClass} disabled={locked} value={form.referencesChecked} onChange={set('referencesChecked')}>{data.references.map((s) => <option key={s} value={s}>{s}</option>)}</select>
           </Field>
         </div>
+        {editing && !locked && ['Declined', 'Withdrawn'].includes(form.status) && form.status !== offer.status && (
+          <div className="space-y-3 rounded-xl border border-[#F1D9B5] bg-[#FDF4E3] p-3.5">
+            <p className="text-[13px] text-[#6B4E16]">{form.status === 'Declined' ? `${offer.candidateName} will be marked Dropped (declined the offer).` : `${offer.candidateName} will be marked Rejected (offer withdrawn).`} Their history keeps the reason.</p>
+            {form.status === 'Declined' && offer.status === 'Accepted' && (
+              <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" className="h-4 w-4 accent-teal-700" checked={form.didNotJoin} onChange={(e) => setForm((prev) => ({ ...prev, didNotJoin: e.target.checked }))} />Accepted, but did not join on the day</label>
+            )}
+            <Field label="Reason" hint="e.g. Took a better offer elsewhere"><input className={inputClass} maxLength={200} value={form.statusReason} onChange={set('statusReason')} /></Field>
+          </div>
+        )}
         <Field label="Notes"><textarea className={`${inputClass} min-h-[60px]`} maxLength={1000} value={form.notes} onChange={set('notes')} /></Field>
         {error && <Notice tone="error">{error}</Notice>}
         <div className="flex justify-end gap-2 border-t border-cardline pt-4">
@@ -78,9 +87,10 @@ function OfferForm({ data, offer = null, candidateId = '', onClose, onSaved }) {
 // "Create employee and start TRP": the HR record, and for the HR Admin / Super Admin optionally the login.
 function HireForm({ data, offer, onClose, onDone }) {
   const login = offer.login;
-  const [form, setForm] = useState({ joiningDate: offer.joiningDate || todayDay(), department: offer.department || '', designation: offer.role, createLogin: false, email: offer.candidate?.email || '', password: '' });
+  const [form, setForm] = useState({ joiningDate: offer.joiningDate || todayDay(), department: offer.department || '', designation: offer.role, createLogin: false, email: offer.candidate?.email || '', password: '', overFill: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [full, setFull] = useState(false); // the manpower request is already full
   const set = (key) => (event) => setForm((prev) => ({ ...prev, [key]: event.target.value }));
   const departments = [...new Set([...(data.departments || []), form.department].filter(Boolean))];
   const submit = async (event) => {
@@ -89,7 +99,7 @@ function HireForm({ data, offer, onClose, onDone }) {
     try {
       const { data: res } = await api.post(`/hr/interviews/offers/${offer.id}/hire`, form);
       onDone(res);
-    } catch (err) { setError(errorText(err)); setBusy(false); }
+    } catch (err) { setError(errorText(err)); if (err.response?.data?.full) setFull(true); setBusy(false); }
   };
   return (
     <Modal open onClose={() => !busy && onClose()} title={`Create employee: ${offer.candidateName}`} className="max-w-lg">
@@ -120,6 +130,7 @@ function HireForm({ data, offer, onClose, onDone }) {
           </div>
         )}
         {data.canCreateLogin && !login && <p className="text-xs text-charcoal/55">This job has no login in any system.</p>}
+        {full && data.canCreateLogin && <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" className="h-4 w-4 accent-teal-700" checked={form.overFill} onChange={(e) => setForm((prev) => ({ ...prev, overFill: e.target.checked }))} />Hire anyway (one more than the request asked for)</label>}
         {!data.canCreateLogin && login && <p className="text-xs text-charcoal/55">The HR Admin or the Super Admin can create their {login.label} login.</p>}
         {error && <Notice tone="error">{error}</Notice>}
         <div className="flex justify-end gap-2 border-t border-cardline pt-4">

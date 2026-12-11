@@ -83,6 +83,9 @@ export default function RolesAccess() {
   if (loadError) return <Notice tone="error">{loadError}</Notice>;
   if (!data) return <Loading>Loading the HR team...</Loading>;
   const { logins, level, can } = data;
+  const oldLogins = data.oldLogins || [];
+  // An old HR login (retired role) becomes a login of the new HR system (Super Admin).
+  const convert = (login, role) => run(() => api.post(`/hr/team/${login.id}/convert`, { role }), (body) => { setData((prev) => ({ ...prev, oldLogins: body.oldLogins })); setNotice(`${login.name} can sign in again as ${HR_ROLE_LABELS[role]}.`); });
   const admins = logins.filter((login) => login.role === HR_ROLES.ADMIN && login.isActive);
 
   return (
@@ -116,6 +119,22 @@ export default function RolesAccess() {
           );
         })}
       </ol>
+
+      {level === 'owner' && oldLogins.length > 0 && (
+        <Panel title="Old HR logins" hint="From the HR pages removed on 8 Dec 2026. They cannot sign in until you make them a login of this HR system. Their password and records stay.">
+          <ul className="-my-1 divide-y divide-[#F0E8D8]">
+            {oldLogins.map((login) => (
+              <li key={login.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center">
+                <span className="min-w-0 flex-1"><span className="block text-sm font-bold text-charcoal">{login.name}</span><span className="block text-xs text-charcoal/55">{[login.email, login.phone, !login.isActive && 'switched off'].filter(Boolean).join(' · ')}</span></span>
+                <span className="flex flex-wrap gap-2">
+                  <Button size="sm" disabled={busy} onClick={() => convert(login, HR_ROLES.STAFF)}>Make HR</Button>
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => convert(login, HR_ROLES.ADMIN)}>Make HR Admin</Button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
 
       <Panel title="HR logins" hint="A login that is switched off cannot sign in; its name stays on everything it did.">
         {logins.length === 0 && <Empty>No HR login yet.{can.addHrStaff ? ' Use "Add HR login" to make the first one.' : ''}</Empty>}

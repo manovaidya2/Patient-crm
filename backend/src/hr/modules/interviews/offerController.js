@@ -15,8 +15,9 @@ const input = require('../../utils/input');
 const { today } = require('../../utils/dates');
 const { viewCandidate } = require('./interviewController');
 const { rulesOf } = require('./scoring');
+const { applyStage } = require('../../services/candidateStage');
 
-const fail = (res, status, message) => res.status(status).json({ success: false, message });
+const fail = (res, status, message, extra = {}) => res.status(status).json({ success: false, message, ...extra });
 const validId = (id) => mongoose.isValidObjectId(id);
 const OPEN_OFFER = ['Draft', 'Sent', 'Negotiating'];
 const FINAL_STAGES = ['Round 2 (Role)', 'Final round', 'Offer'];
@@ -130,7 +131,7 @@ const createOffer = asyncHandler(async (req, res) => {
     createdByName: req.user.name || '', updatedByName: req.user.name || '',
   });
   const moved = candidate.stage !== 'Offer';
-  if (moved) { candidate.set({ stage: 'Offer', stageAt: new Date(), updatedByName: req.user.name || '' }); await candidate.save(); }
+  if (moved) { await applyStage(candidate, 'Offer', { note: `Offer made: ${offer.role}`, byName: req.user.name || '' }); candidate.updatedByName = req.user.name || ''; await candidate.save(); }
   logActivity(req, { area: 'offers', action: 'Offer created', text: `Offer for ${candidate.name}: ${offer.role}, ₹${offer.ctc.toLocaleString('en-IN')} a month (${offer.status})${moved ? '; moved to Offer' : ''}`, refType: 'candidate', refId: candidate._id });
   res.status(201).json({ success: true, offer: viewOffer(offer, candidate) });
 });
@@ -149,7 +150,22 @@ const updateOffer = asyncHandler(async (req, res) => {
   const problem = checkOffer(offer);
   if (problem) return fail(res, 400, problem);
   offer.updatedByName = req.user.name || '';
+  // Declined by the candidate (or accepted and then did not join) / withdrawn by us: the candidate leaves the
+  // pipeline with that reason.
+  const reasonText = input.text(req.body?.statusReason, 200);
+  if (['Declined', 'Withdrawn'].includes(offer.status) && before !== offer.status && reasonText.length > 200) return fail(res, 400, 'Keep the reason short');
   await offer.save();
+  if (['Declined', 'Withdrawn'].includes(offer.status) && before !== offer.status) {
+    const person = await HrCandidate.findById(offer.candidate);
+    if (person && !CLOSED_STAGES.includes(person.stage)) {
+      const didNotJoin = req.body?.didNotJoin === true || req.body?.didNotJoin === 'true';
+      const to = offer.status === 'Declined' ? 'Dropped' : 'Rejected';
+      const reason = offer.status === 'Declined' ? (didNotJoin ? 'Did not join' : 'Declined the offer') : 'Position filled';
+      await applyStage(person, to, { reason, round: 'Offer', note: reasonText || (offer.status === 'Withdrawn' ? 'Offer withdrawn' : ''), byName: req.user.name || '' });
+      person.updatedByName = req.user.name || '';
+      await person.save();
+    }
+  }
   logActivity(req, { area: 'offers', action: before !== offer.status ? `Offer ${offer.status.toLowerCase()}` : 'Offer updated', text: `${offer.candidateName}: ${offer.role}, ₹${(offer.ctc || 0).toLocaleString('en-IN')} a month · ${before !== offer.status ? `${before} → ${offer.status}` : offer.status}`, refType: 'candidate', refId: offer.candidate });
   const candidate = await HrCandidate.findById(offer.candidate).lean();
   res.json({ success: true, offer: viewOffer(offer, candidate) });
@@ -179,6 +195,16 @@ const hireFromOffer = asyncHandler(async (req, res) => {
   if (candidate.employee) return fail(res, 400, `${candidate.name} is already an employee`);
 
   const body = req.body || {};
+  if (candidate.request) {
+    const request = await HrRequest.findById(candidate.request).select('role positions filled status').lean();
+    const full = request && (request.status === 'Cancelled' || (request.filled || 0) >= (request.positions || 1));
+    const overFill = body.overFill === true || body.overFill === 'true';
+    if (full && !(overFill && isHrAdminLevel(req.hr.level))) {
+      return fail(res, 409, request.status === 'Cancelled'
+        ? `The manpower request "${request.role}" is cancelled. ${isHrAdminLevel(req.hr.level) ? 'Tick "Hire anyway" to go ahead.' : 'Ask the HR Admin.'}`
+        : `The manpower request "${request.role}" is already full (${request.filled} of ${request.positions}). ${isHrAdminLevel(req.hr.level) ? 'Tick "Hire anyway" to hire one more.' : 'Ask the HR Admin.'}`, { full: true });
+    }
+  }
   const joiningDate = input.day(body.joiningDate || offer.joiningDate);
   if (!joiningDate) return fail(res, 400, 'Enter the joining date');
   const family = candidate.roleFamily || 'other';

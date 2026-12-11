@@ -33,8 +33,27 @@ const allLogins = async (req) => {
 };
 
 // @route GET /api/hr/team
+// Logins of the HR pages removed on 2026-12-08 (retired role 'hr'): they cannot sign in until the Super Admin makes
+// them an HR login here.
+const oldHrLogins = async () => (await User.find({ role: 'hr' }).select('name email phone isActive createdAt').sort({ name: 1 }).lean())
+  .map((u) => ({ id: String(u._id), name: u.name, email: u.email, phone: u.phone || '', isActive: u.isActive !== false, createdAt: u.createdAt || null }));
+
 const listTeam = asyncHandler(async (req, res) => {
-  res.json({ success: true, logins: await allLogins(req), level: req.hr.level, can: permissionsOf(req.hr.level) });
+  res.json({ success: true, logins: await allLogins(req), oldLogins: req.hr.level === HR_LEVELS.OWNER ? await oldHrLogins() : [], level: req.hr.level, can: permissionsOf(req.hr.level) });
+});
+
+// @route POST /api/hr/team/:id/convert   { role: hr_admin | hr_staff }   (Super Admin) An old HR login becomes a login of
+// the new HR system. Its password, history and records stay; it signs in again from now on.
+const convertOldLogin = asyncHandler(async (req, res) => {
+  if (req.hr.level !== HR_LEVELS.OWNER) return fail(res, 403, 'Only the Super Admin can do this');
+  const user = mongoose.isValidObjectId(req.params.id) ? await User.findById(req.params.id) : null;
+  if (!user || user.role !== 'hr') return fail(res, 404, 'This old HR login was not found');
+  const role = HR_ROLE_LIST.includes(req.body?.role) ? req.body.role : '';
+  if (!role) return fail(res, 400, 'Choose the role: HR Admin or HR');
+  user.role = role;
+  await user.save();
+  logActivity(req, { area: 'access', action: 'Old login converted', text: `${user.name}'s old HR login is now ${HR_ROLE_LABELS[role]}`, refType: 'user', refId: user._id });
+  res.json({ success: true, logins: await allLogins(req), oldLogins: await oldHrLogins() });
 });
 
 // @route POST /api/hr/team   { name, email, password, role, phone }
@@ -104,4 +123,4 @@ const updateLogin = asyncHandler(async (req, res) => {
   res.json({ success: true, login: formatLogin(user, req), logins: await allLogins(req), ...(passwordChanged ? { loggedOutEverywhere: true } : {}) });
 });
 
-module.exports = { listTeam, createLogin, updateLogin };
+module.exports = { listTeam, createLogin, updateLogin, convertOldLogin };

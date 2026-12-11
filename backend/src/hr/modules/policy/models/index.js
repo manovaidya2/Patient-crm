@@ -108,6 +108,8 @@ const exitSchema = new mongoose.Schema({
     decidedByName: { type: String, trim: true, default: '' },
     decidedAt: { type: Date, default: null },
     decisionNote: { type: String, trim: true, maxlength: 500, default: '' },
+    // What the approved settlement took off the person's advances (Payroll > Advances), so a reopen undoes it.
+    advanceSettled: { type: mongoose.Schema.Types.Mixed, default: [] },
   },
   loginSwitchedOff: { type: Boolean, default: false },
   closedAt: { type: Date, default: null },

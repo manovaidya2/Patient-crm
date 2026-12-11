@@ -25,6 +25,8 @@ router.patch('/ads/:id', c.updateAd);
 router.route('/candidates').get(c.listCandidates).post(c.createCandidate);
 router.route('/candidates/:id').get(c.getCandidate).patch(c.updateCandidate);
 router.post('/candidates/:id/move', c.moveCandidate);
+router.post('/candidates/:id/stage', c.changeStage);
+router.post('/candidates/:id/do-not-hire', hrAdminOnly, c.setDoNotHire);
 router.post('/candidates/:id/calls', c.logCall);
 router.put('/candidates/:id/pre-form', c.savePreForm);
 router.post('/candidates/:id/resume', hrUpload('resumes').single('file'), c.uploadResume);

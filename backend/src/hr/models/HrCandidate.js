@@ -39,6 +39,29 @@ const hrCandidateSchema = new mongoose.Schema(
     calls: [callSchema],
     resume: { type: String, default: '' },
     resumeName: { type: String, default: '' },
+    // Every stage change: from, to, why, in which round, who and when (asked 2026-12-11: rejections at any round and
+    // every exception are recorded, never lost).
+    stageHistory: [{
+      _id: false,
+      at: { type: Date, default: Date.now },
+      from: { type: String, default: '' },
+      to: { type: String, default: '' },
+      reason: { type: String, trim: true, maxlength: 120, default: '' },
+      round: { type: String, trim: true, default: '' },
+      note: { type: String, trim: true, maxlength: 500, default: '' },
+      byName: { type: String, trim: true, default: '' },
+    }],
+    // Why the candidate is Rejected / Dropped / on Hold now, and the round it happened in.
+    closedReason: { type: String, trim: true, maxlength: 120, default: '' },
+    closedRound: { type: String, trim: true, default: '' },
+    closedNote: { type: String, trim: true, maxlength: 500, default: '' },
+    // The stage before Hold (Resume goes back to it).
+    holdFrom: { type: String, default: '' },
+    // Never hire again (integrity, fake documents ...): the HR Admin / Super Admin sets it; a new application with the
+    // same phone warns.
+    doNotHire: { type: Boolean, default: false },
+    doNotHireReason: { type: String, trim: true, maxlength: 300, default: '' },
+    noShows: { type: Number, default: 0 },
     // Set when the candidate joins.
     employee: { type: mongoose.Schema.Types.ObjectId, ref: 'HrEmployee', default: null },
     addedByName: { type: String, trim: true, default: '' },

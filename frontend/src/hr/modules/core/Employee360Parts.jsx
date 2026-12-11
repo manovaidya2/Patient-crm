@@ -7,8 +7,9 @@ import Badge from '../../../components/ui/Badge.jsx';
 import { formatDay, formatMoney } from '../../constants.js';
 import { HR_PAGES } from '../../nav.js';
 import { errorText } from '../../useHr.js';
-import { Detail, Notice, Panel } from '../../components/HrUi.jsx';
+import { Detail, Field, Notice, Panel, inputClass } from '../../components/HrUi.jsx';
 import { linkOf } from './HrDashboard.jsx';
+import StepTrack from '../../components/StepTrack.jsx';
 
 // Quick links from a person to the pages where HR acts on them (each page opens with this person chosen).
 export function ActionBar({ person }) {
@@ -40,22 +41,7 @@ export function EmployeeJourney({ person }) {
     { label: 'Working', sub: person.status === 'exited' ? 'Exited' : months !== null ? `${months} month${months === 1 ? '' : 's'}` : '—', state: ['active', 'on_leave'].includes(person.status) ? 'now' : exiting ? 'done' : '' },
     { label: 'Exit', sub: person.exitDate ? `Last day ${formatDay(person.exitDate)}` : '—', state: person.status === 'exited' ? 'done' : person.status === 'notice' ? 'now' : '' },
   ];
-  return (
-    <nav aria-label="Employee journey" className="rounded-xl border border-[#E8DFCB] bg-white px-2.5 pb-2 pt-2.5 shadow-card">
-      <p className="mb-1.5 ml-1 text-[10.5px] font-bold uppercase tracking-[0.12em] text-charcoal/45">Journey</p>
-      <ol className="flex overflow-x-auto">
-        {steps.map((step, index) => (
-          <li key={step.label} className="flex min-w-[120px] flex-1 items-center">
-            <span className={`flex min-w-0 flex-1 items-start gap-2 rounded-lg border p-2 ${step.state === 'now' ? 'border-[#D9B66F] bg-[#FBF3E2]' : 'border-transparent'}`}>
-              <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-display text-xs font-bold ${step.state === 'done' ? 'bg-[#2F7D55] text-white' : step.state === 'now' ? 'bg-[#D9B66F] text-teal-950' : 'bg-[#EFE8D8] text-charcoal/45'}`}>{index + 1}</span>
-              <span className="min-w-0 leading-tight"><span className="block text-[13px] font-bold text-charcoal">{step.label}</span><span className="block truncate text-[11.5px] text-charcoal/55">{step.sub}</span></span>
-            </span>
-            {index < steps.length - 1 && <span aria-hidden="true" className="mx-0.5 h-0.5 w-2.5 shrink-0 bg-[#E8DFCB]" />}
-          </li>
-        ))}
-      </ol>
-    </nav>
-  );
+  return <StepTrack title="Journey" steps={steps.map((step) => ({ ...step, key: step.label }))} />;
 }
 
 // Salary and bank (confidential: the HR team and the Super Admin).
@@ -164,5 +150,72 @@ export function ModuleSections({ personId }) {
         </Panel>
       ))}
     </div>
+  );
+}
+
+// The exceptions of an employee's life (asked 2026-12-11): hired but did not come, rehire after leaving, never
+// rehire. `can.admin`: the HR Admin / Super Admin. `onSaved(person, message)`.
+export function LifecycleActions({ person, isAdmin, onSaved }) {
+  const [dialog, setDialog] = useState(''); // didNotJoin | rehire | dnr
+  const [form, setForm] = useState({ note: '', joiningDate: '', switchLogin: false, reason: '' });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const recentJoiner = person.status === 'probation' && person.joiningDate && (Date.now() - new Date(`${person.joiningDate}T00:00:00`).getTime()) <= 30 * 86400000;
+  const open = (kind) => { setError(''); setForm({ note: '', joiningDate: '', switchLogin: kind === 'didNotJoin' ? Boolean(isAdmin && person.loginActive) : Boolean(isAdmin && person.hasLogin && !person.loginActive), reason: '' }); setDialog(kind); };
+  const run = async (path, body, message) => {
+    setBusy(true); setError('');
+    try { const { data } = await api.post(`/hr/employees/${person.id}/${path}`, body); setDialog(''); onSaved(data.person, `${message}${data.done?.length ? ` ${data.done.join(', ')}.` : ''}`); } catch (err) { setError(errorText(err)); } finally { setBusy(false); }
+  };
+  const set = (key) => (event) => setForm((prev) => ({ ...prev, [key]: event.target.value }));
+  return (
+    <>
+      <div className="flex flex-wrap gap-2">
+        {recentJoiner && <Button size="sm" variant="outline" onClick={() => open('didNotJoin')}>Did not join</Button>}
+        {isAdmin && person.status === 'exited' && <Button size="sm" variant="outline" onClick={() => open('rehire')}>Rehire</Button>}
+        {isAdmin && (person.status === 'exited' || person.doNotRehire) && <Button size="sm" variant="ghost" onClick={() => open('dnr')}>{person.doNotRehire ? 'Remove do not rehire' : 'Do not rehire'}</Button>}
+      </div>
+      {dialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3">
+          <div className="absolute inset-0 bg-charcoal/35 backdrop-blur-sm" onClick={() => !busy && setDialog('')} aria-hidden="true" />
+          <form role="dialog" aria-modal="true" onSubmit={(e) => {
+            e.preventDefault();
+            if (dialog === 'didNotJoin') run('did-not-join', { note: form.note, switchOffLogin: form.switchLogin }, `${person.name} marked "did not join".`);
+            else if (dialog === 'rehire') run('rehire', { joiningDate: form.joiningDate, note: form.note, switchOnLogin: form.switchLogin }, `${person.name} rehired.`);
+            else run('do-not-rehire', { on: !person.doNotRehire, reason: form.reason }, person.doNotRehire ? 'Do not rehire removed.' : 'Marked do not rehire.');
+          }} className="app-dialog relative w-full max-w-md space-y-4 rounded-xl2 border border-cardline bg-offwhite-100 p-5 shadow-card">
+            <h2 className="font-display text-lg font-bold text-charcoal">{dialog === 'didNotJoin' ? `${person.name} did not join` : dialog === 'rehire' ? `Rehire ${person.name}` : person.doNotRehire ? 'Remove do not rehire' : `Do not rehire ${person.name}`}</h2>
+            {dialog === 'didNotJoin' && <p className="text-sm text-charcoal/75">For someone who never came, or left in the first days. They are closed as Exited, the manpower request gets the place back, and the candidate is marked Dropped. Nothing is deleted.</p>}
+            {dialog === 'rehire' && <p className="text-sm text-charcoal/75">The earlier spell ({formatDay(person.joiningDate)} to {formatDay(person.exitDate)}) is kept. They start again on probation from the new joining date.</p>}
+            {dialog === 'rehire' && <Field label="New joining date" required><input type="date" required className={inputClass} value={form.joiningDate} onChange={set('joiningDate')} /></Field>}
+            {dialog === 'dnr' && !person.doNotRehire && <Field label="Why" required><input required maxLength={300} className={inputClass} value={form.reason} onChange={set('reason')} placeholder="e.g. Left without notice twice" /></Field>}
+            {dialog !== 'dnr' && <Field label="Note"><input maxLength={300} className={inputClass} value={form.note} onChange={set('note')} /></Field>}
+            {isAdmin && person.hasLogin && dialog !== 'dnr' && (
+              <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" className="h-4 w-4 accent-teal-700" checked={form.switchLogin} onChange={(e) => setForm((prev) => ({ ...prev, switchLogin: e.target.checked }))} />{dialog === 'didNotJoin' ? `Switch off their ${person.systemName} login` : `Switch their ${person.systemName} login back on`}</label>
+            )}
+            {error && <Notice tone="error">{error}</Notice>}
+            <div className="flex justify-end gap-2 border-t border-cardline pt-4">
+              <Button variant="outline" onClick={() => setDialog('')} disabled={busy}>Cancel</Button>
+              <Button type="submit" variant={dialog === 'rehire' || person.doNotRehire ? 'primary' : 'danger'} disabled={busy}>{busy ? 'Saving...' : dialog === 'didNotJoin' ? 'Mark did not join' : dialog === 'rehire' ? 'Rehire' : person.doNotRehire ? 'Remove' : 'Mark do not rehire'}</Button>
+            </div>
+          </form>
+        </div>
+      )}
+    </>
+  );
+}
+
+// Why they left, the never-rehire mark, and earlier spells of work.
+export function LeavingPanel({ person }) {
+  if (!person.exitReason && !person.doNotRehire && !person.pastSpells?.length) return null;
+  return (
+    <Panel title="Leaving and earlier spells">
+      <dl className="space-y-2.5 text-[13px]">
+        {person.exitReason && <div><dt className="text-charcoal/55">Reason for leaving</dt><dd className="text-charcoal">{person.exitReason}</dd></div>}
+        {person.doNotRehire && <div><dt className="font-semibold text-[#9F1D1D]">Do not rehire</dt><dd className="text-charcoal">{person.doNotRehireReason}</dd></div>}
+        {person.pastSpells?.map((spell, index) => (
+          <div key={`${spell.joiningDate}-${index}`}><dt className="text-charcoal/55">Earlier spell{spell.code ? ` (${spell.code})` : ''}</dt><dd className="text-charcoal">{formatDay(spell.joiningDate) || '?'} to {formatDay(spell.exitDate) || '?'}{spell.exitReason ? ` · ${spell.exitReason}` : ''}</dd></div>
+        ))}
+      </dl>
+    </Panel>
   );
 }

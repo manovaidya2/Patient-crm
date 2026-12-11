@@ -80,6 +80,10 @@ const buildPerson = ({ user = null, profile = null, settings }) => {
       return { name, status: saved?.status || 'pending', hasFile: Boolean(saved?.file), fileName: saved?.fileName || '', at: saved?.at || null, byName: saved?.byName || '' };
     }),
     candidateId: profile?.candidate ? String(profile.candidate) : '',
+    exitReason: profile?.exitReason || '',
+    doNotRehire: Boolean(profile?.doNotRehire),
+    doNotRehireReason: profile?.doNotRehireReason || '',
+    pastSpells: (profile?.pastSpells || []).map(({ joiningDate, exitDate, exitReason, code }) => ({ joiningDate, exitDate, exitReason, code })),
     excluded: Boolean(profile?.excluded),
     excludedReason: profile?.excludedReason || '',
     loginSince: user?.createdAt || null,

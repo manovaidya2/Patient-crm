@@ -13,7 +13,9 @@ const { storedPath, sendHrFile } = require('../../utils/upload');
 const { today } = require('../../utils/dates');
 const { CHANNELS, CANDIDATE_STAGES, REQUEST_STATUSES, roleFamilyOf } = require('../../constants');
 const R = require('./rules');
+const input = require('../../utils/input');
 const { loadAll, ensureJds, openExits } = require('./data');
+const { applyStage, REJECT_REASONS, DROP_REASONS, HOLD_REASONS } = require('../../services/candidateStage');
 
 const fail = (res, status, message, extra = {}) => res.status(status).json({ success: false, message, ...extra });
 const valid = (id) => mongoose.isValidObjectId(id);
@@ -33,7 +35,7 @@ const meta = asyncHandler(async (req, res) => {
   ]);
   const roles = [...new Set([...requests.map((r) => r.role), ...jds.map((j) => j.title)].filter(Boolean))].sort();
   res.json({
-    success: true, channels: CHANNELS, stages: CANDIDATE_STAGES, requestStatuses: REQUEST_STATUSES, postStatuses: R.POST_STATUSES, adStatuses: R.AD_STATUSES,
+    success: true, channels: CHANNELS, stages: CANDIDATE_STAGES, rejectReasons: REJECT_REASONS, dropReasons: DROP_REASONS, holdReasons: HOLD_REASONS, requestStatuses: REQUEST_STATUSES, postStatuses: R.POST_STATUSES, adStatuses: R.AD_STATUSES,
     priorities: R.PRIORITIES, callOutcomes: R.CALL_OUTCOMES, preFields: R.PRE_FIELDS, roles, departments: settings.departments,
     requests: requests.map((r) => ({ id: String(r._id), role: r.role, roleFamily: r.roleFamily, department: r.department, status: r.status, positions: r.positions })),
     posts: posts.map((p) => ({ id: String(p._id), role: p.role, channel: p.channel, request: p.request ? String(p.request) : '', status: p.status, postedOn: p.postedOn })),
@@ -256,6 +258,9 @@ const formatCandidate = (c, { requests = [], posts = [] } = {}) => {
     source: c.source, experienceYears: c.experienceYears || 0, currentSalary: c.currentSalary || 0, expectedSalary: c.expectedSalary || 0, noticeDays: c.noticeDays || 0,
     location: c.location, stage: c.stage, stageAt: c.stageAt, recruiterName: c.recruiterName, nextFollowUp: c.nextFollowUp, notes: c.notes, employee: R.idOf(c.employee),
     addedOn: c.createdAt, addedByName: c.addedByName, hasResume: Boolean(c.resume), resumeName: c.resumeName || '',
+    closedReason: c.closedReason || '', closedRound: c.closedRound || '', closedNote: c.closedNote || '', holdFrom: c.holdFrom || '',
+    doNotHire: Boolean(c.doNotHire), doNotHireReason: c.doNotHireReason || '', noShows: c.noShows || 0,
+    stageHistory: [...(c.stageHistory || [])].reverse().slice(0, 30),
   };
 };
 // @route GET /api/hr/intake/candidates
@@ -276,8 +281,14 @@ const listCandidates = asyncHandler(async (req, res) => {
 const samePhone = async (phone, exceptId = null) => {
   const key = digits(phone);
   if (key.length < 7) return null;
-  const others = await HrCandidate.find(exceptId ? { _id: { $ne: exceptId } } : {}).select('name phone stage').lean();
-  return others.find((o) => digits(o.phone) === key) || null;
+  const others = await HrCandidate.find(exceptId ? { _id: { $ne: exceptId } } : {}).select('name phone stage doNotHire doNotHireReason').lean();
+  const twin = others.find((o) => digits(o.phone) === key);
+  if (twin) return twin.doNotHire ? { ...twin, stage: `${twin.stage}; marked DO NOT HIRE: ${twin.doNotHireReason || 'no reason given'}` } : twin;
+  // An ex-employee applying again.
+  const staff = await HrEmployee.find({ phone: { $ne: '' } }).select('name phone status doNotRehire doNotRehireReason').lean();
+  const past = staff.find((e) => digits(e.phone) === key);
+  if (!past) return null;
+  return { _id: past._id, name: past.name, stage: `${past.status === 'exited' ? 'ex-employee' : 'employee now'}${past.doNotRehire ? `; marked DO NOT REHIRE: ${past.doNotRehireReason || 'no reason given'}` : ''}` };
 };
 // Fills role / family / source / request from the request and the post chosen.
 const linkCandidate = async (value, current = {}) => {
@@ -340,7 +351,6 @@ const getCandidate = asyncHandler(async (req, res) => {
   res.json({ success: true, candidate: await detailOf(doc), today: today() });
 });
 
-const saveStage = (doc, stage) => { if (stage && stage !== doc.stage) { doc.stage = stage; doc.stageAt = new Date(); } };
 
 // @route PATCH /api/hr/intake/candidates/:id
 const updateCandidate = asyncHandler(async (req, res) => {
@@ -358,11 +368,15 @@ const updateCandidate = asyncHandler(async (req, res) => {
   const before = doc.stage;
   const { stage, ...rest } = value;
   doc.set({ ...rest, updatedByName: by(req) });
-  saveStage(doc, stage);
-  if (['Rejected', 'Dropped'].includes(doc.stage) && doc.stage !== before) doc.nextFollowUp = '';
+  let closed = [];
+  if (stage && stage !== before) {
+    const moved = await applyStage(doc, stage, { reason: input.text(req.body?.stageReason, 120), round: input.text(req.body?.stageRound, 40), note: input.text(req.body?.stageNote, 500), byName: by(req) });
+    if (moved.error) return fail(res, 400, moved.error);
+    closed = moved.closed;
+  }
   await doc.save();
-  logActivity(req, { area: 'candidates', action: before !== doc.stage ? 'Stage changed' : 'Candidate edited', text: before !== doc.stage ? `${doc.name}: ${before} → ${doc.stage}` : `Edited ${doc.name}`, refType: 'candidate', refId: doc._id });
-  res.json({ success: true, candidate: await detailOf(doc) });
+  logActivity(req, { area: 'candidates', action: before !== doc.stage ? 'Stage changed' : 'Candidate edited', text: before !== doc.stage ? `${doc.name}: ${before} → ${doc.stage}${closed.length ? ` (${closed.join(', ')})` : ''}` : `Edited ${doc.name}`, refType: 'candidate', refId: doc._id });
+  res.json({ success: true, candidate: await detailOf(doc), closed });
 });
 
 // @route POST /api/hr/intake/candidates/:id/move   { step: 1 | -1 }
@@ -374,7 +388,8 @@ const moveCandidate = asyncHandler(async (req, res) => {
   const moved = R.movedStage(doc.stage, step);
   if (moved.error) return fail(res, 400, moved.error);
   const before = doc.stage;
-  saveStage(doc, moved.stage);
+  const done = await applyStage(doc, moved.stage, { byName: by(req), note: step > 0 ? 'Moved forward' : 'Moved back' });
+  if (done.error) return fail(res, 400, done.error);
   doc.updatedByName = by(req);
   await doc.save();
   logActivity(req, { area: 'candidates', action: 'Stage changed', text: `${doc.name}: ${before} → ${doc.stage}`, refType: 'candidate', refId: doc._id });
@@ -390,7 +405,8 @@ const logCall = asyncHandler(async (req, res) => {
   const before = doc.stage;
   doc.calls.push({ ...value, at: new Date(), by: req.user._id, byName: by(req) });
   doc.nextFollowUp = value.nextFollowUp;
-  saveStage(doc, R.stageAfterCall(doc.stage, value.outcome));
+  const after = R.stageAfterCall(doc.stage, value.outcome);
+  if (after !== doc.stage) await applyStage(doc, after, { reason: after === 'Dropped' ? 'Not interested' : '', note: after === 'Dropped' ? value.note : `Call: ${value.outcome}`, byName: by(req) });
   doc.updatedByName = by(req);
   await doc.save();
   logActivity(req, { area: 'candidates', action: 'Call logged', text: `Call with ${doc.name}: ${value.outcome}${before !== doc.stage ? ` (now ${doc.stage})` : ''}`, refType: 'candidate', refId: doc._id });
@@ -406,7 +422,8 @@ const savePreForm = asyncHandler(async (req, res) => {
   if (!answers.length) return fail(res, 400, 'Fill at least one answer');
   const before = doc.stage;
   doc.set({ preForm: answers, preFormAt: new Date(), ...fill, updatedByName: by(req) });
-  saveStage(doc, R.stageAfterPreForm(doc.stage));
+  const afterForm = R.stageAfterPreForm(doc.stage);
+  if (afterForm !== doc.stage) await applyStage(doc, afterForm, { note: 'Pre-interview form filled', byName: by(req) });
   await doc.save();
   logActivity(req, { area: 'candidates', action: 'Pre-interview form', text: `Pre-interview form saved for ${doc.name}${before !== doc.stage ? ' (now Pre-form done)' : ''}`, refType: 'candidate', refId: doc._id });
   res.json({ success: true, candidate: await detailOf(doc) });
@@ -429,7 +446,45 @@ const downloadResume = asyncHandler(async (req, res) => {
   return sendHrFile(res, doc.resume, doc.resumeName || 'resume');
 });
 
+// @route POST /api/hr/intake/candidates/:id/stage   { to, reason, round, note }
+// Reject (at any round), Drop, put on Hold, Resume (back to the stage before Hold) or Reconsider (a Rejected / Dropped
+// candidate back into the pipeline). Every change is kept with its reason.
+const changeStage = asyncHandler(async (req, res) => {
+  const doc = await findCandidate(req.params.id);
+  if (!doc) return fail(res, 404, 'This candidate was not found');
+  const body = req.body || {};
+  let to = String(body.to || '');
+  if (to === 'resume') to = doc.stage === 'Hold' ? (doc.holdFrom || 'Contacted') : '';
+  if (!CANDIDATE_STAGES.includes(to)) return fail(res, 400, 'Choose the stage');
+  if (to === 'Joined (TRP)') return fail(res, 400, 'A candidate joins from Final Round & Offers ("Create employee and start TRP")');
+  if (doc.doNotHire && !['Rejected', 'Dropped', 'Hold'].includes(to) && !isHrAdminLevel(req.hr.level)) return fail(res, 403, `${doc.name} is marked DO NOT HIRE. Only the HR Admin or the Super Admin can move them ahead.`);
+  const before = doc.stage;
+  const done = await applyStage(doc, to, { reason: input.text(body.reason, 120), round: input.text(body.round, 40), note: input.text(body.note, 500), byName: by(req) });
+  if (done.error) return fail(res, 400, done.error);
+  if (to === 'Hold' && body.followUp) { const day = input.day(body.followUp); if (day) doc.nextFollowUp = day; }
+  if (['Rejected', 'Dropped'].includes(before) && !['Rejected', 'Dropped', 'Hold'].includes(to)) doc.nextFollowUp = doc.nextFollowUp || R.defaultFollowUp(today());
+  doc.updatedByName = by(req);
+  await doc.save();
+  logActivity(req, { area: 'candidates', action: 'Stage changed', text: `${doc.name}: ${before} → ${doc.stage}${doc.closedReason ? ` (${doc.closedReason})` : ''}${done.closed.length ? `; ${done.closed.join(', ')}` : ''}`, refType: 'candidate', refId: doc._id });
+  res.json({ success: true, candidate: await detailOf(doc), closed: done.closed });
+});
+
+// @route POST /api/hr/intake/candidates/:id/do-not-hire   { on, reason }   (HR Admin / Super Admin)
+const setDoNotHire = asyncHandler(async (req, res) => {
+  const doc = await findCandidate(req.params.id);
+  if (!doc) return fail(res, 404, 'This candidate was not found');
+  const on = req.body?.on === true || req.body?.on === 'true';
+  const reason = input.text(req.body?.reason, 300);
+  if (on && !reason) return fail(res, 400, 'Write why this person must not be hired');
+  doc.set({ doNotHire: on, doNotHireReason: on ? reason : '', updatedByName: by(req) });
+  doc.stageHistory.push({ at: new Date(), from: doc.stage, to: doc.stage, reason: on ? 'Marked DO NOT HIRE' : 'DO NOT HIRE removed', note: reason, byName: by(req) });
+  await doc.save();
+  logActivity(req, { area: 'candidates', action: on ? 'Do not hire' : 'Do not hire removed', text: `${doc.name}: ${on ? `marked DO NOT HIRE (${reason})` : 'DO NOT HIRE removed'}`, refType: 'candidate', refId: doc._id });
+  res.json({ success: true, candidate: await detailOf(doc) });
+});
+
 module.exports = {
+  changeStage, setDoNotHire,
   meta, listRequests, createRequest, updateRequest, approveRequest, cancelRequest, listJds, createJd, updateJd,
   listPosts, createPost, updatePost, createAd, updateAd,
   listCandidates, createCandidate, getCandidate, updateCandidate, moveCandidate, logCall, savePreForm, uploadResume, downloadResume,

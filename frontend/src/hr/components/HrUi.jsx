@@ -40,19 +40,20 @@ export function Panel({ title, hint, action, children, className = '' }) {
 }
 
 // One number with its name. `to` makes the whole tile a link.
+// The icon sits beside the number, so the card stays short and reads left to right; `alert` turns it orange.
 export function StatTile({ label, value, hint, icon: Icon, to, alert = false }) {
   const body = (
     <>
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-xs font-semibold text-charcoal/60">{label}</p>
-        {Icon && <span className={`flex h-8 w-8 items-center justify-center rounded-lg ${alert ? 'bg-[#FFF1E6] text-[#C2410C]' : 'bg-[#E9EFE9] text-teal-700'}`}><Icon size={16} aria-hidden="true" /></span>}
-      </div>
-      <p className="mt-2 font-display text-[28px] font-extrabold leading-none tracking-tight text-charcoal">{value}</p>
-      {hint && <p className="mt-2 text-xs leading-snug text-charcoal/55">{hint}</p>}
+      {Icon && <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${alert ? 'bg-[#FFF1E6] text-[#C2410C]' : 'bg-[#E9EFE9] text-teal-700'}`}><Icon size={18} aria-hidden="true" /></span>}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[12.5px] font-semibold text-charcoal/60">{label}</span>
+        <span className={`mt-0.5 block font-display text-[26px] font-extrabold leading-tight tracking-tight tabular-nums ${alert ? 'text-[#C2410C]' : 'text-charcoal'}`}>{value}</span>
+        {hint && <span className="mt-0.5 block truncate text-xs text-charcoal/55" title={typeof hint === 'string' ? hint : undefined}>{hint}</span>}
+      </span>
     </>
   );
-  const className = 'block rounded-[14px] border border-[#E8DFCB] bg-white p-4 shadow-card';
-  return to ? <Link to={to} className={`${className} transition hover:border-sage/60 hover:shadow-md`}>{body}</Link> : <div className={className}>{body}</div>;
+  const className = 'flex items-start gap-3 rounded-[14px] border border-[#E8DFCB] bg-white p-4 shadow-card';
+  return to ? <Link to={to} className={`${className} transition hover:-translate-y-px hover:border-sage/60 hover:shadow-md`}>{body}</Link> : <div className={className}>{body}</div>;
 }
 
 // Initials on a quiet tint; the tint follows the name so a person keeps theirs.
@@ -154,10 +155,27 @@ export function Tabs({ tabs, value, onChange }) {
 }
 
 // A count tile that is a button (the sample's "Today" tiles). tone: good | warn | bad | ''.
+// A "today" count: a coloured strip on top and a dot say how it stands (good / warn / bad); no colour = nothing to do.
+const TODAY_TONE = {
+  good: { bar: 'bg-[#2F7D55]', dot: 'bg-[#2F7D55]', sub: 'text-[#1F6B41]', word: 'On track' },
+  warn: { bar: 'bg-[#D9A441]', dot: 'bg-[#D9A441]', sub: 'text-[#8A5A12]', word: 'Needs attention' },
+  bad: { bar: 'bg-[#C2410C]', dot: 'bg-[#C2410C]', sub: 'text-[#9F1D1D]', word: 'Overdue' },
+};
 export function TodayTile({ label, value, sub, tone = '', onClick, to }) {
-  const edge = { good: 'border-l-4 border-l-[#2F7D55]', warn: 'border-l-4 border-l-[#D9A441]', bad: 'border-l-4 border-l-[#C2410C]' }[tone] || '';
-  const body = (<><span className="text-xs font-semibold text-charcoal/60">{label}</span><span className="font-display text-2xl font-extrabold leading-tight tabular-nums text-charcoal">{value}</span>{sub && <span className="text-[11.5px] leading-snug text-charcoal/60">{sub}</span>}</>);
-  const className = `flex flex-col gap-0.5 rounded-xl border border-[#E8DFCB] bg-white p-3 text-left shadow-card transition ${edge} ${onClick || to ? 'hover:border-sage/60' : ''}`;
+  const t = TODAY_TONE[tone];
+  const body = (
+    <>
+      <span aria-hidden="true" className={`absolute inset-x-0 top-0 h-1 ${t ? t.bar : 'bg-[#EFE8D8]'}`} />
+      <span className="flex items-center justify-between gap-2">
+        <span className="truncate text-[12px] font-semibold text-charcoal/60">{label}</span>
+        {t && <span className={`h-2 w-2 shrink-0 rounded-full ${t.dot}`} title={t.word} />}
+      </span>
+      <span className="mt-1 font-display text-[26px] font-extrabold leading-none tracking-tight tabular-nums text-charcoal">{value}</span>
+      {sub && <span className={`mt-1.5 truncate text-[11.5px] font-medium ${t ? t.sub : 'text-charcoal/55'}`}>{sub}</span>}
+      {t && <span className="sr-only">{t.word}</span>}
+    </>
+  );
+  const className = `relative flex min-w-0 flex-col overflow-hidden rounded-xl border border-[#E8DFCB] bg-white px-3.5 pb-3 pt-3.5 text-left shadow-card transition ${onClick || to ? 'hover:-translate-y-px hover:border-sage/60 hover:shadow-md' : ''}`;
   if (to) return <Link to={to} className={className}>{body}</Link>;
   if (onClick) return <button type="button" onClick={onClick} className={className}>{body}</button>;
   return <div className={className}>{body}</div>;

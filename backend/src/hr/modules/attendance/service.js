@@ -158,3 +158,42 @@ const settlementFigures = async (profileId, lastWorkingDay) => {
   };
 };
 module.exports.settlementFigures = settlementFigures;
+
+// Full and Final approved (Exit Management): what it takes off the person's advances is written on them as a recovery
+// of the last working month, and an advance paid back in full is closed. Returns [{ advance, amount, month }] so a
+// reopened settlement can undo exactly that.
+const settleAdvances = async (profileId, amount, lastWorkingDay) => {
+  let left = R.rupees(amount);
+  if (!profileId || left <= 0) return [];
+  const month = R.monthOf(lastWorkingDay || todayOf());
+  const advances = await HrAdvance.find({ employee: profileId, status: 'Active' }).sort({ createdAt: 1 });
+  const done = [];
+  for (const advance of advances) {
+    if (left <= 0) break;
+    const owed = R.advanceBalance(advance, '9999-12');
+    const take = Math.min(owed, left);
+    if (take <= 0) continue;
+    advance.recoveries.push({ month, amount: take });
+    if (owed - take <= 0) advance.status = 'Closed';
+    // eslint-disable-next-line no-await-in-loop
+    await advance.save();
+    done.push({ advance: String(advance._id), amount: take, month });
+    left -= take;
+  }
+  return done;
+};
+// Undoes settleAdvances (the settlement was reopened).
+const unsettleAdvances = async (settled = []) => {
+  for (const item of settled) {
+    // eslint-disable-next-line no-await-in-loop
+    const advance = await HrAdvance.findById(item.advance);
+    if (!advance) continue;
+    const at = advance.recoveries.findIndex((r) => r.month === item.month && Number(r.amount) === Number(item.amount));
+    if (at !== -1) advance.recoveries.splice(at, 1);
+    advance.status = 'Active';
+    // eslint-disable-next-line no-await-in-loop
+    await advance.save();
+  }
+};
+module.exports.settleAdvances = settleAdvances;
+module.exports.unsettleAdvances = unsettleAdvances;

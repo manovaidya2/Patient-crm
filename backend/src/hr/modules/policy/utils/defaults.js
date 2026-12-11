@@ -124,6 +124,13 @@ module.exports = {
    "body": "Dear {{name}},\n\nWe confirm your appointment as {{designation}} from {{date}} on probation for {{probationDays}} days. CTC: {{ctc}}. Notice period during probation: {{noticeProbation}} days; after confirmation: {{noticeConfirmed}} days. The attached policies and KPI sheet form part of this appointment.\n\nHR, Manovaidya"
   },
   {
+   "key": "regret-after-interview",
+   "category": "Hiring",
+   "name": "Regret after interview",
+   "subject": "Your application at Manovaidya",
+   "body": "Dear {{name}},\n\nThank you for your time and interest in the {{designation}} role at Manovaidya. After careful thought we will not be moving ahead with your application at this time.\n\nWe will keep your details and may contact you if a suitable opening comes up. We wish you the very best.\n\nHR, Manovaidya"
+  },
+  {
    "key": "interview-invitation",
    "category": "Hiring",
    "name": "Interview invitation",
@@ -244,6 +251,32 @@ module.exports = {
   }
  ],
  "scenarios": [
+  {
+   "key": "contract-or-internship-ends",
+   "title": "Contract or internship ends",
+   "when": "A fixed-term contract, internship or consultancy reaches its end date and is not renewed.",
+   "steps": [
+    "Confirm the end date with the manager two weeks before",
+    "Tell the person in writing; offer a renewal if the manager wants one",
+    "Plan the handover of open work",
+    "Run the exit checklist; calculate full and final",
+    "Issue the experience letter after clearance"
+   ],
+   "template": ""
+  },
+  {
+   "key": "death-of-an-employee",
+   "title": "Death of an employee",
+   "when": "An employee passes away while in service.",
+   "steps": [
+    "Owner and HR contact the family with condolences; no paperwork on the first visit",
+    "Switch off the login and take back clinic property gently, through the family",
+    "Work out full and final with every amount in the family's favour; pay to the nominee or legal heir",
+    "Hand over the documents the family needs (salary certificate, service certificate)",
+    "Reassign the person's patients and open work the same day"
+   ],
+   "template": ""
+  },
   {
    "key": "proper-resignation-with-notice",
    "title": "Proper resignation with notice",

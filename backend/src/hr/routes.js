@@ -28,6 +28,11 @@ router.get('/documents', core.documentsMatrix);
 router.route('/employees').get(listEmployees).post(createEmployee);
 router.route('/employees/:id').get(getEmployee).patch(updateEmployee);
 router.get('/employees/:id/360', core.employee360);
+// Exceptions: hired but did not join, rehire after leaving, never hire again.
+const life = require('./controllers/lifecycleController');
+router.post('/employees/:id/did-not-join', life.didNotJoin);
+router.post('/employees/:id/rehire', hrAdminOnly, life.rehire);
+router.post('/employees/:id/do-not-rehire', hrAdminOnly, life.setDoNotRehire);
 router.patch('/employees/:id/documents', core.setDocument);
 router.post('/employees/:id/documents/file', core.uploadDocument);
 router.get('/employees/:id/documents/file', core.downloadDocument);
@@ -40,6 +45,7 @@ router.put('/settings', hrAdminOnly, saveSettings);
 router.get('/team', hrAdminOnly, listTeam);
 router.post('/team', hrAdminOnly, createLogin);
 router.patch('/team/:id', hrAdminOnly, updateLogin);
+router.post('/team/:id/convert', hrAdminOnly, require('./controllers/teamController').convertOldLogin);
 
 // The modules (each in modules/<name>).
 router.use('/intake', require('./modules/intake/routes')); // Manpower & JDs, Job Posts, Candidates

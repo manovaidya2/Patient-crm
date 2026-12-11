@@ -9,7 +9,7 @@ import { EMPLOYMENT_TYPES, GENDERS, HR_HOME, WEEKDAYS, addMinutes, formatClock, 
 import { errorText } from '../../useHr.js';
 import usePeople from '../../usePeople.js';
 import EmployeeForm from '../../components/EmployeeForm.jsx';
-import { ActionBar, DocumentsPanel, EmployeeJourney, ModuleSections, PayPanel } from './Employee360Parts.jsx';
+import { ActionBar, DocumentsPanel, EmployeeJourney, LeavingPanel, LifecycleActions, ModuleSections, PayPanel } from './Employee360Parts.jsx';
 import { roleFamilyName } from '../../constants.js';
 import { Avatar, Detail, Field, Loading, Notice, Panel, Progress, StatusPill, SystemChip, inputClass } from '../../components/HrUi.jsx';
 
@@ -102,7 +102,7 @@ export default function EmployeeProfile() {
             {can.setAside && person.hasLogin && !person.excluded && <Button variant="outline" onClick={() => { setAsideError(''); setAside({ reason: '' }); }}><UserRoundX size={14} />Not an employee</Button>}
           </div>
         </div>
-        {!person.excluded && <div className="mt-4"><ActionBar person={person} /></div>}
+        {!person.excluded && <div className="mt-4 flex flex-wrap items-center justify-between gap-2"><ActionBar person={person} /><LifecycleActions person={person} isAdmin={can.setAside} onSaved={(next, message) => { setData((prev) => ({ ...prev, person: next })); setNotice(message); }} /></div>}
         <div className="mt-5 flex flex-wrap gap-x-6 gap-y-2 border-t border-[#F0E8D8] pt-4 text-sm text-charcoal/75">
           <span className="flex items-center gap-2"><Mail size={14} aria-hidden="true" className="text-charcoal/40" />{person.email || <span className="text-charcoal/40">No email</span>}</span>
           <span className="flex items-center gap-2"><Phone size={14} aria-hidden="true" className="text-charcoal/40" />{person.phone || <span className="text-charcoal/40">No phone</span>}</span>
@@ -151,6 +151,7 @@ export default function EmployeeProfile() {
             </dl>
           </Panel>
 
+          <LeavingPanel person={person} />
           <PayPanel person={person} />
           <DocumentsPanel person={person} onSaved={(next) => setData((prev) => ({ ...prev, person: next }))} />
 

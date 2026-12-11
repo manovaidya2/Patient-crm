@@ -6,12 +6,13 @@ const r = require('./utils/rules');
 const settings = { probationDays: 90, noticeProbationDays: 15, noticeConfirmedDays: 30 };
 
 test('starting libraries match the sample', () => {
-  assert.equal(defaults.templates.length, 22);
+  assert.equal(defaults.templates.length, 23); // the sample's 22 + Regret after interview (2026-12-11)
   assert.equal(defaults.policies.length, 12);
-  assert.equal(defaults.scenarios.length, 8);
+  // The sample's 8 plus two added 2026-12-11 (contract or internship ends, death of an employee).
+  assert.equal(defaults.scenarios.length, 10);
   assert.equal(defaults.checklist.length, 10);
-  defaults.scenarios.forEach((s) => assert.ok(defaults.templates.some((t) => t.key === s.template), `${s.title} -> ${s.template}`));
-  assert.ok(new Set(defaults.templates.map((t) => t.key)).size === 22);
+  defaults.scenarios.filter((s) => s.template).forEach((s) => assert.ok(defaults.templates.some((t) => t.key === s.template), `${s.title} -> ${s.template}`));
+  assert.ok(new Set(defaults.templates.map((t) => t.key)).size === defaults.templates.length);
 });
 
 test('merge fields are found once, in order', () => {

@@ -248,8 +248,12 @@ const decideFnf = (approve) => asyncHandler(async (req, res) => {
   if (!approve && !decisionNote) return fail(res, 400, 'Write why it is sent back');
   Object.assign(doc.fnf, { status: approve ? 'approved' : 'rejected', decidedByName: req.user.name || '', decidedAt: new Date(), decisionNote });
   if (approve) { const item = doc.checklist.find((c) => /full and final/i.test(c.item)); if (item && !item.done) { item.done = true; item.at = new Date(); item.byName = req.user.name || ''; doc.markModified('checklist'); } }
+  // The advance taken off in the settlement is recorded on the advance itself (Payroll > Advances).
+  if (approve && Number(doc.fnf.advance) > 0) {
+    try { doc.fnf.advanceSettled = await require('../../attendance/service').settleAdvances(doc.employee, doc.fnf.advance, doc.lastWorkingDay); } catch { doc.fnf.advanceSettled = []; }
+  }
   doc.markModified('fnf');
-  doc.timeline.push(note(req, approve ? 'Full and final approved' : `Full and final sent back: ${decisionNote}`));
+  doc.timeline.push(note(req, approve ? `Full and final approved${doc.fnf.advanceSettled?.length ? ' (advance recovered and closed in Payroll)' : ''}` : `Full and final sent back: ${decisionNote}`));
   await doc.save();
   logActivity(req, { area: 'exits', action: approve ? 'Full and final approved' : 'Full and final sent back', text: `${approve ? 'Approved' : 'Sent back'} the full and final of ${doc.personName}`, refType: 'exit', refId: doc._id });
   await sendCase(res, doc);
@@ -262,6 +266,7 @@ const reopenFnf = asyncHandler(async (req, res) => {
   if (doc.status === 'Closed') return fail(res, 400, 'This case is closed');
   if (doc.fnf?.status !== 'approved') return fail(res, 400, 'Only an approved full and final can be reopened');
   doc.fnf.status = 'draft';
+  if (doc.fnf.advanceSettled?.length) { try { await require('../../attendance/service').unsettleAdvances(doc.fnf.advanceSettled); } catch { /* left as recorded */ } doc.fnf.advanceSettled = []; }
   doc.markModified('fnf');
   doc.timeline.push(note(req, 'Full and final reopened'));
   await doc.save();
@@ -305,7 +310,8 @@ const closeExit = asyncHandler(async (req, res) => {
   if (doc.daysServed === null || doc.daysServed === undefined) doc.daysServed = daysServedBy(doc.resignationDate, doc.lastWorkingDay, today());
   doc.timeline.push(note(req, `Case closed.${loginNote}`));
   await doc.save();
-  await setEmployeeStatus(doc.employee, { status: 'exited', exitDate: doc.lastWorkingDay || today() }, req, 'exit case closed');
+  // Why they left stays on the HR record (Employee 360°, rehire decisions).
+  await setEmployeeStatus(doc.employee, { status: 'exited', exitDate: doc.lastWorkingDay || today(), exitReason: [doc.scenario, doc.reason].filter(Boolean).join(': ').slice(0, 200) }, req, 'exit case closed');
   logActivity(req, { area: 'exits', action: 'Exit case closed', text: `Closed the exit case of ${doc.personName}.${loginNote}`, refType: 'exit', refId: doc._id });
   await sendCase(res, doc);
 });

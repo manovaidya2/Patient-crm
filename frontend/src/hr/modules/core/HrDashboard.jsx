@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Briefcase, Clock3, Compass, HeartHandshake, LineChart, Link2, ShieldCheck, Sprout, Workflow } from 'lucide-react';
+import { ArrowRight, Briefcase, CalendarClock, CalendarOff, Clock3, Compass, HeartHandshake, LineChart, Link2, MessageSquareWarning, ShieldCheck, Sprout, TrendingDown, UserCheck, UserSearch, UsersRound, Workflow } from 'lucide-react';
 import api from '../../../api/axios.js';
 import Badge from '../../../components/ui/Badge.jsx';
 import { useAuth } from '../../../context/AuthContext.jsx';
@@ -76,14 +76,14 @@ export default function HrDashboard() {
       <JourneyBar kind="people" current="dashboard" />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatTile label="Active employees" value={n(c.active)} hint={`${n(c.probation)} on probation`} to={HR_PAGES.employees} />
-        <StatTile label="Open positions" value={n(c.openPositions)} hint={`${n(c.toApprove)} planned, not approved`} to={HR_PAGES.manpower} />
-        <StatTile label="Candidates in pipeline" value={n(c.activeCandidates)} hint={`${n(c.followUpsDue)} follow-ups due`} to={HR_PAGES.candidates} />
-        <StatTile label="Interviews scheduled" value={n(c.interviewsScheduled)} hint={c.interviewsNotMarked ? `${c.interviewsNotMarked} not marked done` : 'From today on'} to={HR_PAGES.interviews} alert={n(c.interviewsNotMarked) > 0} />
-        <StatTile label="Present today" value={n(c.presentToday ?? c.markedToday)} hint={`${n(c.markedToday)} marked of ${n(c.expectedToday)}`} to={`${HR_PAGES.attendance}?tab=today`} />
-        <StatTile label="Leave requests waiting" value={n(c.leaveWaiting)} hint="Decide within 24 hours" to={`${HR_PAGES.attendance}?tab=leave`} alert={n(c.leaveWaiting) > 0} />
-        <StatTile label="Attrition, last 90 days" value={`${n(c.attrition)}%`} hint={`${n(c.exits90)} exits · ${n(c.attrition) <= 10 ? 'healthy' : 'high'}`} to={HR_PAGES.exits} alert={n(c.attrition) > 10} />
-        <StatTile label="Open cases" value={n(c.openGrievances)} hint="Grievances and conflicts" to={HR_PAGES.grievances} />
+        <StatTile icon={UsersRound} label="Active employees" value={n(c.active)} hint={`${n(c.probation)} on probation`} to={HR_PAGES.employees} />
+        <StatTile icon={Briefcase} label="Open positions" value={n(c.openPositions)} hint={`${n(c.toApprove)} planned, not approved`} to={HR_PAGES.manpower} />
+        <StatTile icon={UserSearch} label="Candidates in pipeline" value={n(c.activeCandidates)} hint={`${n(c.followUpsDue)} follow-ups due`} to={HR_PAGES.candidates} />
+        <StatTile icon={CalendarClock} label="Interviews scheduled" value={n(c.interviewsScheduled)} hint={c.interviewsNotMarked ? `${c.interviewsNotMarked} not marked done` : 'From today on'} to={HR_PAGES.interviews} alert={n(c.interviewsNotMarked) > 0} />
+        <StatTile icon={UserCheck} label="Present today" value={n(c.presentToday ?? c.markedToday)} hint={`${n(c.markedToday)} marked of ${n(c.expectedToday)}`} to={`${HR_PAGES.attendance}?tab=today`} />
+        <StatTile icon={CalendarOff} label="Leave requests waiting" value={n(c.leaveWaiting)} hint="Decide within 24 hours" to={`${HR_PAGES.attendance}?tab=leave`} alert={n(c.leaveWaiting) > 0} />
+        <StatTile icon={TrendingDown} label="Attrition, last 90 days" value={`${n(c.attrition)}%`} hint={`${n(c.exits90)} exits · ${n(c.attrition) <= 10 ? 'healthy' : 'high'}`} to={HR_PAGES.exits} alert={n(c.attrition) > 10} />
+        <StatTile icon={MessageSquareWarning} label="Open cases" value={n(c.openGrievances)} hint="Grievances and conflicts" to={HR_PAGES.grievances} />
       </div>
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
