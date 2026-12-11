@@ -1,5 +1,5 @@
 import {
-  Activity, BadgeCheck, BookOpen, Briefcase, CalendarDays, ClipboardCheck, ClipboardList, Crown, FileText, Footprints,
+  Activity, CheckSquare, UsersRound as TeamIcon, BriefcaseBusiness, BookOpen, Briefcase, CalendarDays, ClipboardCheck, ClipboardList, Crown, FileText, Footprints,
   Gauge, IndianRupee, KeyRound, LayoutDashboard, LineChart, LogOut, Megaphone, MessageSquareWarning,
   Scale, Settings2, ShieldCheck, Sparkles, Target, UserCheck, UsersRound,
 } from 'lucide-react';
@@ -12,7 +12,7 @@ const admin = (user) => isHrAdminUser(user);
 const p = (path) => `${HR_HOME}/${path}`;
 
 export const HR_PAGES = {
-  controlRoom: p('control-room'), reports: p('reports'), scorecard: p('scorecard'), verify: p('verify'), settings: p('settings'),
+  controlRoom: p('control-room'), approvals: p('approvals'), teamWork: p('team-work'), hiringControl: p('hiring-control'), policyAdmin: p('policies-admin'), reports: p('reports'), scorecard: p('scorecard'), verify: p('verify'), settings: p('settings'),
   activity: p('activity'), access: p('access'),
   dashboard: HR_HOME, myDay: p('my-day'), rounds: p('rounds'),
   manpower: p('manpower'), posts: p('posts'), candidates: p('candidates'), interviews: p('interviews'), offers: p('offers'),
@@ -27,15 +27,20 @@ export const HR_MODULE = {
   description: 'People: employees of every system, hiring, attendance and leave, payroll, policies and exits.',
   title: 'Manovaidya HR System',
   basePath: HR_HOME,
-  home: HR_HOME,
+  // The tab opens the Admin Home: only the HR Admin and the Super Admin open HR from a tab; an HR login lands on the
+  // HR Dashboard (constants/roles.js getDefaultRoute).
+  home: p('control-room'),
   navItems: [
     { heading: 'Admin panel', visible: admin },
-    { to: HR_PAGES.controlRoom, icon: Crown, label: 'Owner Control Room', visible: admin },
-    { to: HR_PAGES.reports, icon: LineChart, label: 'HR Analytics & Reports', visible: admin },
+    { to: HR_PAGES.controlRoom, icon: Crown, label: 'Admin Home', visible: admin },
+    { to: HR_PAGES.approvals, icon: CheckSquare, label: 'Approvals', visible: admin },
+    { to: HR_PAGES.teamWork, icon: TeamIcon, label: 'HR Team Work', visible: admin },
     { to: HR_PAGES.scorecard, icon: Gauge, label: 'HR Scorecard', visible: admin },
-    { to: HR_PAGES.verify, icon: BadgeCheck, label: 'Task Verification', visible: admin },
-    { to: HR_PAGES.settings, icon: Settings2, label: 'HR Settings', visible: admin },
+    { to: HR_PAGES.hiringControl, icon: BriefcaseBusiness, label: 'Hiring Control', visible: admin },
+    { to: HR_PAGES.policyAdmin, icon: Scale, label: 'Policies & Grievances', visible: admin },
+    { to: HR_PAGES.reports, icon: LineChart, label: 'HR Analytics & Reports', visible: admin },
     { to: HR_PAGES.activity, icon: Activity, label: 'Activity Log', visible: admin },
+    { to: HR_PAGES.settings, icon: Settings2, label: 'HR Settings', visible: admin },
     { to: HR_PAGES.access, icon: ShieldCheck, label: 'Roles & Access', visible: admin },
 
     { heading: 'Today' },

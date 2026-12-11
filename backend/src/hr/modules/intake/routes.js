@@ -21,6 +21,8 @@ router.route('/posts').get(c.listPosts).post(c.createPost);
 router.patch('/posts/:id', c.updatePost);
 router.post('/ads', c.createAd);
 router.patch('/ads/:id', c.updateAd);
+router.post('/ads/:id/approve', hrAdminOnly, c.approveAd);
+router.post('/ads/:id/reject', hrAdminOnly, c.rejectAd);
 
 router.route('/candidates').get(c.listCandidates).post(c.createCandidate);
 router.route('/candidates/:id').get(c.getCandidate).patch(c.updateCandidate);

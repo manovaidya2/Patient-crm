@@ -7,9 +7,12 @@ import HrGate from './components/HrGate.jsx';
 const L = {
   // Admin panel (HR Admin and Super Admin only).
   ControlRoom: lazy(() => import('./modules/core/ControlRoom.jsx')),
+  Approvals: lazy(() => import('./modules/admin/Approvals.jsx')),
+  TeamWork: lazy(() => import('./modules/admin/TeamWork.jsx')),
+  HiringControl: lazy(() => import('./modules/admin/HiringControl.jsx')),
+  PoliciesGrievances: lazy(() => import('./modules/admin/PoliciesGrievances.jsx')),
   Reports: lazy(() => import('./modules/core/Reports.jsx')),
   HrScorecard: lazy(() => import('./modules/ops/HrScorecard.jsx')),
-  TaskVerification: lazy(() => import('./modules/ops/TaskVerification.jsx')),
   HrSettings: lazy(() => import('./modules/ops/HrSettings.jsx')),
   ActivityLog: lazy(() => import('./modules/ops/ActivityLog.jsx')),
   RolesAccess: lazy(() => import('./modules/ops/RolesAccess.jsx')),
@@ -53,9 +56,14 @@ const page = (Page, admin = false) => <HrOnly admin={admin}><Page /></HrOnly>;
 export const hrRoutes = (
   <>
     <Route path="hr/control-room" element={page(L.ControlRoom, true)} />
+    <Route path="hr/approvals" element={page(L.Approvals, true)} />
+    <Route path="hr/team-work" element={page(L.TeamWork, true)} />
+    <Route path="hr/hiring-control" element={page(L.HiringControl, true)} />
+    <Route path="hr/policies-admin" element={page(L.PoliciesGrievances, true)} />
     <Route path="hr/reports" element={page(L.Reports, true)} />
     <Route path="hr/scorecard" element={page(L.HrScorecard, true)} />
-    <Route path="hr/verify" element={page(L.TaskVerification, true)} />
+    {/* Proof of work was taken out (2026-12-11): the old address opens HR Team Work. */}
+    <Route path="hr/verify" element={<Navigate to="/admin/hr/team-work" replace />} />
     <Route path="hr/settings" element={page(L.HrSettings, true)} />
     <Route path="hr/activity" element={page(L.ActivityLog, true)} />
     <Route path="hr/access" element={page(L.RolesAccess, true)} />

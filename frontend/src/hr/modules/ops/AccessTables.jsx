@@ -13,7 +13,7 @@ const CONFIDENTIAL = [
   ['Employee phone, birthday, documents and profiles', 'Super Admin, HR Admin and HR'],
   ['Candidate phone and salary expectations', 'Super Admin, HR Admin and HR'],
   ['Interview question banks and scorecards', 'Super Admin, HR Admin and HR'],
-  ['HR Scorecard, Task Verification, Activity Log, HR Settings, Roles & Access', 'HR Admin and Super Admin only'],
+  ['Approvals, HR Team Work, HR Scorecard, Hiring Control, Activity Log, HR Settings, Roles & Access', 'HR Admin and Super Admin only'],
   ["Today's surprise-check times", 'HR Admin and Super Admin only (hidden from HR)'],
   ['Policies', 'Everyone in HR reads them; staff acknowledgements are recorded per person'],
 ];

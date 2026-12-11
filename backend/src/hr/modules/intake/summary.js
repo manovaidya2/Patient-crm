@@ -17,10 +17,16 @@ const journey = async ({ today } = {}) => {
   return R.journeyOf({ requests, posts, candidates, today: today || todayOf() });
 };
 
-// Manpower requests waiting for the HR Admin / Super Admin.
+// Manpower requests and planned paid ads waiting for the HR Admin / Super Admin.
 const approvals = async () => {
-  const planned = await HrRequest.find({ status: 'Planned' }).sort({ createdAt: 1 }).lean();
-  return planned.map((r) => ({
+  const HrHiringAd = require('./models/HrHiringAd');
+  const [planned, ads] = await Promise.all([HrRequest.find({ status: 'Planned' }).sort({ createdAt: 1 }).lean(), HrHiringAd.find({ status: 'Planned' }).sort({ createdAt: 1 }).lean()]);
+  const adItems = ads.map((ad) => ({
+    kind: 'ad', id: String(ad._id), title: `Hiring ad: ${ad.role}${ad.location ? `, ${ad.location}` : ''}`,
+    detail: [`₹${(ad.dailyBudget || 0).toLocaleString('en-IN')} a day`, ad.start && `from ${ad.start}`, ad.createdByName && `by ${ad.createdByName}`].filter(Boolean).join(' · '),
+    link: '/admin/hr/posts?tab=ads', approvePath: `/hr/intake/ads/${ad._id}/approve`, rejectPath: `/hr/intake/ads/${ad._id}/reject`,
+  }));
+  return [...adItems, ...planned.map((r) => ({
     kind: 'request',
     id: String(r._id),
     title: `${r.role} × ${r.positions}`,
@@ -28,7 +34,7 @@ const approvals = async () => {
     link: `${MANPOWER}?request=${r._id}`,
     approvePath: `/hr/intake/requests/${r._id}/approve`,
     rejectPath: `/hr/intake/requests/${r._id}/cancel`,
-  }));
+  }))];
 };
 
 // Candidate follow-ups due today or overdue, and requests waiting for approval.

@@ -52,9 +52,12 @@ export default function ControlRoom() {
   if (!data) return <Loading>Loading the Control Room...</Loading>;
   const { approvals, counts: c, discipline: d, redFlags } = data;
   const tools = [
+    { to: HR_PAGES.approvals, icon: BadgeCheck, title: 'Approvals', text: 'Every decision waiting, and every one taken' },
+    { to: HR_PAGES.teamWork, icon: Gauge, title: 'HR Team Work', text: 'What each HR person did today' },
+    { to: HR_PAGES.hiringControl, icon: LineChart, title: 'Hiring Control', text: 'Requests, ads and posts spend, offers' },
+    { to: HR_PAGES.policyAdmin, icon: ShieldCheck, title: 'Policies & Grievances', text: 'Policies you own, every case incl. confidential' },
     { to: HR_PAGES.reports, icon: LineChart, title: 'HR Analytics & Reports', text: 'Hiring speed, offer acceptance, cost per hire, weekly report' },
     { to: HR_PAGES.scorecard, icon: Gauge, title: 'HR Scorecard', text: 'KRAs, KPIs and checklist score of the HR role' },
-    { to: HR_PAGES.verify, icon: BadgeCheck, title: 'Task Verification', text: 'Spot-check the tasks HR ticked' },
     { to: HR_PAGES.settings, icon: Settings2, title: 'HR Settings', text: 'Timing, leave, hiring thresholds, payroll rules' },
     { to: HR_PAGES.activity, icon: Activity, title: 'Activity Log', text: 'Who changed what, and when' },
     { to: HR_PAGES.access, icon: ShieldCheck, title: 'Roles & Access', text: 'HR logins and what each level can open' },
@@ -65,8 +68,8 @@ export default function ControlRoom() {
       <section className="flex flex-col gap-5 rounded-2xl bg-teal-950 p-5 text-offwhite-100 sm:flex-row sm:items-center sm:justify-between sm:p-7">
         <div className="min-w-0">
           <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-[#D9B66F]"><Crown size={13} aria-hidden="true" />Admin panel</p>
-          <h1 className="mt-1.5 font-display text-[26px] font-extrabold leading-tight tracking-tight">Owner Control Room</h1>
-          <p className="mt-1 text-sm text-teal-100/75">What needs your decision, how HR is doing today, and where the risks are.</p>
+          <h1 className="mt-1.5 font-display text-[26px] font-extrabold leading-tight tracking-tight">Admin Home</h1>
+          <p className="mt-1 text-sm text-teal-100/75">Owner Control Room: what needs your decision, how HR is doing today, and where the risks are.</p>
         </div>
         <div className="flex items-end gap-2.5"><span className="font-display text-6xl font-extrabold leading-none">{approvals.length}</span><span className="pb-1.5 text-sm leading-snug text-teal-100/75">waiting<br />for you</span></div>
       </section>
@@ -84,7 +87,7 @@ export default function ControlRoom() {
       </div>
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <Panel title="Waiting for your approval" action={<Badge tone={approvals.length ? 'amber' : 'green'}>{approvals.length}</Badge>}>
+        <Panel title="Waiting for your approval" action={<Link to={HR_PAGES.approvals} className="text-xs font-bold text-sage hover:text-charcoal">All approvals ({approvals.length})</Link>}>
           {approvals.length === 0 ? <Empty>Nothing waiting. HR is up to date.</Empty> : (
             <ul className="divide-y divide-[#F0E8D8]">
               {approvals.map((item) => {
@@ -101,7 +104,7 @@ export default function ControlRoom() {
                     </span>
                     <span className="flex flex-wrap gap-2">
                       {item.approvePath && <Button size="sm" disabled={busy === key} onClick={() => decide(item, item.approvePath, 'Approved')}>{busy === key ? 'Saving...' : 'Approve'}</Button>}
-                      {item.rejectPath && <Button size="sm" variant="outline" disabled={busy === key} onClick={() => decide(item, item.rejectPath, 'Rejected')}>Reject</Button>}
+                      {item.rejectPath && <Link to={`${HR_PAGES.approvals}?tab=${item.kind}`}><Button size="sm" variant="outline">Reject…</Button></Link>}
                       {linkOf(item.link) && <Link to={linkOf(item.link)}><Button size="sm" variant="outline">Review</Button></Link>}
                     </span>
                   </li>
@@ -118,7 +121,6 @@ export default function ControlRoom() {
             <Meter label="Surprise checks answered" value={d.checksPercent == null ? '—' : `${d.checksPercent}%`} percent={d.checksPercent ?? null} />
             <div className="flex items-center justify-between text-[13px]"><span className="text-charcoal/75">End-of-day report</span><Badge tone={d.eodSubmitted ? 'green' : 'amber'}>{d.eodSubmitted ? 'Submitted' : 'Not yet'}</Badge></div>
             <div className="flex items-center justify-between text-[13px]"><span className="text-charcoal/75">Overdue items in HR inbox</span><Badge tone={redFlags.length ? 'danger' : 'green'}>{redFlags.length}</Badge></div>
-            {n(d.proofsWaiting) > 0 && <Link to={HR_PAGES.verify}><Button size="sm" variant="outline">{d.proofsWaiting} spot check{d.proofsWaiting === 1 ? '' : 's'} to verify</Button></Link>}
           </div>
         </Panel>
       </div>

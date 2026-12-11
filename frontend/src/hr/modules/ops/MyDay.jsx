@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, CheckSquare, ClipboardCheck, FileText, ListPlus, Paperclip, Plus, Settings2, Square } from 'lucide-react';
+import { CheckSquare, ClipboardCheck, FileText, ListPlus, Paperclip, Plus, Settings2, Square } from 'lucide-react';
 import api from '../../../api/axios.js';
 import Button from '../../../components/ui/Button.jsx';
 import Badge from '../../../components/ui/Badge.jsx';
@@ -12,7 +12,7 @@ import { Empty, Field, Loading, Notice, PageHeader, Panel, TodayTile, inputClass
 import { useLoad } from './opsUi.jsx';
 import TaskLibrary from './TaskLibrary.jsx';
 
-const TAG_TONE = { 'Checked by system': 'teal', 'Proof saved': 'green', Verified: 'green', 'Spot check pending': 'amber', 'Failed check': 'danger' };
+const TAG_TONE = { 'Checked by system': 'teal', Done: 'green', 'Proof saved': 'green', Verified: 'green', 'Spot check pending': 'amber', 'Failed check': 'danger' };
 const pctOf = (c) => (c && c.total ? Math.round((c.done / c.total) * 100) : 0);
 
 function TaskRow({ task, canTick, onOpen, onUntick }) {
@@ -32,7 +32,7 @@ function TaskRow({ task, canTick, onOpen, onUntick }) {
           <span>{task.group}</span>
           {task.tag && <Badge tone={TAG_TONE[task.tag] || 'default'}>{task.tag}</Badge>}
           {task.auto && !task.connected && <span className="text-[#7C5B2E]">System check not connected yet: tick with a note</span>}
-          {task.tick?.proof && task.tick.proofType !== 'system' && <span className="max-w-full truncate">Proof: {task.tick.proof}</span>}
+          {task.tick?.proof && task.tick.proofType !== 'system' && <span className="max-w-full truncate">Note: {task.tick.proof}</span>}
           {task.tick?.hasFile && <a href="#" onClick={(event) => { event.preventDefault(); event.stopPropagation(); openFile(task.tick.id); }} className="inline-flex items-center gap-1 font-semibold text-sage hover:text-charcoal"><Paperclip size={11} />{task.tick.fileName || 'File'}</a>}
           {failed && task.tick.verifyNote && <span className="text-[#9F1D1D]">Check failed: {task.tick.verifyNote}</span>}
         </span>
@@ -65,7 +65,7 @@ function Checklist({ title, tasks, counts, canTick, onOpen, onUntick }) {
   );
 }
 
-// My Day: the HR team's recurring checklist (daily, weekly, monthly) with proof of work, delegated tasks and the
+// My Day: the HR team's recurring checklist (daily, weekly, monthly), ticked with an optional note, delegated tasks and the
 // end-of-day report. The HR Admin and the Super Admin also see the whole team and can open anyone's day.
 export default function MyDay() {
   const [person, setPerson] = useState('');
@@ -86,16 +86,15 @@ export default function MyDay() {
     event.preventDefault();
     const body = new FormData();
     body.append('task', proof.task.id);
-    body.append('value', proof.value || '');
-    if (proof.file) body.append('file', proof.file);
-    if (await run(() => api.post('/hr/ops/my-day/ticks', body), ({ data: r }) => (r.spotCheck ? `Ticked. It goes for a spot check (${r.spotCheck.toLowerCase()}).` : 'Ticked.'))) setProof(null);
+    body.append('note', proof.value || '');
+    if (await run(() => api.post('/hr/ops/my-day/ticks', body), 'Done.')) setProof(null);
   };
   const quickTick = (task) => {
-    if (task.proof === 'none') run(() => { const body = new FormData(); body.append('task', task.id); return api.post('/hr/ops/my-day/ticks', body); }, 'Ticked.');
-    else { setFormError(''); setProof({ task, value: '', file: null }); }
+    // Tick with an optional note (no proof is asked).
+    setFormError(''); setProof({ task, value: '' });
   };
   const untick = (task) => {
-    if (!window.confirm(`Untick "${task.text.slice(0, 80)}"? Its proof is removed.`)) return;
+    if (!window.confirm(`Untick "${task.text.slice(0, 80)}"? Its note is removed.`)) return;
     run(() => api.delete(`/hr/ops/my-day/ticks/${task.id}`), 'Unticked.');
   };
 
@@ -209,31 +208,17 @@ export default function MyDay() {
         </Panel>
       </div>
 
-      <p className="text-xs text-charcoal/50">Floor rounds and surprise checks are on <Link to={HR_PAGES.rounds} className="font-semibold text-sage hover:text-charcoal">Floor Rounds &amp; Checks</Link>. A share of ticks, and every burst of quick ticks, go to the HR Admin for a spot check.</p>
+      <p className="text-xs text-charcoal/50">Floor rounds and surprise checks are on <Link to={HR_PAGES.rounds} className="font-semibold text-sage hover:text-charcoal">Floor Rounds &amp; Checks</Link>. The HR Admin sees each person's checklist in HR Team Work.</p>
 
-      <Modal open={Boolean(proof)} onClose={() => !busy && setProof(null)} title="Proof of work">
+      <Modal open={Boolean(proof)} onClose={() => !busy && setProof(null)} title="Mark as done">
         {proof && (
           <form onSubmit={tick} className="space-y-4">
             <p className="text-sm text-charcoal">{proof.task.text}</p>
-            {proof.task.proof === 'file' ? (
-              <>
-                <Field label={proof.task.prompt} required><input className={inputClass} type="file" accept="image/*,application/pdf,.doc,.docx" required onChange={(event) => setProof({ ...proof, file: event.target.files?.[0] || null })} /></Field>
-                <Field label="Note (optional)"><input className={inputClass} maxLength={300} value={proof.value} onChange={(event) => setProof({ ...proof, value: event.target.value })} /></Field>
-              </>
-            ) : (
-              <Field label={proof.task.prompt} required>
-                {proof.task.proof === 'number'
-                  ? <input className={inputClass} type="number" min={1} required value={proof.value} onChange={(event) => setProof({ ...proof, value: event.target.value })} autoFocus />
-                  : proof.task.proof === 'link'
-                    ? <input className={inputClass} type="url" required placeholder="https://" value={proof.value} onChange={(event) => setProof({ ...proof, value: event.target.value })} autoFocus />
-                    : <textarea className={`${inputClass} min-h-[96px]`} required value={proof.value} onChange={(event) => setProof({ ...proof, value: event.target.value })} autoFocus />}
-              </Field>
-            )}
-            <p className="flex items-start gap-2 text-[12px] text-charcoal/60"><AlertTriangle size={13} className="mt-0.5 shrink-0" />Empty or vague proof is refused. Some ticks are checked against the real work.</p>
+            <Field label="Note (optional)" hint="Anything worth knowing about it. You can leave it empty."><textarea className={`${inputClass} min-h-[80px]`} maxLength={300} value={proof.value} onChange={(event) => setProof({ ...proof, value: event.target.value })} autoFocus /></Field>
             {formError && <Notice tone="error">{formError}</Notice>}
             <div className="flex justify-end gap-2 border-t border-cardline pt-4">
               <Button variant="outline" onClick={() => setProof(null)} disabled={busy}>Cancel</Button>
-              <Button type="submit" disabled={busy}>{busy ? 'Saving...' : 'Tick with this proof'}</Button>
+              <Button type="submit" disabled={busy}>{busy ? 'Saving...' : 'Mark done'}</Button>
             </div>
           </form>
         )}

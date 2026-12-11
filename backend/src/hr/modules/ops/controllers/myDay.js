@@ -19,8 +19,9 @@ const meAsMember = (req) => ({ id: String(req.user._id), name: req.user.name, ro
 // What a tick shows beside the task.
 const tagOf = (task, tick, connected) => {
   if (task.auto && connected) return 'Checked by system';
-  if (!tick) return PROOF_TYPES[task.proof]?.tag || '';
-  return { auto: 'Proof saved', system: 'Checked by system', pending: 'Spot check pending', pass: 'Verified', fail: 'Failed check' }[tick.verdict] || '';
+  // No proof is asked any more: an unticked task carries no tag.
+  if (!tick) return '';
+  return { auto: 'Done', system: 'Checked by system', pending: 'Spot check pending', pass: 'Verified', fail: 'Failed check' }[tick.verdict] || '';
 };
 const tickView = (tick) => (tick ? {
   id: String(tick._id), verdict: tick.verdict, proofType: tick.proofType, proof: tick.proof, hasFile: Boolean(tick.file), fileName: tick.fileName,
@@ -119,26 +120,23 @@ const tick = asyncHandler(async (req, res) => {
   const task = await HrOpsTask.findOne({ _id: req.body.task, active: true }).lean();
   if (!task || task.forLevel !== level) return fail(res, 404, 'This task is not on your list');
   const ctx = await context();
-  let proofType = task.proof;
+  // No proof of work is asked any more (asked 2026-12-11): a tick is just done, with no spot check.
   if (task.auto) {
     const evidence = await S.evidenceFor({ userId: String(req.user._id), from: ctx.day, to: ctx.day, settings: ctx.settings, config: ctx.config, now: ctx.day, nowMin: ctx.nowMin });
     const connected = (await S.autoCheckToday(task.auto, { userId: String(req.user._id), settings: ctx.settings, config: ctx.config, day: ctx.day, nowMin: ctx.nowMin, evidence })) !== null;
     if (connected) return fail(res, 400, 'This task ticks itself when the system sees the work done.');
-    proofType = 'note';
   }
-  const { value, error } = R.checkProof(proofType, req.body?.value, Boolean(req.file));
-  if (error) return fail(res, 400, error);
   const period = R.periodKey(task.freq, ctx.day);
   const existing = await HrOpsTick.findOne({ task: task._id, user: req.user._id, period });
   if (existing && !existing.undone) return fail(res, 400, 'This task is already ticked');
 
-  const recentTicks = await HrOpsTick.countDocuments({ user: req.user._id, verdict: { $ne: 'system' }, at: { $gte: new Date(Date.now() - R.BURST_SECONDS * 1000) } });
-  const config = ctx.config;
-  const why = R.spotCheckReason({ recentTicks, verifyPct: config.verifyPct });
+  // An optional note with the tick (asked 2026-12-11: "tick mark karke bas note, note required nahi").
+  const why = '';
+  const note = input.text(req.body?.note ?? req.body?.value, 300);
   const fields = {
-    taskText: task.text, userName: req.user.name, day: ctx.day, at: new Date(), proofType, proof: value,
-    file: req.file ? storedPath('proofs', req.file) : '', fileName: req.file ? input.text(req.file.originalname, 120) : '',
-    verdict: why ? 'pending' : 'auto', why, burst: why.startsWith('Several'), verifiedByName: '', verifiedBy: null, verifiedAt: null, verifyNote: '', undone: false,
+    taskText: task.text, userName: req.user.name, day: ctx.day, at: new Date(), proofType: note ? 'note' : 'none', proof: note,
+    file: '', fileName: '',
+    verdict: 'auto', why, burst: false, verifiedByName: '', verifiedBy: null, verifiedAt: null, verifyNote: '', undone: false,
   };
   const saved = existing ? Object.assign(existing, fields) : new HrOpsTick({ task: task._id, user: req.user._id, period, ...fields });
   await saved.save();

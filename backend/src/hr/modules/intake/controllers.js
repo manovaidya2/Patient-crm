@@ -231,6 +231,8 @@ const updatePost = asyncHandler(async (req, res) => {
 const createAd = asyncHandler(async (req, res) => {
   const { value, error } = R.readAd(req.body, { creating: true });
   if (error) return fail(res, 400, error);
+  // A paid ad goes live only after the HR Admin / Super Admin approves its budget (Approvals).
+  if (!isHrAdminLevel(req.hr.level)) value.status = 'Planned';
   const doc = await HrHiringAd.create({ ...value, createdByName: by(req), updatedByName: by(req) });
   logActivity(req, { area: 'posts', action: 'Hiring ad added', text: `Meta hiring ad: ${doc.role} (${doc.status})`, refType: 'ad', refId: doc._id });
   res.status(201).json({ success: true, id: String(doc._id) });
@@ -242,6 +244,7 @@ const updateAd = asyncHandler(async (req, res) => {
   const { value, error } = R.readAd(req.body);
   if (error) return fail(res, 400, error);
   if (!Object.keys(value).length) return fail(res, 400, 'Nothing to save');
+  if (value.status === 'Live' && doc.status === 'Planned' && !isHrAdminLevel(req.hr.level)) return fail(res, 403, 'A planned ad goes live when the HR Admin approves its budget (Approvals).');
   doc.set({ ...value, updatedByName: by(req) });
   await doc.save();
   logActivity(req, { area: 'posts', action: 'Hiring ad edited', text: `Meta hiring ad: ${doc.role} (${doc.status})`, refType: 'ad', refId: doc._id });
@@ -483,7 +486,20 @@ const setDoNotHire = asyncHandler(async (req, res) => {
   res.json({ success: true, candidate: await detailOf(doc) });
 });
 
+// @route POST /api/hr/intake/ads/:id/approve | reject   (HR Admin / Super Admin)  { note }
+const decideAd = (approve) => asyncHandler(async (req, res) => {
+  const doc = valid(req.params.id) ? await HrHiringAd.findById(req.params.id) : null;
+  if (!doc) return fail(res, 404, 'This hiring ad was not found');
+  if (doc.status !== 'Planned') return fail(res, 400, `This ad is already ${doc.status}`);
+  const note = input.text(req.body?.note, 300);
+  doc.set({ status: approve ? 'Live' : 'Done', notes: note ? `${doc.notes ? `${doc.notes}\n` : ''}${approve ? 'Approved' : 'Not approved'}: ${note}` : doc.notes, updatedByName: by(req) });
+  await doc.save();
+  logActivity(req, { area: 'posts', action: approve ? 'Ad approved' : 'Ad rejected', text: `Hiring ad ${doc.role} (₹${doc.dailyBudget || 0} a day): ${approve ? 'approved, now Live' : 'not approved'}${note ? ` - ${note}` : ''}`, refType: 'ad', refId: doc._id });
+  res.json({ success: true });
+});
+
 module.exports = {
+  approveAd: decideAd(true), rejectAd: decideAd(false),
   changeStage, setDoNotHire,
   meta, listRequests, createRequest, updateRequest, approveRequest, cancelRequest, listJds, createJd, updateJd,
   listPosts, createPost, updatePost, createAd, updateAd,

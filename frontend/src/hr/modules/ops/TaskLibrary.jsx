@@ -45,7 +45,7 @@ export default function TaskLibrary({ onClose }) {
                 <span className="min-w-0 flex-1">
                   <span className="block text-[13px] text-charcoal">{t.text}</span>
                   <span className="mt-1 flex flex-wrap gap-1.5 text-[11.5px] text-charcoal/55">
-                    {FREQ[t.freq]} · {t.group} · {t.auto ? <Badge tone="teal">Checked by system</Badge> : data.proofTypes[t.proof]?.name}
+                    {FREQ[t.freq]} · {t.group}{t.auto ? <> · <Badge tone="teal">Checked by system</Badge></> : null}
                     {!t.active && <Badge tone="inactive">Switched off</Badge>}
                   </span>
                 </span>
@@ -64,10 +64,9 @@ export default function TaskLibrary({ onClose }) {
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="How often"><select className={inputClass} value={form.freq} onChange={(event) => setForm({ ...form, freq: event.target.value })}>{Object.entries(FREQ).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
             <Field label="Who does it"><select className={inputClass} value={form.forLevel} onChange={(event) => setForm({ ...form, forLevel: event.target.value })}>{Object.entries(LEVEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
-            {!form.auto && <Field label="Proof asked when ticking"><select className={inputClass} value={form.proof} onChange={(event) => setForm({ ...form, proof: event.target.value })}>{Object.entries(data.proofTypes).map(([k, v]) => <option key={k} value={k}>{v.name}</option>)}</select></Field>}
             <Field label="Group or time block"><input className={inputClass} maxLength={60} value={form.group} onChange={(event) => setForm({ ...form, group: event.target.value })} placeholder="General" /></Field>
           </div>
-          {form.auto && <Notice>This task ticks itself when the system sees the work done, so it never asks for proof.</Notice>}
+          {form.auto && <Notice>This task ticks itself when the system sees the work done, so it cannot be ticked by hand.</Notice>}
           <div className="flex justify-end gap-2 border-t border-cardline pt-4">
             <Button variant="outline" onClick={() => setForm(null)} disabled={busy}>Back</Button>
             <Button type="submit" disabled={busy}>{busy ? 'Saving...' : 'Save task'}</Button>

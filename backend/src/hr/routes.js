@@ -23,6 +23,11 @@ router.get('/dashboard', core.dashboard);
 router.get('/control-room', hrAdminOnly, core.controlRoom);
 router.get('/reports', hrAdminOnly, core.reports);
 router.get('/documents', core.documentsMatrix);
+// The HR Admin's own pages (Admin panel).
+const admin = require('./controllers/adminController');
+router.get('/admin/approvals', hrAdminOnly, admin.approvals);
+router.get('/admin/team-work', hrAdminOnly, admin.teamWork);
+router.get('/admin/hiring', hrAdminOnly, admin.hiring);
 
 // Employees: the logins of every connected system (fetched live) + staff without a login.
 router.route('/employees').get(listEmployees).post(createEmployee);
