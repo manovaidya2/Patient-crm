@@ -13,6 +13,9 @@ import { DecisionBadge, InterviewerInput, ReportModal, ScheduleModal, ScoreChip,
 import { roundForStage } from './scoring.js';
 import KitsTab from './KitsTab.jsx';
 
+// The interview invitation letter for a candidate (Letters & Templates fills their details).
+const invitePath = (candidateId) => `${HR_PAGES.letters}?tab=gen&template=interview-invitation&candidate=${candidateId}`;
+
 const STATUS_TONE = { Scheduled: 'teal', Done: 'green', 'No-show': 'danger', Rescheduled: 'amber', Cancelled: 'inactive' };
 const conductPath = (id) => `${HR_PAGES.interviews}/${id}/conduct`;
 const candidatePath = (id) => `${HR_PAGES.candidates}/${id}`;
@@ -119,6 +122,7 @@ function ScheduleTab({ data, onEdit, openSchedule }) {
             <span className="flex justify-end gap-1.5">
               {['Scheduled', 'Rescheduled'].includes(iv.status) && !iv.scorecardId && <Link to={conductPath(iv.id)}><Button size="sm" variant={iv.isToday || iv.notMarked ? 'orange' : 'outline'}>Conduct</Button></Link>}
               {iv.scorecardId && <Link to={conductPath(iv.id)}><Button size="sm" variant="outline">Scorecard</Button></Link>}
+              {['Scheduled', 'Rescheduled'].includes(iv.status) && !iv.scorecardId && <Link to={invitePath(iv.candidateId)} title="Interview invitation letter"><Button size="sm" variant="ghost"><FileText size={13} />Invite</Button></Link>}
               {!iv.scorecardId && <Button size="sm" variant="ghost" onClick={() => onEdit(iv)} aria-label={`Edit interview of ${iv.candidateName}`}><Pencil size={13} /></Button>}
             </span>
           ) },
@@ -230,6 +234,7 @@ export default function Interviews() {
   const [report, setReport] = useState('');
   const [card, setCard] = useState('');
   const [notice, setNotice] = useState('');
+  const [invite, setInvite] = useState(''); // candidate id of the interview just scheduled
 
   const load = useCallback(() => api.get('/hr/interviews/overview', { skipCache: true })
     .then(({ data: body }) => setData(body))
@@ -257,7 +262,7 @@ export default function Interviews() {
         actions={<Button onClick={() => setSchedule({ candidate: '' })}><CalendarPlus size={15} />Schedule interview</Button>}>
         Common and position questions with an answer guide, a live score and a decision that moves the candidate.
       </PageHeader>
-      {notice && <Notice tone="good">{notice}</Notice>}
+      {notice && <Notice tone="good" action={invite ? <Link to={invitePath(invite)}><Button size="sm" variant="outline"><FileText size={13} />Invitation letter</Button></Link> : null}>{notice}</Notice>}
       <Tabs value={tab} onChange={setTab} tabs={TABS.map(([key, label]) => ({ key, label, count: key === 'schedule' ? counts.schedule : key === 'score' ? data.scorecards.length : 0, alert: key === 'schedule' && counts.alert }))} />
 
       {tab === 'tool' && <StartTab data={data} onStarted={(id) => navigate(conductPath(id))} openSchedule={(candidate) => setSchedule({ candidate })} />}
@@ -270,7 +275,7 @@ export default function Interviews() {
       {schedule && (
         <ScheduleModal candidates={data.candidates} interview={schedule.interview || null} preset={{ candidate: schedule.candidate }}
           onClose={() => setSchedule(null)}
-          onSaved={(iv) => { setSchedule(null); setNotice(schedule.interview ? 'Interview updated.' : `Interview scheduled: ${iv.candidateName}, ${iv.round}, ${when(iv)}. Send the invitation from Letters & Templates.`); if (!schedule.interview) setTab('schedule'); load(); }} />
+          onSaved={(iv) => { setSchedule(null); setInvite(schedule.interview ? '' : iv.candidateId || ''); setNotice(schedule.interview ? 'Interview updated.' : `Interview scheduled: ${iv.candidateName}, ${iv.round}, ${when(iv)}. Send the invitation letter.`); if (!schedule.interview) setTab('schedule'); load(); }} />
       )}
       {report && <ReportModal candidateId={report} rules={data.rules} onClose={() => setReport('')} />}
       {card && <ScorecardModal id={card} rules={data.rules} onClose={() => setCard('')} />}

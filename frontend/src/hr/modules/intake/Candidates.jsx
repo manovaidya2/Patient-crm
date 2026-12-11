@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Phone, Plus, Search, UsersRound, X } from 'lucide-react';
 import api from '../../../api/axios.js';
@@ -13,8 +13,21 @@ import { CallForm, CandidateForm, FollowUpPill, StagePill, useIntakeMeta, useLoa
 const CLOSED = ['Joined (TRP)', 'Rejected', 'Dropped'];
 const detailPath = (id) => `${HR_PAGES.candidates}/${id}`;
 
+// The total interview score of a candidate (all rounds), coloured by the Advance / Hold bars of HR Settings.
+function ScoreBadge({ pct, bars }) {
+  if (pct == null) return null;
+  const tone = pct >= (bars?.advance ?? 75) ? 'bg-[#E6F2EA] text-[#1F6B41]' : pct >= (bars?.hold ?? 60) ? 'bg-[#FBF0DC] text-[#7C5B2E]' : 'bg-[#FDE2E1] text-[#9F1D1D]';
+  return <span title="Interview score, all rounds" className={`inline-flex rounded-md px-1.5 py-0.5 text-[11px] font-bold tabular-nums ${tone}`}>{pct}%</span>;
+}
+// Interview scores from the Interviews page (empty when it cannot be read).
+function useScores() {
+  const [data, setData] = useState({ scores: {} });
+  useEffect(() => { let live = true; api.get('/hr/interviews/scores', { skipCache: true }).then(({ data: body }) => { if (live) setData(body); }).catch(() => {}); return () => { live = false; }; }, []);
+  return data;
+}
+
 // The kanban of the nine main stages (sample: Pipeline).
-function Pipeline({ candidates, today, busy, onMove, onCall }) {
+function Pipeline({ candidates, today, busy, onMove, onCall, scores }) {
   const others = ['Hold', 'Rejected', 'Dropped'].map((stage) => `${stage} ${candidates.filter((c) => c.stage === stage).length}`).join(' · ');
   return (
     <div className="space-y-3">
@@ -30,7 +43,7 @@ function Pipeline({ candidates, today, busy, onMove, onCall }) {
                 <div className="flex max-h-[60vh] flex-col gap-2 overflow-y-auto p-2">
                   {list.map((c) => (
                     <article key={c.id} className="rounded-lg border border-[#E8DFCB] bg-white p-2.5 shadow-card">
-                      <Link to={detailPath(c.id)} className="block truncate text-[13px] font-bold text-charcoal hover:text-teal-700">{c.name}</Link>
+                      <div className="flex items-center justify-between gap-1.5"><Link to={detailPath(c.id)} className="min-w-0 truncate text-[13px] font-bold text-charcoal hover:text-teal-700">{c.name}</Link><ScoreBadge pct={scores?.scores?.[c.id]} bars={scores} /></div>
                       <p className="truncate text-[11.5px] text-charcoal/60">{[c.role || c.roleFamilyName, `${c.experienceYears || 0} yrs`, c.source].filter(Boolean).join(' · ')}</p>
                       {c.nextFollowUp && !CLOSED.includes(c.stage) && <div className="mt-1.5"><FollowUpPill day={c.nextFollowUp} today={today} label="Follow up " /></div>}
                       <div className="mt-2 flex items-center gap-1">
@@ -53,7 +66,7 @@ function Pipeline({ candidates, today, busy, onMove, onCall }) {
 }
 
 // Every candidate, searchable (sample: All candidates).
-function AllCandidates({ candidates, today, filterBy, onClearFilter }) {
+function AllCandidates({ candidates, today, filterBy, onClearFilter, scores }) {
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [family, setFamily] = useState('');
@@ -76,6 +89,7 @@ function AllCandidates({ candidates, today, filterBy, onClearFilter }) {
     { key: 'role', label: 'Position', render: (c) => c.role || c.roleFamilyName },
     { key: 'stage', label: 'Stage', render: (c) => <StagePill stage={c.stage} /> },
     { key: 'nextFollowUp', label: 'Next follow-up', render: (c) => (c.nextFollowUp && !CLOSED.includes(c.stage) ? <FollowUpPill day={c.nextFollowUp} today={today} /> : '—') },
+    { key: 'score', label: 'Interview', render: (c) => (scores?.scores?.[c.id] != null ? <ScoreBadge pct={scores.scores[c.id]} bars={scores} /> : '—') },
     { key: 'experienceYears', label: 'Experience', render: (c) => `${c.experienceYears || 0} yrs` },
     { key: 'source', label: 'Source' },
     { key: 'addedOn', label: 'Added', render: (c) => formatDay(String(c.addedOn || '').slice(0, 10)) },
@@ -154,6 +168,7 @@ export default function Candidates() {
   const navigate = useNavigate();
   const meta = useIntakeMeta();
   const { data, error, reload } = useLoad('/hr/intake/candidates');
+  const scores = useScores();
   const requestFilter = params.get('request') || '';
   const postFilter = params.get('post') || '';
   const tab = TAB_KEYS.includes(params.get('tab')) ? params.get('tab') : (requestFilter || postFilter) && params.get('new') !== '1' ? 'all' : 'pipeline';
@@ -190,8 +205,8 @@ export default function Candidates() {
       <Tabs tabs={[{ key: 'pipeline', label: 'Pipeline' }, { key: 'all', label: 'All candidates', count: candidates.length }, { key: 'followups', label: 'Follow-ups', count: dueCount, alert: dueCount > 0 }, { key: 'calls', label: 'Call log' }]} value={tab} onChange={setTab} />
       {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
       {!data && <Loading>Loading candidates...</Loading>}
-      {data && tab === 'pipeline' && <Pipeline candidates={candidates} today={data.today} busy={busy} onMove={move} onCall={setCalling} />}
-      {data && tab === 'all' && <AllCandidates key={`${requestFilter}-${postFilter}`} candidates={filtered} today={data.today} filterBy={filterName} onClearFilter={() => navigate('?tab=all', { replace: true })} />}
+      {data && tab === 'pipeline' && <Pipeline candidates={candidates} today={data.today} busy={busy} onMove={move} onCall={setCalling} scores={scores} />}
+      {data && tab === 'all' && <AllCandidates key={`${requestFilter}-${postFilter}`} candidates={filtered} today={data.today} filterBy={filterName} onClearFilter={() => navigate('?tab=all', { replace: true })} scores={scores} />}
       {data && tab === 'followups' && <FollowUps followUps={data.followUps} today={data.today} onCall={setCalling} />}
       {data && tab === 'calls' && <CallLog calls={data.calls} total={data.callsTotal} callsToday={data.callsToday} />}
 

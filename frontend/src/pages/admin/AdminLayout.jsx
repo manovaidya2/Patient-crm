@@ -17,6 +17,8 @@ import PageBack from '../../components/PageBack.jsx';
 import VoiceTyping from '../../components/VoiceTyping.jsx';
 import { TeamPendingButton } from '../../components/TeamPending.jsx';
 import BrandLogo from '../../components/BrandLogo.jsx';
+// Start day / End day (the HR system's; hidden for the Super Admin and when HR is switched off).
+import DayClock from '../../hr/components/DayClock.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { prefetchGet } from '../../api/axios.js';
 import { markNavigation } from '../../api/scheduler.js';
@@ -155,7 +157,9 @@ const AdminLayout = () => {
         {user?.role === ROLES.ASSISTANT_DOCTOR && <CareCallReminders />}
         {/* Team Chat alarm: a member rang this person for something important. */}
         {user && <ChatAlarmSiren user={user} />}
-        <div className="hidden md:flex justify-end gap-2 px-8 pt-3 -mb-5">{isAdminLike(user) && <TeamPendingButton />}<ReminderBell /></div>
+        <div className="hidden md:flex justify-end gap-2 px-8 pt-3 -mb-5"><DayClock />{isAdminLike(user) && <TeamPendingButton />}<ReminderBell /></div>
+        {/* Phone: the day button under the top bar. */}
+        <div className="flex justify-center px-3 pt-2 md:hidden"><DayClock /></div>
         <main className="app-content min-w-0 w-full flex-1 p-3 pb-28 sm:p-8 sm:pb-28 md:pb-8">
           {onHome && <PendingWork />}
           {/* Control Room (home of the Admin, Manager and Doctor), below "Your pending work": everything waiting on the

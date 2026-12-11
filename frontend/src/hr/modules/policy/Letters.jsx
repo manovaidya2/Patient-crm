@@ -23,7 +23,9 @@ const LOCKED = ['name', 'designation'];
 function Generator({ templates, params, onIssued }) {
   const live = templates.filter((t) => t.isActive);
   const [templateId, setTemplateId] = useState(() => live.find((t) => t.key === params.get('template') || t.id === params.get('template'))?.id || live[0]?.id || '');
-  const [kind, setKind] = useState(params.get('candidate') ? 'candidate' : 'employee');
+  const [kind, setKind] = useState(params.get('candidate') || params.get('offer') ? 'candidate' : 'employee');
+  // A letter for an offer (from Final Round & Offers): its candidate, with the offer's salary and joining date.
+  const [offerId, setOfferId] = useState(params.get('offer') || '');
   const [personId, setPersonId] = useState(params.get('person') || '');
   const [candidateId, setCandidateId] = useState(params.get('candidate') || '');
   const [candidates, setCandidates] = useState([]);
@@ -36,22 +38,22 @@ function Generator({ templates, params, onIssued }) {
   const template = live.find((t) => t.id === templateId);
 
   useEffect(() => { api.get('/hr/policy/letters/candidates', { skipCache: true }).then(({ data }) => setCandidates(data.candidates || [])).catch(() => setCandidates([])); }, []);
-  const who = kind === 'employee' ? personId : candidateId;
+  const who = kind === 'employee' ? personId : offerId || candidateId;
   useEffect(() => {
     setAuto({}); setContextError('');
     if (!who) return;
-    const query = kind === 'employee' ? `personId=${who}` : `candidateId=${who}`;
-    api.get(`/hr/policy/letters/context?${query}`, { skipCache: true }).then(({ data }) => setAuto(data.auto || {})).catch((err) => setContextError(errorText(err, 'Could not read this person\'s details')));
-  }, [kind, who]);
+    const query = kind === 'employee' ? `personId=${who}` : offerId ? `offerId=${offerId}` : `candidateId=${who}`;
+    api.get(`/hr/policy/letters/context?${query}`, { skipCache: true }).then(({ data }) => { setAuto(data.auto || {}); if (offerId && data.candidateId) setCandidateId(data.candidateId); }).catch((err) => setContextError(errorText(err, 'Could not read this person\'s details')));
+  }, [kind, who, offerId]);
 
   const fields = fieldsOf(template);
-  const values = { ...auto, ...Object.fromEntries(Object.entries(typed).filter(([, v]) => v !== '')) , ...(auto.name ? { name: auto.name } : {}) };
+  const values = { ...auto, ...Object.fromEntries(Object.entries(typed).filter(([, v]) => v !== '')), ...(auto.name ? { name: auto.name } : {}) };
   const subject = fill(template?.subject, values);
   const body = fill(template?.body, values);
   const missing = fields.filter((f) => !values[f]);
   const grouped = useMemo(() => live.reduce((map, t) => ({ ...map, [t.category]: [...(map[t.category] || []), t] }), {}), [live]);
 
-  const issue = () => run(() => api.post('/hr/policy/letters', { templateId, ...(kind === 'employee' ? { personId } : { candidateId }), values: typed, sentBy }), (data) => {
+  const issue = () => run(() => api.post('/hr/policy/letters', { templateId, ...(kind === 'employee' ? { personId } : offerId ? { offerId } : { candidateId }), values: typed, sentBy }), (data) => {
     setNotice(`"${data.letter.templateName}" issued to ${data.letter.personName} and kept in Issued letters.`); onIssued();
   });
 
@@ -72,7 +74,7 @@ function Generator({ templates, params, onIssued }) {
           </div>
           <Field label="For">
             {kind === 'employee' ? <PersonSelect value={personId} onChange={(id) => { setPersonId(id); setNotice(''); }} placeholder="Choose the employee" />
-              : <select className={inputClass} value={candidateId} onChange={(e) => { setCandidateId(e.target.value); setNotice(''); }}><option value="">Choose the candidate</option>{candidates.map((c) => <option key={c.id} value={c.id}>{c.name} · {c.role || 'No role'} · {c.stage}</option>)}</select>}
+              : <select className={inputClass} value={candidateId} onChange={(e) => { setCandidateId(e.target.value); setOfferId(''); setNotice(''); }}><option value="">Choose the candidate</option>{candidates.map((c) => <option key={c.id} value={c.id}>{c.name} · {c.role || 'No role'} · {c.stage}</option>)}</select>}
           </Field>
           {contextError && <Notice tone="error">{contextError}</Notice>}
           {fields.length > 0 && (

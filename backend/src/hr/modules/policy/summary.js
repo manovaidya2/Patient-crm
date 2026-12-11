@@ -17,7 +17,7 @@ const approvals = async () => {
   return waiting.map((x) => ({
     kind: 'fnf', id: String(x._id), title: `Full and final: ${x.personName}`,
     detail: `Net ${x.fnf?.result?.net < 0 ? 'minus ' : ''}Rs ${Math.abs(x.fnf?.result?.net || 0).toLocaleString('en-IN')} · last working day ${x.lastWorkingDay || 'not set'} · sent by ${x.fnf?.submittedByName || 'HR'}`,
-    link: `${page('exits')}?case=${x._id}`, approvePath: `/hr/policy/exits/${x._id}/fnf/approve`, rejectPath: `/hr/policy/exits/${x._id}/fnf/reject`,
+    link: `${page('exits')}?exit=${x._id}`, approvePath: `/hr/policy/exits/${x._id}/fnf/approve`, rejectPath: `/hr/policy/exits/${x._id}/fnf/reject`,
   }));
 };
 
@@ -33,8 +33,8 @@ const inbox = async (args = {}) => {
     HrGrievance.find({ status: { $nin: CLOSED_GRIEVANCE } }).select('date resolveBy restricted type').lean(),
     HrPolicy.find({ isActive: { $ne: false } }).select('version').lean(),
   ]);
-  received.forEach((x) => items.push({ tone: 'bad', text: `Acknowledge the resignation of ${x.personName} (received ${x.resignationDate})`, link: `${page('exits')}?case=${x._id}` }));
-  ending.forEach((x) => items.push({ tone: 'warn', text: `${x.personName}: last working day ${x.lastWorkingDay === day ? 'today' : x.lastWorkingDay}. Handover, assets and access.`, link: `${page('exits')}?case=${x._id}` }));
+  received.forEach((x) => items.push({ tone: 'bad', text: `Acknowledge the resignation of ${x.personName} (received ${x.resignationDate})`, link: `${page('exits')}?exit=${x._id}` }));
+  ending.forEach((x) => items.push({ tone: 'warn', text: `${x.personName}: last working day ${x.lastWorkingDay === day ? 'today' : x.lastWorkingDay}. Handover, assets and access.`, link: `${page('exits')}?exit=${x._id}` }));
   const late = grievances.filter((g) => (g.resolveBy && g.resolveBy < day) || (g.date && daysBetween(g.date, day) > 7));
   if (late.length) items.push({ tone: 'bad', text: `${late.length} grievance case${late.length === 1 ? '' : 's'} past the resolve-by date or open over 7 days`, link: page('grievances') });
   if (policies.length) {
@@ -73,7 +73,7 @@ const forEmployee = async (profileId) => {
   });
   if (exitCase) {
     sections.push({
-      key: 'exit', title: 'Exit', link: `${page('exits')}?case=${exitCase._id}`,
+      key: 'exit', title: 'Exit', link: `${page('exits')}?exit=${exitCase._id}`,
       rows: [
         { label: 'Step', value: exitCase.outcome === 'withdrawn' ? 'Withdrawn' : exitCase.status, tone: exitCase.status === 'Closed' ? '' : 'warn' },
         { label: 'Resignation received', value: exitCase.resignationDate || '' },
@@ -91,4 +91,33 @@ const forEmployee = async (profileId) => {
   return { sections };
 };
 
-module.exports = { journey, approvals, inbox, forEmployee };
+// Today tiles: open grievances and those past their resolve-by date.
+const todayCounts = async (args = {}) => {
+  const day = args.today || today();
+  const [openGrievances, grievancesPastDue] = await Promise.all([
+    HrGrievance.countDocuments({ status: { $nin: CLOSED_GRIEVANCE } }),
+    HrGrievance.countDocuments({ status: { $nin: CLOSED_GRIEVANCE }, resolveBy: { $gt: '', $lt: day } }),
+  ]);
+  return { openGrievances, grievancesPastDue };
+};
+
+// Reports: % of (working people x policies in use) acknowledged (null when there is nothing to count), open grievances.
+const analytics = async () => {
+  const [policies, openGrievances] = await Promise.all([HrPolicy.find({ isActive: { $ne: false } }).select('version').lean(), HrGrievance.countDocuments({ status: { $nin: CLOSED_GRIEVANCE } })]);
+  let policiesAcknowledged = null;
+  try {
+    const { workingPeople } = require('../../services/people');
+    const people = await workingPeople();
+    const slots = people.length * policies.length;
+    if (slots) {
+      const current = new Map(policies.map((p) => [String(p._id), p.version]));
+      const ids = new Set(people.filter((p) => p.profileId).map((p) => p.profileId));
+      const acks = await HrPolicyAck.find({ policy: { $in: policies.map((p) => p._id) } }).select('policy employee version').lean();
+      const done = acks.filter((a) => current.get(String(a.policy)) === a.version && ids.has(String(a.employee))).length;
+      policiesAcknowledged = Math.round((done / slots) * 100);
+    }
+  } catch (error) { policiesAcknowledged = null; }
+  return { policiesAcknowledged, openGrievances };
+};
+
+module.exports = { journey, approvals, inbox, forEmployee, today: todayCounts, analytics };

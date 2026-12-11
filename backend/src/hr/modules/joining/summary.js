@@ -76,10 +76,10 @@ const approvals = async (args) => {
     const rec = growth.get(p.profileId)?.recommendation;
     if (!rec) return;
     if (rec.label === 'Increment review now' && !setAside.has(`${p.profileId}|increment_review`) && !hasProposal.has(p.profileId)) {
-      list.push({ kind: 'increment_review', id: p.profileId, title: `Increment review: ${p.name}`, detail: rec.reason, link: `${PAGE}/performance?tab=increments`, rejectPath: `/hr/joining/performance/reviews/increment/${p.id}/dismiss` });
+      list.push({ kind: 'increment', id: p.profileId, title: `Increment review: ${p.name}`, detail: rec.reason, link: `${PAGE}/performance?tab=increments`, rejectPath: `/hr/joining/performance/reviews/increment/${p.id}/dismiss` });
     }
     if (rec.label === 'Consider a PIP' && !setAside.has(`${p.profileId}|pip_concern`)) {
-      list.push({ kind: 'pip_concern', id: p.profileId, title: `Performance concern: ${p.name}`, detail: `${rec.reason}. Approve to start a ${settings.pipDays}-day PIP.`, link: `${PAGE}/performance?tab=scores`, approvePath: `/hr/joining/performance/concerns/${p.id}/approve`, rejectPath: `/hr/joining/performance/reviews/concern/${p.id}/dismiss` });
+      list.push({ kind: 'pip', id: p.profileId, title: `Performance concern: ${p.name}`, detail: `${rec.reason}. Approve to start a ${settings.pipDays}-day PIP.`, link: `${PAGE}/performance?tab=scores`, approvePath: `/hr/joining/performance/concerns/${p.id}/approve`, rejectPath: `/hr/joining/performance/reviews/concern/${p.id}/dismiss` });
     }
   });
   return list;
@@ -149,4 +149,17 @@ const forEmployee = async (profileId) => {
   };
 };
 
-module.exports = { journey, approvals, inbox, forEmployee };
+// Today's numbers for the HR Dashboard.
+const today = async (args) => {
+  const counts = await journey(args);
+  return { trpDecisions: counts.trpDecisions, onboardingOpen: counts.onboardingOpen, onPip: counts.onPip };
+};
+
+// HR Analytics: how many TRPs end in Select.
+const analytics = async () => {
+  const decided = await HrTrp.find({ decision: { $in: ['Select', 'Not selected'] } }).select('decision').lean();
+  const selected = decided.filter((t) => t.decision === 'Select').length;
+  return { trpDecided: decided.length, trpSelectionRate: decided.length ? Math.round((selected / decided.length) * 100) : null };
+};
+
+module.exports = { journey, approvals, inbox, forEmployee, today, analytics };

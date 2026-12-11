@@ -13,7 +13,8 @@ const todayRegister = async (settings, today) => {
   const holidays = S.holidaySet(settings);
   const expected = people.filter((p) => !R.autoCode(today, { holidays, weeklyOff: S.weeklyOffOf(p, settings) }));
   const marks = await S.marksFor(expected.map((p) => p.profileId).filter(Boolean), today, today);
-  return { expected: expected.length, marked: expected.filter((p) => p.profileId && marks.get(p.profileId)?.get(today)).length };
+  const markOf = (p) => (p.profileId ? marks.get(p.profileId)?.get(today) : null);
+  return { expected: expected.length, marked: expected.filter(markOf).length, present: expected.filter((p) => ['P', 'L', 'H'].includes(markOf(p)?.code)).length };
 };
 
 // journey keys: markedToday, expectedToday, leaveWaiting, payrollMonth, payrollStatus
@@ -50,6 +51,19 @@ const inbox = async ({ today = todayOf(), settings } = {}) => {
   if (register.expected > register.marked) items.push({ tone: 'warn', text: `Attendance: ${register.expected - register.marked} of ${register.expected} not marked today`, link: '/admin/hr/attendance?tab=today' });
   if (Number(today.slice(8)) >= 25 && !R.FROZEN_STATUSES.includes(run?.status)) items.push({ tone: 'warn', text: `Payroll ${R.monthLabel(today.slice(0, 7))} is ${run?.status ? run.status.toLowerCase() : 'not started'}`, link: '/admin/hr/payroll' });
   return items;
+};
+
+// Today on the Control Room: who is present (Present, Late or Half day) and the month's projected net pay.
+const today = async ({ today: day = todayOf(), settings } = {}) => {
+  const s = settings || await loadSettings();
+  const [register, payroll] = await Promise.all([todayRegister(s, day), S.computePayroll(day.slice(0, 7), s).catch(() => null)]);
+  return { presentToday: register.present, payrollNet: payroll ? payroll.totals.net : null };
+};
+
+// Analytics: the month's payroll cost, once its pay run is approved or paid (else null).
+const analytics = async ({ today: day = todayOf() } = {}) => {
+  const run = await HrPayRun.findOne({ month: day.slice(0, 7), status: { $in: R.FROZEN_STATUSES } }).select('totals lines').lean();
+  return { payrollCost: run ? Number(run.totals?.net ?? S.totalsOf(run.lines || []).net) : null };
 };
 
 const money = (value) => `₹${Number(value || 0).toLocaleString('en-IN')}`;
@@ -92,4 +106,4 @@ const forEmployee = async (profileId) => {
   return { sections };
 };
 
-module.exports = { journey, approvals, inbox, forEmployee };
+module.exports = { journey, approvals, inbox, forEmployee, today, analytics };

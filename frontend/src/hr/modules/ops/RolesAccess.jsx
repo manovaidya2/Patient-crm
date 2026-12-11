@@ -4,10 +4,10 @@ import api from '../../../api/axios.js';
 import Button from '../../../components/ui/Button.jsx';
 import Badge from '../../../components/ui/Badge.jsx';
 import Modal from '../../../components/ui/Modal.jsx';
-import { useAuth } from '../../../context/AuthContext.jsx';
 import { HR_ROLES, HR_ROLE_LABELS, formatDay } from '../../constants.js';
 import { errorText } from '../../useHr.js';
 import { Avatar, Empty, Field, Loading, Notice, PageHeader, Panel, inputClass } from '../../components/HrUi.jsx';
+import AccessTables from './AccessTables.jsx';
 
 // Who is above whom. `level` matches GET /hr/team (owner = Super Admin, admin = HR Admin, staff = HR).
 const LADDER = [
@@ -43,7 +43,6 @@ function LoginForm({ form, setForm, onSubmit, onClose, busy, error, canAddAdmin,
 
 // The HR system's own logins, and who controls what.
 export default function RolesAccess() {
-  const { user } = useAuth();
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [notice, setNotice] = useState('');
@@ -51,7 +50,6 @@ export default function RolesAccess() {
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState(null); // add / edit a login
   const [reset, setReset] = useState(null); // { login, password }
-  const [mine, setMine] = useState(null); // { currentPassword, newPassword }
 
   useEffect(() => {
     let live = true;
@@ -82,16 +80,6 @@ export default function RolesAccess() {
     event.preventDefault();
     run(() => api.patch(`/hr/team/${reset.login.id}`, { password: reset.password }), () => { setNotice(`New password set for ${reset.login.name}. They are signed out everywhere and sign in with the new one.`); setReset(null); });
   };
-  const saveMine = async (event) => {
-    event.preventDefault();
-    setBusy(true); setError('');
-    try {
-      const { data: body } = await api.patch('/auth/password', mine);
-      if (body.token) localStorage.setItem('crm_token', body.token);
-      setMine(null); setNotice('Your password is changed. You were signed out on your other devices.');
-    } catch (err) { setError(errorText(err)); } finally { setBusy(false); }
-  };
-
   if (loadError) return <Notice tone="error">{loadError}</Notice>;
   if (!data) return <Loading>Loading the HR team...</Loading>;
   const { logins, level, can } = data;
@@ -101,14 +89,13 @@ export default function RolesAccess() {
     <div className="space-y-5">
       <PageHeader title="Roles & Access" icon={ShieldCheck}
         actions={<>
-          {level !== 'owner' && <Button variant="outline" onClick={() => open(() => setMine({ currentPassword: '', newPassword: '' }))}><KeyRound size={15} />Change my password</Button>}
           {can.addHrStaff && <Button onClick={() => open(() => setForm({ role: HR_ROLES.STAFF, name: '', email: '', phone: '', password: '' }))}><UserPlus size={15} />Add HR login</Button>}
         </>}>
-        The people who work inside the HR system. They sign in on the same login page as everyone and see only HR.
+        The people who work inside the HR system and what each level can open. They sign in on the same login page as everyone and see only HR. To change your own password use My account.
       </PageHeader>
 
       {notice && <Notice tone="good">{notice}</Notice>}
-      {error && !form && !reset && !mine && <Notice tone="error">{error}</Notice>}
+      {error && !form && !reset && <Notice tone="error">{error}</Notice>}
       {level === 'owner' && admins.length === 0 && <Notice tone="warn">There is no HR Admin yet. Add a login with the role "HR Admin" to hand the HR system to someone; you stay above them.</Notice>}
 
       <ol className="grid gap-3 md:grid-cols-3">
@@ -161,6 +148,8 @@ export default function RolesAccess() {
         </ul>
       </Panel>
 
+      <AccessTables />
+
       <Modal open={Boolean(form)} onClose={() => !busy && setForm(null)} title={form?.id ? 'Edit HR login' : 'Add an HR login'}>
         {form && <LoginForm form={form} setForm={setForm} onSubmit={saveLogin} onClose={() => setForm(null)} busy={busy} error={error} canAddAdmin={can.addHrAdmin} editing={Boolean(form.id)} />}
       </Modal>
@@ -179,20 +168,6 @@ export default function RolesAccess() {
         )}
       </Modal>
 
-      <Modal open={Boolean(mine)} onClose={() => !busy && setMine(null)} title="Change my password">
-        {mine && (
-          <form onSubmit={saveMine} className="space-y-4">
-            <p className="text-sm text-charcoal/75">Signed in as {user?.email}.</p>
-            <Field label="Current password" required><input className={inputClass} type="password" required value={mine.currentPassword} onChange={(event) => setMine({ ...mine, currentPassword: event.target.value })} autoComplete="current-password" autoFocus /></Field>
-            <Field label="New password" required hint="At least 6 characters."><input className={inputClass} type="password" required minLength={6} value={mine.newPassword} onChange={(event) => setMine({ ...mine, newPassword: event.target.value })} autoComplete="new-password" /></Field>
-            {error && <Notice tone="error">{error}</Notice>}
-            <div className="flex justify-end gap-2 border-t border-cardline pt-4">
-              <Button variant="outline" onClick={() => setMine(null)} disabled={busy}>Cancel</Button>
-              <Button type="submit" disabled={busy}>{busy ? 'Saving...' : 'Change password'}</Button>
-            </div>
-          </form>
-        )}
-      </Modal>
     </div>
   );
 }

@@ -21,7 +21,7 @@ const journey = async ({ today } = {}) => {
 const approvals = async () => {
   const planned = await HrRequest.find({ status: 'Planned' }).sort({ createdAt: 1 }).lean();
   return planned.map((r) => ({
-    kind: 'Manpower request',
+    kind: 'request',
     id: String(r._id),
     title: `${r.role} × ${r.positions}`,
     detail: [r.department, r.priority && `${r.priority} priority`, r.reason, r.raisedByName && `raised by ${r.raisedByName}`].filter(Boolean).join(' · '),
@@ -71,4 +71,22 @@ const forEmployee = async (profileId) => {
   };
 };
 
-module.exports = { journey, approvals, inbox, forEmployee };
+// Candidate calls logged today (the HR Dashboard tile).
+const today = async ({ today: day } = {}) => {
+  const date = day || todayOf();
+  const rows = await HrCandidate.aggregate([{ $unwind: '$calls' }, { $match: { 'calls.date': date } }, { $count: 'n' }]);
+  return { callsToday: rows[0]?.n || 0 };
+};
+
+// What hiring costs (HR Analytics): posting spend, and spend ÷ people who joined.
+const analytics = async () => {
+  const HrJobPost = require('./models/HrJobPost');
+  const [spend, joined] = await Promise.all([
+    HrJobPost.aggregate([{ $group: { _id: null, total: { $sum: '$cost' } } }]),
+    HrCandidate.countDocuments({ stage: 'Joined (TRP)' }),
+  ]);
+  const postingSpend = spend[0]?.total || 0;
+  return { postingSpend, costPerHire: joined && postingSpend ? Math.round(postingSpend / joined) : null };
+};
+
+module.exports = { journey, approvals, inbox, forEmployee, today, analytics };

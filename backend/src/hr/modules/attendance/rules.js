@@ -126,6 +126,21 @@ const payLine = ({ pay = {}, attendance, incentive = 0, advanceAuto = 0, adj = {
   return { gross, earned, incentive: rupees(incentive), bonus, pf, esi, advance, advanceAuto: rupees(advanceAuto), advanceManual: !(adj.advance === null || adj.advance === undefined), penalty, tds, deductions, net, missing: gross === 0 };
 };
 
+// The pay in force in a month. Approved salary changes are applied to the HR record at once, even when they start
+// later; `later` = the person's approved changes starting after the month. The pay goes back to the CTC before the
+// first of them, every part scaled alike.
+const payInForce = (pay = {}, later = []) => {
+  const list = [...later].filter((c) => c && c.effectiveFrom).sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
+  if (!list.length) return { ...pay, changed: false };
+  const parts = (Number(pay.basic) || 0) + (Number(pay.hra) || 0) + (Number(pay.allowance) || 0);
+  const now = Number(pay.ctc) || parts;
+  const before = Number(list[0].fromCtc) || 0;
+  if (!now) return { ...pay, changed: false };
+  const ratio = before / now;
+  const scale = (v) => Math.round((Number(v) || 0) * ratio);
+  return { ctc: scale(pay.ctc), basic: scale(pay.basic), hra: scale(pay.hra), allowance: scale(pay.allowance), changed: true, changeFrom: list[0].effectiveFrom };
+};
+
 // The next status a pay run can move to from here, and who may move it.
 const RUN_MOVES = {
   Draft: { Verified: 'hr' },
@@ -139,5 +154,5 @@ module.exports = {
   CODES, MARKABLE, RUN_STATUSES, FROZEN_STATUSES, PAYOUTS,
   isMonth, monthOf, daysInMonth, monthStart, monthEnd, monthDays, daysFromTo, monthLabel, rupees,
   lateCode, autoCode, codeFor, eligibleWindow, monthAttendance, leaveDays, accruedLeave,
-  incentiveFor, advanceBalance, advanceRecovery, payLine, RUN_MOVES, canMoveRun,
+  incentiveFor, advanceBalance, advanceRecovery, payLine, payInForce, RUN_MOVES, canMoveRun,
 };

@@ -126,7 +126,7 @@ export default function EmployeeProfile() {
             </dl>
           </Panel>
 
-          <Panel title="Timing" hint="The start and end time staff will mark from their own panel is checked against this.">
+          <Panel title="Timing" hint="The start and end time this person marks from their own panel is checked against this.">
             <dl className="grid gap-4 sm:grid-cols-3">
               <Detail label="Working hours">{`${formatClock(person.shiftStart)} to ${formatClock(person.shiftEnd)}${person.ownShift ? '' : ' (office)'}`}</Detail>
               <Detail label="Weekly off">{`${WEEKDAYS[person.weeklyOff]}${person.ownWeeklyOff ? '' : ' (office)'}`}</Detail>

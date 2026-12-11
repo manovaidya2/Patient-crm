@@ -45,6 +45,14 @@ router.post('/performance/pips', p.startPip);
 router.patch('/performance/pips/:id', p.updatePip);
 router.post('/performance/pips/:id/checkins', p.addPipCheckin);
 router.get('/performance/increments', p.listIncrements);
+// Each person's last approved salary change (Payroll > Salary "Last increment").
+router.get('/performance/last-increments', require('../../../middleware/errorHandler').asyncHandler(async (req, res) => {
+  const rows = await require('./models/HrIncrement').aggregate([
+    { $match: { status: 'Approved' } }, { $sort: { effectiveFrom: -1, decidedAt: -1 } },
+    { $group: { _id: '$employee', effectiveFrom: { $first: '$effectiveFrom' }, fromCtc: { $first: '$fromCtc' }, toCtc: { $first: '$toCtc' } } },
+  ]);
+  res.json({ success: true, last: Object.fromEntries(rows.map((r) => [String(r._id), { effectiveFrom: r.effectiveFrom, fromCtc: r.fromCtc, toCtc: r.toCtc }])) });
+}));
 router.post('/performance/increments', p.proposeIncrement);
 router.post('/performance/increments/:id/approve', hrAdminOnly, p.approveIncrement);
 router.post('/performance/increments/:id/reject', hrAdminOnly, p.rejectIncrement);

@@ -131,3 +131,13 @@ test('pay run moves: HR verifies and pays, only the HR Admin approves or reopens
   assert.equal(R.canMoveRun('Paid', 'Draft', true), false);
   assert.equal(R.canMoveRun('Draft', 'Paid', true), false);
 });
+
+test('pay in force: a raise that starts after the month is not paid yet', () => {
+  const pay = { ctc: 24000, basic: 14400, hra: 6000, allowance: 3600 };
+  assert.deepEqual(R.payInForce(pay, []), { ...pay, changed: false });
+  const before = R.payInForce(pay, [{ fromCtc: 22000, effectiveFrom: '2027-03-01' }, { fromCtc: 20000, effectiveFrom: '2027-01-01' }]);
+  assert.equal(before.ctc, 20000);
+  assert.equal(before.basic, 12000);
+  assert.equal(before.hra, 5000);
+  assert.equal(before.changeFrom, '2027-01-01');
+});

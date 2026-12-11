@@ -137,7 +137,7 @@ export default function HrDashboard() {
           </Link>
         ))}
       </div>
-      <p className="flex items-center gap-1.5 text-xs text-charcoal/45"><Compass size={12} aria-hidden="true" />Staff will mark their own start and end time from their panel later; until then HR marks attendance.</p>
+      <p className="flex items-center gap-1.5 text-xs text-charcoal/45"><Compass size={12} aria-hidden="true" />Staff mark their own start and end time with Start day / End day on top of their panel; HR checks and corrects it in Attendance & Leave.</p>
     </div>
   );
 }

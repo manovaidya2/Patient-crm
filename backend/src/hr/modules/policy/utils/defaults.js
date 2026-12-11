@@ -127,8 +127,8 @@ module.exports = {
    "key": "interview-invitation",
    "category": "Hiring",
    "name": "Interview invitation",
-   "subject": "Interview at Manovaidya: {{date}}",
-   "body": "Dear {{name}},\n\nYou are invited for the {{round}} for {{designation}} on {{date}} at {{time}} ({{mode}}). Please carry an updated resume and ID. Address: VS Plaza, near Vinayak Hospital, Atta Market, Pocket E, Sector 27, Noida. Confirm by replying to this message.\n\nHR, Manovaidya"
+   "subject": "Interview at Manovaidya: {{interviewDate}}",
+   "body": "Dear {{name}},\n\nYou are invited for the {{round}} for {{designation}} on {{interviewDate}} at {{time}} ({{mode}}). Please carry an updated resume and ID. Address: VS Plaza, near Vinayak Hospital, Atta Market, Pocket E, Sector 27, Noida. Confirm by replying to this message.\n\nHR, Manovaidya"
   },
   {
    "key": "probation-extension",

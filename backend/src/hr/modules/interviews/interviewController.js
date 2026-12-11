@@ -342,7 +342,7 @@ const scores = asyncHandler(async (req, res) => {
   const families = new Map((await HrCandidate.find({ _id: { $in: [...byCandidate.keys()] } }).select('roleFamily').lean()).map((c) => [String(c._id), c]));
   const result = {};
   byCandidate.forEach((list, id) => { const total = totalFor(families.get(id) || { roleFamily: 'other' }, list, banks, settings); if (total) result[id] = total.pct; });
-  res.json({ success: true, scores: result });
+  res.json({ success: true, scores: result, advance: settings.ivAdvance, hold: settings.ivHold });
 });
 
 // ---------- interview kits ----------

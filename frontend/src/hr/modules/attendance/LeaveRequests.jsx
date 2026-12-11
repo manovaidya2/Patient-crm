@@ -16,7 +16,7 @@ const range = (l) => `${formatDay(l.from, { day: 'numeric', month: 'short' })}${
 
 // Leave requests: HR records them and decides them (later a senior will decide). Approving marks the days and puts
 // the leave on the Care Schedule for people with a login.
-export default function LeaveRequests() {
+export default function LeaveRequests({ personId = '' }) {
   const [leaves, setLeaves] = useState(null);
   const [balances, setBalances] = useState(null);
   const [error, setError] = useState('');
@@ -35,8 +35,11 @@ export default function LeaveRequests() {
   useEffect(() => { load(); }, [load]);
 
   const types = balances?.types || [];
-  const pending = (leaves || []).filter((l) => l.status === 'Pending');
-  const shown = (leaves || []).filter((l) => !filter || l.status === filter);
+  // ?person: that person's leave only (the leave list knows them by their HR record id).
+  const profileId = personId ? balances?.rows.find((r) => r.id === personId || r.profileId === personId)?.profileId || personId : '';
+  const theirs = (leaves || []).filter((l) => !personId || l.profileId === profileId);
+  const pending = theirs.filter((l) => l.status === 'Pending');
+  const shown = theirs.filter((l) => !filter || l.status === filter);
   const balanceOf = useMemo(() => (personId, code) => balances?.rows.find((r) => r.id === personId)?.balances.find((b) => b.code === code) || null, [balances]);
 
   const submit = async (event) => {
@@ -69,7 +72,7 @@ export default function LeaveRequests() {
       {notice && <Notice tone="good">{notice}</Notice>}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-charcoal/65">HR decides leave for now. Later the person's senior will.</p>
-        <Button onClick={() => { setFormError(''); setNotice(''); setForm({ ...blank(), type: types[0]?.code || '' }); }}><Plus size={15} />Apply for leave</Button>
+        <Button onClick={() => { setFormError(''); setNotice(''); setForm({ ...blank(), person: personId ? balances?.rows.find((r) => r.id === personId || r.profileId === personId)?.id || '' : '', type: types[0]?.code || '' }); }}><Plus size={15} />Apply for leave</Button>
       </div>
 
       <Panel title={`Waiting for approval${pending.length ? ` (${pending.length})` : ''}`}>

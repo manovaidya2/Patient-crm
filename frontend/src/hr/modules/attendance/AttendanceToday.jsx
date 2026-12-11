@@ -9,7 +9,7 @@ import { Avatar, Empty, Loading, Notice, TodayTile, inputClass } from '../../com
 import { CODE_STYLE, HAND_CODES, codeName } from './shared.js';
 
 // The daily register: one row per person. A start time decides Present or Late on the server.
-export default function AttendanceToday() {
+export default function AttendanceToday({ personId = '' }) {
   const [date, setDate] = useState(todayDay());
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -48,7 +48,7 @@ export default function AttendanceToday() {
   };
 
   const words = query.trim().toLowerCase();
-  const rows = (data?.rows || []).filter((r) => !words || `${r.name} ${r.code} ${r.designation} ${r.department}`.toLowerCase().includes(words));
+  const rows = (data?.rows || []).filter((r) => !personId || r.id === personId || r.profileId === personId).filter((r) => !words || `${r.name} ${r.code} ${r.designation} ${r.department}`.toLowerCase().includes(words));
   const counts = data?.counts || { expected: 0, marked: 0 };
   const late = (data?.rows || []).filter((r) => r.mark?.code === 'L').length;
   const absent = (data?.rows || []).filter((r) => r.mark?.code === 'A').length;
@@ -56,7 +56,7 @@ export default function AttendanceToday() {
 
   return (
     <div className="space-y-4">
-      <Notice>Today HR marks attendance here. Later every staff member will mark their own Start and End time from their panel; this register will then show those times and HR will only check and correct them.</Notice>
+      <Notice>Staff press Start day / End day on top of their own panel; those times show here marked "Marked by self". HR marks the rest (people without a login, anyone who forgot) and corrects mistakes.</Notice>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <label className="block">
           <span className="mb-1 block text-[12.5px] font-semibold text-charcoal">Date</span>

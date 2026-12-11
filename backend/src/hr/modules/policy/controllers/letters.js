@@ -8,7 +8,7 @@ const { hrUpload, storedPath, sendHrFile } = require('../../../utils/upload');
 const { HrLetterTemplate, HrLetter, HrExit } = require('../models');
 const { ensureTemplates } = require('../utils/library');
 const { lists } = require('../utils/defaults');
-const { mergeFields, fillTemplate, autoValues } = require('../utils/rules');
+const { mergeFields, fillTemplate, autoValues, letterDate } = require('../utils/rules');
 const { fail, isId, isAdmin, personOfAnyId, managerNameOf, ensureProfile, loadSettings } = require('./common');
 
 // Letters & Templates: confidential (HR team and Super Admin only, as every HR route). Generating and issuing letters
@@ -59,30 +59,51 @@ const updateTemplate = asyncHandler(async (req, res) => {
 });
 
 // Who a letter is for, and the fields it fills by itself.
-const contextOf = async ({ personId, candidateId }) => {
+// `offerId`: a letter for an offer is for its candidate, with the offer's role, salary and joining date.
+const contextOf = async ({ personId, candidateId, offerId }) => {
   const settings = await loadSettings();
   let person = null; let candidate = null; let offer = null; let exitCase = null; let managerName = '';
+  let forCandidate = candidateId;
   if (personId) {
     person = await personOfAnyId(personId, settings);
     if (!person) return { error: 'This person was not found' };
     managerName = await managerNameOf(person);
     if (person.profileId) exitCase = await HrExit.findOne({ employee: person.profileId }).sort({ createdAt: -1 }).lean();
     if (person.candidateId) candidate = await HrCandidate.findById(person.candidateId).lean();
-  } else if (candidateId) {
-    if (!isId(candidateId)) return { error: 'This candidate was not found' };
-    candidate = await HrCandidate.findById(candidateId).lean();
+  } else if (candidateId || offerId) {
+    if (offerId) {
+      offer = isId(offerId) ? await HrOffer.findById(offerId).lean() : null;
+      if (!offer) return { error: 'This offer was not found' };
+      forCandidate = String(offer.candidate);
+    }
+    if (!isId(forCandidate)) return { error: 'This candidate was not found' };
+    candidate = await HrCandidate.findById(forCandidate).lean();
     if (!candidate) return { error: 'This candidate was not found' };
   } else return { error: 'Choose who the letter is for' };
-  if (candidate) offer = await HrOffer.findOne({ candidate: candidate._id }).sort({ createdAt: -1 }).lean();
+  if (candidate && !offer) offer = await HrOffer.findOne({ candidate: candidate._id }).sort({ createdAt: -1 }).lean();
   const auto = autoValues({ person, candidate, offer, exitCase, managerName, settings, today: today() });
-  return { person, candidate, auto, name: person?.name || candidate?.name || '' };
+  // The candidate's next interview (Interviews page) fills the invitation: round, date, time, mode.
+  if (candidate) {
+    const HrInterview = require('../../interviews/models/HrInterview');
+    const next = await HrInterview.findOne({ candidate: candidate._id, status: { $in: ['Scheduled', 'Rescheduled'] }, date: { $gte: today() } }).sort({ date: 1, time: 1 }).lean();
+    if (next) {
+      const [h, m] = String(next.time || '').split(':').map(Number);
+      Object.assign(auto, {
+        round: next.round || '',
+        interviewDate: letterDate(next.date),
+        time: Number.isFinite(h) ? `${h % 12 || 12}:${String(m || 0).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}` : '',
+        mode: next.mode || '',
+      });
+    }
+  }
+  return { person, candidate, offer, auto, name: person?.name || candidate?.name || '' };
 };
 
 // @route GET /api/hr/policy/letters/context?personId=|candidateId=   The fields a letter fills by itself.
 const letterContext = asyncHandler(async (req, res) => {
   const ctx = await contextOf(req.query);
   if (ctx.error) return fail(res, 404, ctx.error);
-  res.json({ success: true, auto: ctx.auto, name: ctx.name });
+  res.json({ success: true, auto: ctx.auto, name: ctx.name, candidateId: ctx.candidate ? String(ctx.candidate._id) : '' });
 });
 
 // @route GET /api/hr/policy/letters/candidates   Candidates a letter can be for (not dropped or rejected).
@@ -91,7 +112,7 @@ const letterCandidates = asyncHandler(async (req, res) => {
   res.json({ success: true, candidates: list.map((c) => ({ id: String(c._id), name: c.name, role: c.role, stage: c.stage })) });
 });
 
-// @route POST /api/hr/policy/letters   { templateId, personId | candidateId, values, sentBy }  Issues a letter.
+// @route POST /api/hr/policy/letters   { templateId, personId | candidateId | offerId, values, sentBy }  Issues a letter.
 const issueLetter = asyncHandler(async (req, res) => {
   const body = req.body || {};
   const template = isId(body.templateId) ? await HrLetterTemplate.findById(body.templateId).lean() : null;

@@ -53,13 +53,14 @@ const tasksFor = async (level) => {
   return level ? HrOpsTask.find({ forLevel: level, active: true }).sort({ order: 1, createdAt: 1 }).lean() : [];
 };
 
-// ---- other modules (connected through their summary.js) ----
-// A module may export kpiSources[key]({ from, to, userId, settings }) -> number | null and
-// autoChecks[key]({ day, settings }) -> boolean | null. Missing = not connected yet.
+// ---- other modules ----
+// A module's summary.js may export kpiSources[key]({ from, to, userId, userName, settings }) -> number | null and
+// autoChecks[key]({ day, settings }) -> boolean | null; else external.js reads that module's records itself.
+const external = require('./external');
 const fromModule = (name, group, key) => { try { return require(`../${name}/summary`)[group]?.[key] || null; } catch { return null; } };
 const AUTO_FROM = { att: 'attendance', leave: 'attendance' };
-const externalAutoCheck = (key) => (AUTO_FROM[key] ? fromModule(AUTO_FROM[key], 'autoChecks', key) : null);
-const externalKpi = (moduleName, key) => fromModule(moduleName, 'kpiSources', key);
+const externalAutoCheck = (key) => (AUTO_FROM[key] ? fromModule(AUTO_FROM[key], 'autoChecks', key) || external.autoChecks[key] || null : null);
+const externalKpi = (moduleName, key) => fromModule(moduleName, 'kpiSources', key) || external.kpiSources[key] || null;
 
 // ---- day-by-day evidence ----
 const callsByDay = async (userId, from, to) => {

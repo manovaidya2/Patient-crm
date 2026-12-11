@@ -10,6 +10,8 @@ const core = require('./controllers/coreController');
 // /api/hr - the HR business system. Open to the Super Admin (who owns every system) and the HR team (HR Admin, HR);
 // never to the Operation Admin or staff. The Admin panel's routes are for the HR Admin and the Super Admin only.
 const router = express.Router();
+// Every staff member's own Start / End of the day (any logged-in login of a connected system; not the HR pages).
+router.use('/self', protect, require('./modules/attendance/selfRoutes'));
 router.use(protect, hrAccess);
 
 router.get('/me', me);

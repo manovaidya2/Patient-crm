@@ -105,6 +105,12 @@ const updateEmployee = asyncHandler(async (req, res) => {
   if (seniorProblem) return fail(res, 400, seniorProblem);
   if (value.reportsTo && ((profile && String(value.reportsTo) === String(profile._id)) || (user && (await findPerson(String(value.reportsTo)))?.user?._id?.toString() === String(user._id)))) return fail(res, 400, 'A person cannot report to themselves');
   const before = plain(profile) || {};
+  // A raise or a cut goes through Performance & Growth (HR proposes, the HR Admin / Super Admin approves). Once a
+  // salary is set, HR can change only its split here; the HR Admin and the Super Admin may change the total too.
+  const total = (pay) => ['basic', 'hra', 'allowance'].reduce((sum, key) => sum + (Number(pay?.[key]) || 0), 0);
+  if (value.pay && total(before.pay) > 0 && total(value.pay) !== total(before.pay) && !permissionsOf(req.hr.level).setAside) {
+    return fail(res, 403, 'A salary change (raise or cut) is proposed in Performance & Growth and approved by the HR Admin. Here you can only change how the same total is split.');
+  }
   const record = { ...before, ...value };
   const problem = checkProfile(record, { hasLogin, today: today() });
   if (problem) return fail(res, 400, problem);

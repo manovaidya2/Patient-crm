@@ -57,7 +57,7 @@ const sourceValue = async (ctx, source, user, range) => {
   if (info.external) {
     const fn = S.externalKpi(info.external, source);
     if (!fn) return null;
-    try { const v = await fn({ from: range.from, to: range.to, userId: user.id, settings: ctx.settings }); return Number.isFinite(Number(v)) && v !== null ? Number(v) : null; } catch { return null; }
+    try { const v = await fn({ from: range.from, to: range.to, userId: user.id, userName: user.name, settings: ctx.settings }); return Number.isFinite(Number(v)) && v !== null ? Number(v) : null; } catch { return null; }
   }
   switch (source) {
     case 'chk': return checklistOf(ctx, user, range);

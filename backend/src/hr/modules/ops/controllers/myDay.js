@@ -18,7 +18,7 @@ const meAsMember = (req) => ({ id: String(req.user._id), name: req.user.name, ro
 
 // What a tick shows beside the task.
 const tagOf = (task, tick, connected) => {
-  if (task.auto && connected) return tick ? 'Checked by system' : 'Checked by system';
+  if (task.auto && connected) return 'Checked by system';
   if (!tick) return PROOF_TYPES[task.proof]?.tag || '';
   return { auto: 'Proof saved', system: 'Checked by system', pending: 'Spot check pending', pass: 'Verified', fail: 'Failed check' }[tick.verdict] || '';
 };

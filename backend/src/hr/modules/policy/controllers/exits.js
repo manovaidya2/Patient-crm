@@ -63,6 +63,9 @@ const listExits = asyncHandler(async (req, res) => {
       inNotice: people.filter((p) => !p.excluded && p.status === 'notice').length,
       toAcknowledge: docs.filter((d) => d.status === 'Received').length,
     },
+    // On notice in HR (set elsewhere, e.g. TRP not selected) but with no open exit case yet.
+    noticeWithoutCase: people.filter((p) => !p.excluded && p.status === 'notice' && !(p.profileId && docs.some((d) => d.status !== 'Closed' && String(d.employee) === p.profileId)))
+      .map((p) => ({ id: p.id, name: p.name, designation: p.designation, exitDate: p.exitDate })),
     scenarios: library.scenarios, checklist: library.exitChecklist, lists: { statuses: lists.exitStatuses, receivedBy: lists.receivedBy, questions: lists.exitQuestions },
     notice: { probation: settings.noticeProbationDays, confirmed: settings.noticeConfirmedDays },
     canApprove: isAdmin(req),
@@ -72,7 +75,10 @@ const listExits = asyncHandler(async (req, res) => {
 const loadCase = async (id) => (isId(id) ? HrExit.findById(id) : null);
 const sendCase = async (res, doc, extra = {}) => {
   const person = await personOfProfile(doc.employee);
-  res.json({ success: true, case: viewCase(doc.toObject ? doc.toObject() : doc, person, { full: true }), ...extra });
+  const view = viewCase(doc.toObject ? doc.toObject() : doc, person, { full: true });
+  // What Attendance & Payroll know for the settlement (paid days, incentive, advance owed), for "Fill from payroll".
+  try { view.fnf.fromPayroll = await require('../../attendance/service').settlementFigures(doc.employee, doc.lastWorkingDay); } catch { view.fnf.fromPayroll = null; }
+  res.json({ success: true, case: view, ...extra });
 };
 
 // @route GET /api/hr/policy/exits/:id
@@ -111,6 +117,8 @@ const createExit = asyncHandler(async (req, res) => {
   if (await HrExit.exists({ employee: profile._id, status: { $ne: 'Closed' } })) return fail(res, 400, `${person.name} already has an open exit case`);
   // Notice: shorter on probation; last working day = resignation date + notice (both can be typed instead).
   if (value.noticeDays === undefined) value.noticeDays = noticeDaysFor(person.status, settings);
+  // Someone already put on notice elsewhere (Joining) keeps the last working day set there.
+  if (!value.lastWorkingDay && person.status === 'notice' && person.exitDate) value.lastWorkingDay = person.exitDate;
   if (!value.lastWorkingDay) value.lastWorkingDay = lastWorkingDayFrom(value.resignationDate, value.noticeDays);
   if (value.lastWorkingDay < value.resignationDate) return fail(res, 400, 'The last working day cannot be before the resignation date');
   const doc = await HrExit.create({
@@ -198,8 +206,10 @@ const saveFnf = asyncHandler(async (req, res) => {
   if (!doc) return fail(res, 404, 'Exit case not found');
   if (['submitted', 'approved'].includes(doc.fnf?.status)) return fail(res, 400, doc.fnf.status === 'approved' ? 'The full and final is approved and cannot be changed' : 'The full and final is waiting for approval. It can be changed after a decision.');
   const body = req.body || {};
-  const payDays = body.payDays === '' || body.payDays === null || body.payDays === undefined ? null : input.wholeNumber(body.payDays, 0, 31);
-  if (payDays === undefined) return fail(res, 400, 'Paid days: a number from 0 to 31');
+  // Half days count (payroll's paid days can be 21.5).
+  const rawDays = body.payDays === '' || body.payDays === null || body.payDays === undefined ? null : Number(body.payDays);
+  const payDays = rawDays === null ? null : Number.isFinite(rawDays) && rawDays >= 0 && rawDays <= 31 && Number.isInteger(rawDays * 2) ? rawDays : undefined;
+  if (payDays === undefined) return fail(res, 400, 'Paid days: a number from 0 to 31 (halves allowed, like 21.5)');
   const amounts = ['incentive', 'advance', 'other'].map((k) => [k, money(body[k])]);
   if (amounts.some(([, v]) => v === undefined)) return fail(res, 400, 'Amounts must be rupees, 0 or more');
   Object.assign(doc.fnf, { payDays, ...Object.fromEntries(amounts), note: input.text(body.note, 500), status: 'draft' });

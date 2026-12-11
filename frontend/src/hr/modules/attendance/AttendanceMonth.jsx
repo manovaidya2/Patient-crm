@@ -8,7 +8,7 @@ import { Empty, Field, Loading, Notice, inputClass } from '../../components/HrUi
 import { CODE_STYLE, HAND_CODES, codeName } from './shared.js';
 
 // The monthly register: a code per person per day (click a day to change it), with paid and loss-of-pay days.
-export default function AttendanceMonth() {
+export default function AttendanceMonth({ personId = '' }) {
   const today = todayDay();
   const [month, setMonth] = useState(today.slice(0, 7));
   const [data, setData] = useState(null);
@@ -52,8 +52,8 @@ export default function AttendanceMonth() {
       {data?.frozen && <Notice tone="warn">Payroll for {data.label} is approved: this month is locked.</Notice>}
       {error && <Notice tone="error">{error}</Notice>}
       {!data && !error && <Loading>Loading the month...</Loading>}
-      {data && !data.rows.length && <Empty>No one was working in {data.label}.</Empty>}
-      {data && data.rows.length > 0 && (
+      {data && !data.rows.filter((r) => !personId || r.id === personId || r.profileId === personId).length && <Empty>No one was working in {data.label}.</Empty>}
+      {data && data.rows.filter((r) => !personId || r.id === personId || r.profileId === personId).length > 0 && (
         <div className="overflow-x-auto rounded-[14px] border border-[#E8DFCB] bg-white shadow-card">
           <table className="text-center text-[11px]">
             <thead className="bg-offwhite-100/80 text-charcoal/55">
@@ -66,7 +66,7 @@ export default function AttendanceMonth() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F0E8D8]">
-              {data.rows.map((row) => (
+              {data.rows.filter((r) => !personId || r.id === personId || r.profileId === personId).map((row) => (
                 <tr key={row.id}>
                   <th scope="row" className="sticky left-0 z-10 max-w-[12rem] truncate bg-white px-3 py-1.5 text-left text-[12.5px] font-semibold text-charcoal">{row.name}</th>
                   {row.cells.map((cell) => (
