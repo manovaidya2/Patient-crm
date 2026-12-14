@@ -91,7 +91,7 @@ const teamWork = async ({ today: day = todayOf(), settings } = {}) => {
   const HrActivity = require('../../models/HrActivity');
   const nextDay = new Date(Date.parse(`${day}T00:00:00+05:30`) + 86400000);
   const [eods, rounds, pending, activity, ticks] = await Promise.all([
-    HrOpsEod.find({ day }).select('user done blockers tomorrow at').lean(),
+    HrOpsEod.find({ day }).select('user done blockers tomorrow at summary').lean(),
     HrRound.find({ day, status: 'saved' }).select('by').lean(),
     HrOpsTick.aggregate([{ $match: { verdict: 'pending', undone: false } }, { $group: { _id: '$user', n: { $sum: 1 } } }]),
     HrActivity.aggregate([{ $match: { at: { $gte: new Date(`${day}T00:00:00+05:30`), $lt: nextDay } } }, { $group: { _id: '$by', n: { $sum: 1 }, last: { $max: '$at' } } }]),
@@ -104,6 +104,8 @@ const teamWork = async ({ today: day = todayOf(), settings } = {}) => {
   const activityBy = new Map(activity.map((a) => [String(a._id), a]));
   const eodBy = new Map(eods.map((e) => [String(e.user), e]));
   const ticksBy = ticks.reduce((map, x) => map.set(String(x.user), [...(map.get(String(x.user)) || []), x]), new Map());
+  // Assigned tasks of the team: the open ones and those finished in the last 30 days, with their progress.
+  const todos = await require('./dayReport').listTodos({}, todayOf());
   const people = [];
   for (const member of logins) {
     const tasks = working ? (await S.tasksFor(member.level)).filter((x) => x.freq === 'd') : [];
@@ -114,7 +116,8 @@ const teamWork = async ({ today: day = todayOf(), settings } = {}) => {
       id: member.id, name: member.name, role: member.role, level: member.level,
       checklistDone: done, checklistTotal: tasks.length, checklistPercent: pct(done, tasks.length),
       eodSubmitted: eodBy.has(member.id),
-      eod: eodBy.has(member.id) ? { done: eodBy.get(member.id).done || '', blockers: eodBy.get(member.id).blockers || '', tomorrow: eodBy.get(member.id).tomorrow || '', at: eodBy.get(member.id).at || null } : null,
+      eod: eodBy.has(member.id) ? { done: eodBy.get(member.id).done || '', blockers: eodBy.get(member.id).blockers || '', tomorrow: eodBy.get(member.id).tomorrow || '', at: eodBy.get(member.id).at || null, summary: eodBy.get(member.id).summary || null } : null,
+      assignedOpen: todos.filter((x) => x.assignee === member.id && x.status === 'open').length,
       ticks: (ticksBy.get(member.id) || []).map((x) => ({ task: x.taskText, at: x.at, note: x.proofType === 'system' ? '' : x.proof || '', bySystem: x.verdict === 'system', period: x.period })), roundsDone: roundsBy.get(member.id) || 0,
       callsToday: evidence?.calls?.[day] || 0, callTarget: config.callTarget,
       proofsWaiting: pendingBy.get(member.id) || 0,
@@ -122,7 +125,7 @@ const teamWork = async ({ today: day = todayOf(), settings } = {}) => {
     });
   }
   const team = await teamToday({ today: day, settings: s });
-  return { day, working, people, roundsPercent: team.roundsPercent, rounds: team.rounds ? { done: team.rounds.done, missed: team.rounds.missed, total: team.rounds.total, target: team.rounds.target } : null };
+  return { day, working, people, todos, logins: logins.map((l) => ({ id: l.id, name: l.name, level: l.level })), roundsPercent: team.roundsPercent, rounds: team.rounds ? { done: team.rounds.done, missed: team.rounds.missed, total: team.rounds.total, target: team.rounds.target } : null };
 };
 
 module.exports = { teamWork, journey, approvals, inbox, forEmployee, today, discipline };

@@ -8,12 +8,15 @@ import { formatDay, formatStamp, todayDay } from '../../constants.js';
 import { HR_PAGES } from '../../nav.js';
 import { errorText } from '../../useHr.js';
 import { Avatar, Empty, Loading, Notice, PageHeader, Panel, StatTile, inputClass } from '../../components/HrUi.jsx';
+import AssignedTasks from '../ops/AssignedTasks.jsx';
+import DayReport from '../ops/DayReport.jsx';
 
 const shift = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 const clock = (at) => (at ? new Date(at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '');
 const pctTone = (p) => (p >= 80 ? 'bg-[#2F7D55]' : p >= 40 ? 'bg-[#D9A441]' : 'bg-[#C2410C]');
 
-// One HR person's day: their numbers, every task they ticked (when, and the note) and their end-of-day report.
+// One HR person's day: their numbers, every task they ticked (when, and the note), their end-of-day report and the
+// day report the system counted when it was sent.
 function PersonDay({ p }) {
   return (
     <section className="rounded-[14px] border border-[#E8DFCB] bg-white shadow-card">
@@ -26,7 +29,8 @@ function PersonDay({ p }) {
           <span className="flex items-center gap-2">Checklist <b className="tabular-nums text-charcoal">{p.checklistDone}/{p.checklistTotal}</b><span className="h-1.5 w-16 overflow-hidden rounded-full bg-[#F1EBDD]"><span className={`block h-full rounded-full ${pctTone(p.checklistPercent || 0)}`} style={{ width: `${Math.max(p.checklistPercent || 0, 3)}%` }} /></span></span>
           <span>Calls <b className={`tabular-nums ${p.callsToday >= p.callTarget ? 'text-[#1F6B41]' : 'text-charcoal'}`}>{p.callsToday}/{p.callTarget}</b></span>
           <span>Rounds <b className="tabular-nums text-charcoal">{p.roundsDone}</b></span>
-          <Badge tone={p.eodSubmitted ? 'green' : 'amber'}>{p.eodSubmitted ? 'EOD submitted' : 'No EOD'}</Badge>
+          <span>Assigned open <b className="tabular-nums text-charcoal">{p.assignedOpen ?? 0}</b></span>
+          <Badge tone={p.eodSubmitted ? 'green' : 'amber'}>{p.eodSubmitted ? 'Report submitted' : 'No report'}</Badge>
         </span>
       </header>
       <div className="grid gap-0 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
@@ -58,6 +62,12 @@ function PersonDay({ p }) {
           )}
         </div>
       </div>
+      {p.eod?.summary && (
+        <details className="border-t border-[#F0E8D8] px-4 py-3">
+          <summary className="cursor-pointer text-[12.5px] font-bold text-sage hover:text-charcoal">Day report counted by the system: checklist {p.eod.summary.checklist.percent}%{p.eod.summary.attendance ? `, attendance ${p.eod.summary.attendance.marked}/${p.eod.summary.attendance.expected}` : ''}, rounds {p.eod.summary.rounds.done}/{p.eod.summary.rounds.total}, calls {p.eod.summary.calls.done}/{p.eod.summary.calls.target}, {p.eod.summary.activity.total} actions</summary>
+          <div className="mt-3"><DayReport report={p.eod.summary} /></div>
+        </details>
+      )}
     </section>
   );
 }
@@ -70,13 +80,15 @@ export default function TeamWork() {
   const day = /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') || '') && params.get('date') <= today ? params.get('date') : today;
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const [again, setAgain] = useState(0); // counted up to read the page again after a task changes
   useEffect(() => {
     let live = true;
-    setData(null); setError('');
+    if (!again) setData(null);
+    setError('');
     api.get('/hr/admin/team-work', { params: { date: day }, skipCache: true }).then(({ data: body }) => { if (live) setData(body); }).catch((err) => { if (live) setError(errorText(err, 'Team work could not be loaded.')); });
     return () => { live = false; };
-  }, [day]);
-  const go = (next) => setParams(next === today ? {} : { date: next }, { replace: true });
+  }, [day, again]); // eslint-disable-line react-hooks/exhaustive-deps
+  const go = (next) => { setAgain(0); setParams(next === today ? {} : { date: next }, { replace: true }); };
 
   const picker = (
     <div className="flex items-center gap-1.5">
@@ -90,7 +102,7 @@ export default function TeamWork() {
   return (
     <div className="space-y-5">
       <PageHeader title="HR Team Work" icon={UsersRound} eyebrow="Admin panel" actions={picker}>
-        What each HR person did on {day === today ? 'today' : formatDay(day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}: every task they ticked with the time and their note, calls, floor rounds and the end-of-day report.
+        What each HR person did on {day === today ? 'today' : formatDay(day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}: every task they ticked with the time and their note, calls, floor rounds, and the end-of-day report with the numbers the system counted. Assigned tasks are given and followed here.
       </PageHeader>
       {error && <Notice tone="error">{error}</Notice>}
       {!data && !error && <Loading>Loading the HR team's day...</Loading>}
@@ -102,6 +114,8 @@ export default function TeamWork() {
           <StatTile icon={Footprints} label="Floor rounds" value={data.roundsPercent == null ? '—' : `${data.roundsPercent}%`} hint={data.rounds ? `${data.rounds.done} done · ${data.rounds.missed} missed` : 'No rounds'} to={HR_PAGES.rounds} alert={data.roundsPercent != null && data.roundsPercent < 60} />
           <StatTile icon={Gauge} label="End-of-day reports" value={`${data.people.filter((p) => p.eodSubmitted).length}/${data.people.length}`} hint="Submitted that day" to={HR_PAGES.scorecard} />
         </div>
+        <AssignedTasks todos={data.todos || []} logins={data.logins || []} canAssignAnyone showAssignee onChanged={() => setAgain((n) => n + 1)}
+          title="Assigned tasks" hint={`Extra work you give to the HR team, apart from their daily duty list. They move the progress in percent with a note; you see it here. ${(data.todos || []).filter((x) => x.status === 'open').length} open as of now.`} />
         {data.people.length === 0 ? <Panel title="People"><Empty>No HR login yet. Add one in Roles &amp; Access.</Empty></Panel> : data.people.map((p) => <PersonDay key={p.id} p={p} />)}
         <p className="text-xs text-charcoal/50">Every change each person made is in the <Link to={HR_PAGES.activity} className="font-semibold text-sage">Activity Log</Link>.</p>
       </>}

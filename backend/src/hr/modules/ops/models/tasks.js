@@ -57,9 +57,13 @@ const HrOpsEod = model('HrOpsEod', new Schema({
   blockers: { type: String, trim: true, maxlength: 1000, default: '' },
   tomorrow: { type: String, trim: true, maxlength: 1000, default: '' },
   at: { type: Date, default: Date.now },
+  // What the system itself counted of that day when the report was sent (dayReport.js): checklist, attendance,
+  // floor rounds, calls, assigned tasks and the actions in the Activity Log. Kept as it was at that moment.
+  summary: { type: Schema.Types.Mixed, default: null },
 }, { collection: 'hr_ops_eods' }).index({ user: 1, day: 1 }, { unique: true }).index({ day: -1 }));
 
-// A one-off task given to someone in the HR team (My Day, "Delegated tasks").
+// A one-off task given to someone in the HR team (My Day and HR Team Work, "Assigned tasks"). The person moves its
+// progress from 0 to 100% with a note each time; 100% = done. Every move is kept in `updates`.
 const HrOpsTodo = model('HrOpsTodo', new Schema({
   text: { type: String, trim: true, required: true, maxlength: 500 },
   assignee: { type: Schema.Types.ObjectId, ref: 'User', required: true },
@@ -68,6 +72,9 @@ const HrOpsTodo = model('HrOpsTodo', new Schema({
   priority: { type: String, enum: ['Normal', 'High'], default: 'Normal' },
   status: { type: String, enum: ['open', 'done', 'cancelled'], default: 'open' },
   doneAt: { type: Date, default: null },
+  progress: { type: Number, min: 0, max: 100, default: 0 },
+  startedAt: { type: Date, default: null },
+  updates: [{ _id: false, at: { type: Date, default: Date.now }, byName: { type: String, trim: true, default: '' }, progress: { type: Number, default: 0 }, note: { type: String, trim: true, maxlength: 300, default: '' } }],
   createdBy: ref('User'),
   createdByName: { type: String, trim: true, default: '' },
   updatedByName: { type: String, trim: true, default: '' },

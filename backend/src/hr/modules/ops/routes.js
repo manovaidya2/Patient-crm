@@ -17,6 +17,7 @@ router.post('/my-day/ticks', hrUpload('proofs').single('file'), myDay.tick);
 router.delete('/my-day/ticks/:task', myDay.untick);
 router.get('/my-day/ticks/:id/file', myDay.tickFile);
 router.post('/my-day/eod', myDay.saveEod);
+router.get('/my-day/report', myDay.getReport);
 router.post('/todos', myDay.createTodo);
 router.patch('/todos/:id', myDay.updateTodo);
 router.get('/tasks', hrAdminOnly, myDay.listTasks);

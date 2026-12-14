@@ -14,8 +14,17 @@ const todayRegister = async (settings, today) => {
   const expected = people.filter((p) => !R.autoCode(today, { holidays, weeklyOff: S.weeklyOffOf(p, settings) }));
   const marks = await S.marksFor(expected.map((p) => p.profileId).filter(Boolean), today, today);
   const markOf = (p) => (p.profileId ? marks.get(p.profileId)?.get(today) : null);
-  return { expected: expected.length, marked: expected.filter(markOf).length, present: expected.filter((p) => ['P', 'L', 'H'].includes(markOf(p)?.code)).length };
+  const codes = expected.map((p) => markOf(p)).filter(Boolean);
+  const count = (test) => codes.filter(test).length;
+  return {
+    expected: expected.length, marked: codes.length, present: count((m) => ['P', 'L', 'H'].includes(m.code)),
+    onTime: count((m) => m.code === 'P'), shortLeave: count((m) => m.code === 'L'), halfDay: count((m) => m.code === 'H'), absent: count((m) => m.code === 'A'),
+    onLeave: count((m) => ['V', 'U'].includes(m.code)), notMarked: expected.length - codes.length,
+    stillWorking: count((m) => m.inTime && !m.outTime && ['P', 'L', 'H'].includes(m.code)), byHand: count((m) => Boolean(m.regularised)),
+  };
 };
+// The register of one day in numbers: { expected, marked, present, onTime, shortLeave, halfDay, absent, onLeave, notMarked, stillWorking, byHand }.
+const dayRegister = async ({ day = todayOf(), settings } = {}) => todayRegister(settings || await loadSettings(), day);
 
 // journey keys: markedToday, expectedToday, leaveWaiting, payrollMonth, payrollStatus
 const journey = async ({ today = todayOf(), settings } = {}) => {
@@ -106,4 +115,4 @@ const forEmployee = async (profileId) => {
   return { sections };
 };
 
-module.exports = { journey, approvals, inbox, forEmployee, today, analytics };
+module.exports = { dayRegister, journey, approvals, inbox, forEmployee, today, analytics };

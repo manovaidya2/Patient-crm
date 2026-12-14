@@ -10,6 +10,7 @@ const { PROOF_TYPES, AUTO_CHECKS } = require('../library');
 const { HrOpsTask, HrOpsTick, HrOpsEod, HrOpsTodo } = require('../models/tasks');
 const S = require('../service');
 const R = require('../rules');
+const D = require('../dayReport');
 
 const fail = (res, status, message) => res.status(status).json({ success: false, message });
 const FREQ_NAMES = { d: 'Today', w: 'This week', m: 'This month' };
@@ -32,7 +33,8 @@ const tickView = (tick) => (tick ? {
 const settleAuto = async (member, tasks, ctx) => {
   const results = {};
   for (const task of tasks.filter((t) => t.auto && t.freq === 'd')) {
-    const value = await S.autoCheckToday(task.auto, { userId: member.id, settings: ctx.settings, config: ctx.config, day: ctx.day, nowMin: ctx.nowMin, evidence: ctx.evidence });
+    const value = task.auto === 'att' && ctx.attendance ? D.attendanceDone(ctx.attendance)
+      : await S.autoCheckToday(task.auto, { userId: member.id, settings: ctx.settings, config: ctx.config, day: ctx.day, nowMin: ctx.nowMin, evidence: ctx.evidence });
     results[task.auto] = value;
     if (value === true) {
       await HrOpsTick.updateOne(
@@ -60,6 +62,8 @@ const dayOf = async (member, ctx) => {
     const done = Boolean(tick && !tick.undone && tick.verdict !== 'fail') || (connected && task.auto && task.freq === 'd' && autoResults[task.auto] === true);
     groups[task.freq].push({
       id: String(task._id), text: task.text, group: task.group, freq: task.freq, auto: task.auto, autoText: AUTO_CHECKS[task.auto] || '', connected,
+      // Not from the starter duty list: a repeating task the HR Admin added for the HR role (shown with the assigned tasks).
+      assigned: !task.key, givenBy: task.key ? '' : task.createdByName || '',
       // A system task whose source is not connected yet is ticked by hand with a short note.
       proof: task.auto && !connected ? 'note' : task.auto ? 'system' : task.proof,
       proofName: PROOF_TYPES[task.auto && !connected ? 'note' : task.proof]?.name || '', prompt: PROOF_TYPES[task.auto && !connected ? 'note' : task.proof]?.prompt || '',
@@ -67,14 +71,19 @@ const dayOf = async (member, ctx) => {
     });
   }
   const count = (list) => ({ done: list.filter((t) => t.done).length, total: list.length });
-  return { member, periods, tasks: groups, counts: { d: count(groups.d), w: count(groups.w), m: count(groups.m) } };
+  // The system checks behind the daily tasks: what each reads and where it stands now.
+  const checks = D.checksOf(groups.d, ctx);
+  return { member, periods, tasks: groups, counts: { d: count(groups.d), w: count(groups.w), m: count(groups.m) }, checks };
 };
 
 const context = async () => ({ settings: await loadSettings(), config: await S.loadConfig(), day: todayOf(), nowMin: R.minutesNow() });
+// The same, with today's attendance register in numbers (read once for the whole request).
+const dayContext = async () => { const ctx = await context(); ctx.attendance = await D.attendanceOf(ctx.day, ctx.settings); return ctx; };
+const eodView = (e) => ({ id: String(e._id), userName: e.userName, day: e.day, done: e.done, blockers: e.blockers, tomorrow: e.tomorrow, at: e.at || null, summary: e.summary || null });
 
 // @route GET /api/hr/ops/my-day?user=<HR login id>   (another person's day: HR Admin / Super Admin only)
 const getMyDay = asyncHandler(async (req, res) => {
-  const ctx = await context();
+  const ctx = await dayContext();
   const logins = await S.hrLogins();
   let member = null;
   if (req.query.user && req.query.user !== String(req.user._id)) {
@@ -87,9 +96,8 @@ const getMyDay = asyncHandler(async (req, res) => {
   const day = member ? await dayOf(member, ctx) : null;
   const own = Boolean(member && member.id === String(req.user._id));
 
-  // Delegated tasks: the HR Admin and the Super Admin see everyone's; the HR role its own.
-  const todoFilter = isAdmin(req) ? {} : { assignee: req.user._id };
-  const todos = await HrOpsTodo.find({ ...todoFilter, status: { $ne: 'cancelled' } }).sort({ status: 1, due: 1, createdAt: -1 }).limit(60).lean();
+  // Assigned tasks: the HR Admin and the Super Admin see everyone's (or the opened person's); the HR role its own.
+  const todos = await D.listTodos(isAdmin(req) ? (member ? { assignee: member.id } : {}) : { assignee: req.user._id }, ctx.day);
   const eodFilter = isAdmin(req) ? (member ? { user: member.id } : {}) : { user: req.user._id };
   const eods = await HrOpsEod.find(eodFilter).sort({ day: -1, at: -1 }).limit(8).lean();
   const todayEod = member ? await HrOpsEod.findOne({ user: member.id, day: ctx.day }).lean() : null;
@@ -104,10 +112,10 @@ const getMyDay = asyncHandler(async (req, res) => {
   }
   res.json({
     success: true, day: ctx.day, weekday: R.isWorkingDay(ctx.day, ctx.settings), member, own, can: { tick: own, manageTasks: isAdmin(req), assignAnyone: isAdmin(req) },
-    tasks: day?.tasks || { d: [], w: [], m: [] }, counts: day?.counts || null, freqNames: FREQ_NAMES,
-    todos: todos.map((t) => ({ id: String(t._id), text: t.text, assignee: String(t.assignee), assigneeName: t.assigneeName, due: t.due, priority: t.priority, status: t.status, overdue: t.status === 'open' && t.due && t.due < ctx.day, createdByName: t.createdByName })),
-    eods: eods.map((e) => ({ id: String(e._id), userName: e.userName, day: e.day, done: e.done, blockers: e.blockers, tomorrow: e.tomorrow })),
-    todayEod: todayEod ? { done: todayEod.done, blockers: todayEod.blockers, tomorrow: todayEod.tomorrow } : null,
+    tasks: day?.tasks || { d: [], w: [], m: [] }, counts: day?.counts || null, checks: day?.checks || [], freqNames: FREQ_NAMES,
+    todos,
+    eods: eods.map(eodView),
+    todayEod: todayEod ? { done: todayEod.done, blockers: todayEod.blockers, tomorrow: todayEod.tomorrow, at: todayEod.at || null } : null,
     team, logins, proofTypes: PROOF_TYPES,
   });
 });
@@ -167,7 +175,22 @@ const tickFile = asyncHandler(async (req, res) => {
   return sendHrFile(res, found.file);
 });
 
+// @route GET /api/hr/ops/my-day/report?user=   The day report as the system counts it right now (shown before the
+// end-of-day report is sent). Another person's: HR Admin / Super Admin only.
+const getReport = asyncHandler(async (req, res) => {
+  let member = null;
+  if (req.query.user && req.query.user !== String(req.user._id)) {
+    if (!isAdmin(req)) return fail(res, 403, 'You can open only your own day');
+    member = (await S.hrLogins()).find((l) => l.id === String(req.query.user)) || null;
+  } else if (S.levelOfRole(req.user.role) === 'staff') member = meAsMember(req);
+  if (!member) return fail(res, 404, 'This person is not in the HR team');
+  const ctx = await dayContext();
+  const data = await dayOf(member, ctx);
+  res.json({ success: true, report: await D.buildDayReport({ member, data, ctx }) });
+});
+
 // @route POST /api/hr/ops/my-day/eod   { done, blockers, tomorrow }   My end-of-day report (changed again the same day).
+// The system's own count of the day (checklist, attendance, rounds, calls, assigned tasks, actions) is kept with it.
 const saveEod = asyncHandler(async (req, res) => {
   if (S.levelOfRole(req.user.role) !== 'staff') return fail(res, 403, 'The end-of-day report is sent by HR to the HR Admin. The HR Admin reads it in HR Team Work.');
   const done = input.longText(req.body?.done, 2000);
@@ -178,8 +201,16 @@ const saveEod = asyncHandler(async (req, res) => {
     { $set: { userName: req.user.name, done, blockers: input.longText(req.body?.blockers, 1000), tomorrow: input.longText(req.body?.tomorrow, 1000), at: new Date() } },
     { new: true, upsert: true, runValidators: true }
   ).lean();
+  // Counted after the report is saved, so "end-of-day report" itself reads as done.
+  let summary = null;
+  try {
+    const ctx = await dayContext();
+    const member = meAsMember(req);
+    summary = await D.buildDayReport({ member, data: await dayOf(member, ctx), ctx });
+    await HrOpsEod.updateOne({ _id: saved._id }, { $set: { summary } });
+  } catch { /* the written report is saved even when the numbers could not be counted */ }
   logActivity(req, { area: 'my-day', action: 'End-of-day report', text: `End-of-day report for ${day}`, refType: 'eod', refId: saved._id });
-  res.json({ success: true, report: { done: saved.done, blockers: saved.blockers, tomorrow: saved.tomorrow } });
+  res.json({ success: true, report: { done: saved.done, blockers: saved.blockers, tomorrow: saved.tomorrow }, summary });
 });
 
 // @route POST /api/hr/ops/todos   { text, assignee, due, priority }   The HR role gives tasks to itself only.
@@ -199,20 +230,42 @@ const createTodo = asyncHandler(async (req, res) => {
   res.status(201).json({ success: true, id: String(todo._id) });
 });
 
-// @route PATCH /api/hr/ops/todos/:id   { status: open | done | cancelled }
+// @route PATCH /api/hr/ops/todos/:id   { progress: 0-100, note }  or  { status: open | done | cancelled }
+// The person it was given to moves its progress (100 = done); every move is kept with its time and note.
 const updateTodo = asyncHandler(async (req, res) => {
   const todo = mongoose.isValidObjectId(req.params.id) ? await HrOpsTodo.findById(req.params.id) : null;
   if (!todo) return fail(res, 404, 'Task not found');
   if (String(todo.assignee) !== String(req.user._id) && !isAdmin(req)) return fail(res, 403, 'This task belongs to someone else');
-  const status = req.body?.status;
-  if (!['open', 'done', 'cancelled'].includes(status)) return fail(res, 400, 'Choose the new status');
-  if (status === 'cancelled' && !isAdmin(req) && String(todo.createdBy) !== String(req.user._id)) return fail(res, 403, 'Only the person who gave this task, the HR Admin or the Super Admin can cancel it');
-  todo.status = status;
-  todo.doneAt = status === 'done' ? new Date() : null;
+  const body = req.body || {};
+  const now = new Date();
+  const move = (progress, note) => {
+    todo.progress = progress;
+    todo.status = progress >= 100 ? 'done' : 'open';
+    todo.doneAt = progress >= 100 ? now : null;
+    if (progress > 0 && !todo.startedAt) todo.startedAt = now;
+    todo.updates.push({ at: now, byName: req.user.name, progress, note });
+    if (todo.updates.length > 40) todo.updates.splice(0, todo.updates.length - 40);
+  };
+  let action;
+  if (body.progress !== undefined && body.progress !== null && body.progress !== '') {
+    const progress = Number(body.progress);
+    if (!Number.isInteger(progress) || progress < 0 || progress > 100) return fail(res, 400, 'Progress is a whole number from 0 to 100');
+    if (todo.status === 'cancelled') return fail(res, 409, 'This task was cancelled');
+    move(progress, input.text(body.note, 300));
+    action = progress >= 100 ? 'Task done' : `Task at ${progress}%`;
+  } else {
+    const status = body.status;
+    if (!['open', 'done', 'cancelled'].includes(status)) return fail(res, 400, 'Choose the new status');
+    if (status === 'cancelled') {
+      if (!isAdmin(req) && String(todo.createdBy) !== String(req.user._id)) return fail(res, 403, 'Only the person who gave this task, the HR Admin or the Super Admin can cancel it');
+      todo.status = 'cancelled'; todo.doneAt = null;
+    } else move(status === 'done' ? 100 : (todo.progress >= 100 ? 0 : todo.progress || 0), input.text(body.note, 300));
+    action = status === 'done' ? 'Task done' : status === 'cancelled' ? 'Task cancelled' : 'Task reopened';
+  }
   todo.updatedByName = req.user.name;
   await todo.save();
-  logActivity(req, { area: 'my-day', action: status === 'done' ? 'Task done' : status === 'cancelled' ? 'Task cancelled' : 'Task reopened', text: todo.text.slice(0, 150), refType: 'todo', refId: todo._id });
-  res.json({ success: true });
+  logActivity(req, { area: 'my-day', action, text: todo.text.slice(0, 150), refType: 'todo', refId: todo._id });
+  res.json({ success: true, todo: D.todoView(todo.toObject()) });
 });
 
 // ---- the task library (HR Admin / Super Admin) ----
@@ -254,4 +307,4 @@ const updateTask = asyncHandler(async (req, res) => {
   res.json({ success: true });
 });
 
-module.exports = { getMyDay, tick, untick, tickFile, saveEod, createTodo, updateTodo, listTasks, createTask, updateTask, readTask };
+module.exports = { getMyDay, getReport, tick, untick, tickFile, saveEod, createTodo, updateTodo, listTasks, createTask, updateTask, readTask };
