@@ -8,7 +8,8 @@ import { errorText } from '../../useHr.js';
 import { Field, Loading, Notice, inputClass } from '../../components/HrUi.jsx';
 
 const FREQ = { d: 'Daily', w: 'Weekly', m: 'Monthly' };
-const LEVEL = { staff: 'HR', admin: 'HR Admin' };
+// Only the HR role has a checklist and a scorecard (the HR Admin reads them).
+const LEVEL = { staff: 'HR' };
 
 // The recurring tasks of the HR team (HR Admin / Super Admin): add, change, switch off. Switched-off tasks keep
 // their history.

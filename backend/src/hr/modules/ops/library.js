@@ -21,7 +21,6 @@ const AUTO_CHECKS = {
   eod: "Today's end-of-day report is submitted",
   leave: 'No leave request is waiting',
   rounds: 'Floor rounds: at least 90% of today\'s slots done',
-  pings: "All of today's surprise doctor checks answered",
 };
 
 const MORNING = 'Morning 10:00 to 11:00';
@@ -41,8 +40,7 @@ const STAFF_TASKS = [
   d('hd7', MORNING, 'none', 'Attendance: who came, actual in-time, who is late, leave or short leave and approval. Keep the leave form ready; take the form for planned leave in advance.', 'att'),
   d('hd8', MORNING, 'number', "Check duty and backup for reception, counsellors, sales and medicine preparation. Enter today's total OPD (online plus offline)."),
   d('hd9', MORNING, 'note', '11:00 morning report to the doctor: present, leave, late and backup; cleanliness gaps; online and offline OPD; urgent patient information; medicine dispatch today and yesterday; pending work and owners; interviews and training; approvals needed. Write the time you gave it.'),
-  d('hd10', ALL_DAY, 'none', '30-minute floor round, all day 10:00 to 18:30 (use Floor Rounds & Checks). Busy OPD: the key areas every 15 minutes.', 'rounds'),
-  d('hd11', ALL_DAY, 'none', 'Answer every surprise doctor check within 10 minutes.', 'pings'),
+  d('hd10', ALL_DAY, 'none', '30-minute floor round, all day 10:00 to 18:30 (use Floor Rounds). Busy OPD: the key areas every 15 minutes.', 'rounds'),
   d('hd12', ALL_DAY, 'note', 'Take the reception morning and evening report and checklist. Check appointments, patient entries, waiting, billing and receipts, papers, and that information reached the doctor.'),
   d('hd13', ALL_DAY, 'note', "From both counsellors take yesterday's calls, today's follow-ups, patient IDs and pending work. Morning plan and evening actual result."),
   d('hd14', ALL_DAY, 'number', 'Check the CRM, registers, trackers and patient papers: call result, next action and date, owner filled in? Papers legible with the right patient ID? Enter how many gaps you found.'),
@@ -104,7 +102,6 @@ const KPI_SOURCES = {
   eod_rate: { name: 'End-of-day reports submitted', kind: 'avg', dir: 'up', unit: '%' },
   verify_pass: { name: 'Spot-checked tasks that passed', kind: 'avg', dir: 'up', unit: '%' },
   h_rounds: { name: 'Floor rounds completed (30-minute)', kind: 'avg', dir: 'up', unit: '%' },
-  h_ping: { name: 'Surprise checks answered on time', kind: 'avg', dir: 'up', unit: '%' },
   h_calls: { name: 'Candidate calls logged (own)', kind: 'sum', dir: 'up', unit: 'calls' },
   h_fu: { name: 'Candidate follow-ups up to date', kind: 'avg', dir: 'up', unit: '%' },
   h_pre: { name: 'Pre-interview form before Round 1', kind: 'avg', dir: 'up', unit: '%' },
@@ -137,7 +134,6 @@ const KRA_LIBRARY = [
     k('kp8', 'eod_rate', 'End-of-day reports submitted', 'avg', 'up', 90, 'd', '%', 1),
     k('kp9', 'verify_pass', 'Spot-checked tasks that passed', 'avg', 'up', 100, 'd', '%', 2),
     k('kp10', 'h_rounds', '30-minute floor rounds completed', 'avg', 'up', 90, 'd', '%', 2),
-    k('kp11', 'h_ping', 'Surprise doctor checks answered on time', 'avg', 'up', 100, 'd', '%', 2),
   ] },
   { key: 'ka1', level: 'admin', name: 'Hiring outcomes', weight: 35, kpis: [
     k('kp12', 'h_tth', 'Time to hire', 'avg', 'down', 21, 'd', 'days', 1),

@@ -66,7 +66,8 @@ const daysInMonth = (day) => { const [y, m] = day.split('-').map(Number); return
 // pending = daily x paid days; minus notice shortfall x daily, advance balance and other deductions; plus incentive.
 const fullAndFinal = ({ pay = {}, lastWorkingDay, payDays, incentive = 0, advance = 0, other = 0, noticeDays = 0, daysServed = null }) => {
   const gross = (Number(pay.basic) || 0) + (Number(pay.hra) || 0) + (Number(pay.allowance) || 0) || Number(pay.ctc) || 0;
-  const dim = lastWorkingDay ? daysInMonth(lastWorkingDay) : 30;
+  // The days the salary is counted on: as set on the salary (30, 31 ...), else the days of that month.
+  const dim = Number(pay.monthDays) || (lastWorkingDay ? daysInMonth(lastWorkingDay) : 30);
   const daily = gross / dim;
   // Paid days default: the days of that month up to the last working day.
   const days = payDays !== null && payDays !== undefined && payDays !== '' ? Number(payDays) : lastWorkingDay ? Number(lastWorkingDay.slice(8)) : 0;

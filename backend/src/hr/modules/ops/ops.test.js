@@ -9,7 +9,7 @@ const settings = { shiftStart: '10:00', shiftEnd: '19:00', weeklyOff: 3, holiday
 
 test('libraries: duty list, tasks, areas and KRAs as in the sample', () => {
   const staff = L.TASK_LIBRARY.filter((t) => t.forLevel === 'staff');
-  assert.equal(staff.filter((t) => t.key.startsWith('hd') && !t.key.startsWith('hdw')).length, 33, '33 daily duties');
+  assert.equal(staff.filter((t) => t.key.startsWith('hd') && !t.key.startsWith('hdw')).length, 32, '32 daily duties');
   assert.equal(staff.filter((t) => t.key.startsWith('hdw')).length, 4);
   assert.ok(staff.filter((t) => t.auto).every((t) => t.proof === 'none'), 'system tasks never ask for proof');
   assert.equal(new Set(L.TASK_LIBRARY.map((t) => t.key)).size, L.TASK_LIBRARY.length, 'keys are unique');
@@ -61,18 +61,6 @@ test('floor rounds: 18 slots, a window of 10 minutes before to 20 after', () => 
   assert.deepEqual(R.slotStates([600, 630], [], 580).map((s) => s.state), ['later', 'later']);
   assert.deepEqual(R.slotStates([600], []).map((s) => s.state), ['missed'], 'a past day');
   assert.equal(R.roundsTarget(18), 17);
-});
-
-test('surprise checks: four a day inside their windows, stable for the day', () => {
-  const times = R.pingTimes('2026-12-10', 'secret');
-  assert.equal(times.length, 4);
-  times.forEach((t, i) => { assert.ok(t >= R.PING_WINDOWS[i][0] && t < R.PING_WINDOWS[i][1]); });
-  assert.deepEqual(R.pingTimes('2026-12-10', 'secret'), times);
-  assert.notDeepEqual(R.pingTimes('2026-12-11', 'secret'), times);
-  assert.equal(R.pingState(700, null, 690), 'later');
-  assert.equal(R.pingState(700, null, 705), 'active');
-  assert.equal(R.pingState(700, null, 711), 'missed');
-  assert.equal(R.pingState(700, 706, 800), 'answered');
 });
 
 test('scorecard maths', () => {

@@ -208,7 +208,7 @@ export default function MyDay() {
         </Panel>
       </div>
 
-      <p className="text-xs text-charcoal/50">Floor rounds and surprise checks are on <Link to={HR_PAGES.rounds} className="font-semibold text-sage hover:text-charcoal">Floor Rounds &amp; Checks</Link>. The HR Admin sees each person's checklist in HR Team Work.</p>
+      <p className="text-xs text-charcoal/50">Floor rounds are on <Link to={HR_PAGES.rounds} className="font-semibold text-sage hover:text-charcoal">Floor Rounds</Link>. The HR Admin sees each person's checklist in HR Team Work.</p>
 
       <Modal open={Boolean(proof)} onClose={() => !busy && setProof(null)} title="Mark as done">
         {proof && (

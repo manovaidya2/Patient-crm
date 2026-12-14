@@ -7,7 +7,7 @@ const verify = require('./controllers/verify');
 const scorecard = require('./controllers/scorecard');
 const activity = require('./controllers/activity');
 
-// /api/hr/ops - My Day and Floor Rounds & Checks (HR panel); Task Verification, HR Scorecard and Activity Log
+// /api/hr/ops - My Day and Floor Rounds (HR panel); Task Verification, HR Scorecard and Activity Log
 // (Admin panel: HR Admin and Super Admin only). Already behind protect + hrAccess.
 const router = express.Router();
 
@@ -23,17 +23,13 @@ router.get('/tasks', hrAdminOnly, myDay.listTasks);
 router.post('/tasks', hrAdminOnly, myDay.createTask);
 router.patch('/tasks/:id', hrAdminOnly, myDay.updateTask);
 
-// Floor rounds, issues and surprise checks.
+// Floor rounds and issues.
 router.get('/rounds/today', rounds.today);
 router.post('/rounds/start', rounds.start);
 router.post('/rounds/:id/cancel', rounds.cancel);
 router.post('/rounds/:id/save', rounds.save);
 router.get('/rounds/issues', rounds.issues);
 router.post('/rounds/issues/:id/recheck', rounds.recheck);
-router.get('/pings', rounds.pings);
-router.post('/pings/:slot/answer', rounds.answer);
-router.post('/pings/:id/verdict', hrAdminOnly, rounds.verdict);
-router.post('/audits', hrAdminOnly, rounds.audit);
 
 // Admin panel.
 router.get('/verify', hrAdminOnly, verify.list);

@@ -37,10 +37,18 @@ const marksFor = async (profileIds, from, to) => {
   const out = new Map(ids.map((id) => [String(id), new Map()]));
   if (!ids.length) return out;
   const rows = await HrAttendance.find({ employee: { $in: ids }, date: { $gte: from, $lte: to } }).select('-history').lean();
+  const leaveIds = [...new Set(rows.map((row) => idOf(row.leave)).filter(Boolean))];
+  const leaves = new Map((leaveIds.length ? await HrLeave.find({ _id: { $in: leaveIds } }).select('type typeName from to halfDay').lean() : []).map((l) => [idOf(l), l]));
   rows.forEach((row) => {
     const key = String(row.employee);
     if (!out.has(key)) out.set(key, new Map());
-    out.get(key).set(row.date, { id: idOf(row), code: row.code, half: row.half, inTime: row.inTime, outTime: row.outTime, source: row.source, note: row.note, byName: row.byName, leave: idOf(row.leave), updatedAt: row.updatedAt });
+    out.get(key).set(row.date, {
+      id: idOf(row), code: row.code, half: row.half, inTime: row.inTime, outTime: row.outTime, source: row.source, note: row.note, byName: row.byName, leave: idOf(row.leave), updatedAt: row.updatedAt,
+      leaveType: leaves.get(idOf(row.leave))?.type || '', leaveName: leaves.get(idOf(row.leave))?.typeName || '', leaveFrom: leaves.get(idOf(row.leave))?.from || '', leaveTo: leaves.get(idOf(row.leave))?.to || '',
+      lunchOut: row.lunchOut || '', lunchIn: row.lunchIn || '', workMinutes: row.workMinutes ?? null, lunchMinutes: row.lunchMinutes ?? null, arrival: row.arrival || '', departure: row.departure || '',
+      shortLeave: row.shortLeave || 0, flags: row.flags || [], ruleNote: row.ruleNote || '', chargedTo: row.chargedTo || '',
+      regularised: row.regularised?.at ? { byName: row.regularised.byName, at: row.regularised.at, reason: row.regularised.reason, from: row.regularised.from } : null,
+    });
   });
   return out;
 };
@@ -54,7 +62,7 @@ const monthSummary = async (profileId, month) => {
   const person = buildPerson({ user: found.user, profile: found.profile.toObject ? found.profile.toObject() : found.profile, settings });
   const marks = (await marksFor([String(found.profile._id)], R.monthStart(month), R.monthEnd(month))).get(String(found.profile._id)) || new Map();
   const result = R.monthAttendance({ person: { ...person, weeklyOff: weeklyOffOf(person, settings) }, month, marks, holidays: holidaySet(settings), settings, today: todayOf() });
-  return { ...result.counts, counts: result.counts, paid: result.paid, lop: result.lop, days: result.days, unmarked: result.unmarked, lateHalf: result.lateHalf, attPct: result.attPct, punct: result.punct, inService: result.inService };
+  return { ...result.counts, counts: result.counts, paid: result.paid, lop: result.lop, days: result.days, unmarked: result.unmarked, lateHalf: result.lateHalf, shortFree: result.shortFree, shortCut: result.shortCut, halfFree: result.halfFree, halfOnLeave: result.halfOnLeave, attPct: result.attPct, punct: result.punct, inService: result.inService };
 };
 // Attendance % of a month (null when nothing is marked yet).
 const attendancePercent = async (profileId, month) => (await monthSummary(profileId, month))?.attPct ?? null;
@@ -63,9 +71,21 @@ const attendancePercent = async (profileId, month) => (await monthSummary(profil
 const leaveUse = async (profileIds, year, exceptId = null) => {
   const filter = { status: { $in: ['Approved', 'Pending'] }, from: { $gte: `${year}-01-01`, $lte: `${year}-12-31` } };
   if (profileIds) filter.employee = { $in: profileIds };
-  if (exceptId) filter._id = { $ne: exceptId };
+  if (exceptId) filter._id = { $nin: [].concat(exceptId).filter(Boolean) };
   const leaves = await HrLeave.find(filter).select('employee type days status').lean();
   const out = new Map();
+  // Half days the attendance rules took from a leave balance (dayRules: chargedTo) count as half a day used.
+  const chargedFilter = { chargedTo: { $nin: ['', null] }, code: 'H', date: { $gte: `${year}-01-01`, $lte: `${year}-12-31` } };
+  if (profileIds) chargedFilter.employee = { $in: profileIds };
+  const charged = await HrAttendance.find(chargedFilter).select('employee chargedTo').lean();
+  charged.forEach((mark) => {
+    const key = String(mark.employee);
+    const byType = out.get(key) || {};
+    const slot = byType[mark.chargedTo] || { used: 0, pending: 0 };
+    slot.used += 0.5;
+    byType[mark.chargedTo] = slot;
+    out.set(key, byType);
+  });
   leaves.forEach((leave) => {
     const key = String(leave.employee);
     const byType = out.get(key) || {};
@@ -118,8 +138,8 @@ const computePayroll = async (month, settings, people) => {
     const line = R.payLine({ pay, attendance, incentive, advanceAuto, adj, settings });
     return {
       personId: person.id, profileId: key || '', name: person.name, code: person.code, designation: person.designation, department: person.department,
-      bank: person.bank, pay: { ctc: pay.ctc || 0, basic: pay.basic || 0, hra: pay.hra || 0, allowance: pay.allowance || 0 }, payChangeFrom: pay.changeFrom || '', joiningDate: person.joiningDate,
-      attendance: { days: attendance.days, dim: attendance.dim, paid: attendance.paid, lop: attendance.lop, unmarked: attendance.unmarked, counts: attendance.counts, lateHalf: attendance.lateHalf },
+      bank: person.bank, pay: { ctc: pay.ctc || 0, basic: pay.basic || 0, hra: pay.hra || 0, allowance: pay.allowance || 0, monthDays: Number(pay.monthDays) || 0 }, payChangeFrom: pay.changeFrom || '', joiningDate: person.joiningDate,
+      attendance: { days: attendance.days, dim: attendance.dim, paid: attendance.paid, lop: attendance.lop, unmarked: attendance.unmarked, counts: attendance.counts, lateHalf: attendance.lateHalf, shortFree: attendance.shortFree, shortCut: attendance.shortCut, halfFree: attendance.halfFree, halfOnLeave: attendance.halfOnLeave },
       note: adj.note || '', ...line,
     };
   });
@@ -197,3 +217,52 @@ const unsettleAdvances = async (settled = []) => {
 };
 module.exports.settleAdvances = settleAdvances;
 module.exports.unsettleAdvances = unsettleAdvances;
+
+// ---- the day rules on a record (dayRules.js) ----
+const D = require('./dayRules');
+const rulesOf = (settings) => ({
+  graceMinutes: settings.graceMinutes, shortLeaveUntilMinutes: settings.shortLeaveUntilMinutes, halfDayUntilMinutes: settings.halfDayUntilMinutes, halfDayLeaveAfterMinutes: settings.halfDayLeaveAfterMinutes, earlyShortLeaveMinutes: settings.earlyShortLeaveMinutes,
+  halfDaysFree: settings.halfDaysFree, shortLeaveCutDays: settings.shortLeaveCutDays,
+  shortLeavesFree: settings.shortLeavesFree, lunchMinutes: settings.lunchMinutes, fullDayHours: settings.fullDayHours, absentBelowHours: settings.absentBelowHours,
+});
+// Short leaves and half days a person already has earlier this month (the first ones of a month are free; the month's
+// pay counts them in date order too: rules.monthAttendance).
+const earlierInMonth = (date) => ({ $gte: R.monthStart(R.monthOf(date)), $lt: date });
+const shortLeavesUsed = (profileId, date) => HrAttendance.countDocuments({ employee: profileId, code: 'L', date: earlierInMonth(date) });
+const halfDaysUsed = (profileId, date) => HrAttendance.countDocuments({ employee: profileId, code: 'H', chargedTo: { $in: ['', null] }, date: earlierInMonth(date) });
+// The leave type a half day beyond the free ones is taken from (only when HR Settings says "from the leave balance"):
+// the first paid type with half a day left; '' = from the salary.
+const halfChargeFor = async (profileId, person, settings, date) => {
+  if (settings.halfDayFrom !== 'leave') return '';
+  const year = date.slice(0, 4);
+  const filter = { employee: profileId, chargedTo: { $nin: ['', null] }, code: 'H', date };
+  const own = await HrAttendance.findOne(filter).select('chargedTo').lean();
+  const use = (await leaveUse([profileId], year)).get(String(profileId)) || {};
+  // This day's own earlier charge is not counted against itself.
+  if (own?.chargedTo && use[own.chargedTo]) use[own.chargedTo].used -= 0.5;
+  const balances = balancesOf(person, settings, use, year, uptoMonthOf(year, todayOf()));
+  return balances.find((b) => b.paid && b.left !== null && b.left - b.pending >= 0.5)?.code || '';
+};
+// Works the rules out on an attendance record that has a start time (not saved here). HR's own decision
+// (regularised) and an approved half-day leave keep their code; the times and hours are still filled.
+const applyDayRules = async (doc, { person, settings }) => {
+  if (!doc.inTime) { Object.assign(doc, { workMinutes: null, lunchMinutes: null, arrival: '', departure: '', flags: [], ruleNote: '', shortLeave: doc.code === 'L' ? 1 : 0, chargedTo: '' }); return doc; }
+  const onHalfLeave = Boolean(doc.leave && doc.half);
+  const result = D.evaluateDay({
+    inTime: doc.inTime, outTime: doc.outTime, lunchOut: doc.lunchOut, lunchIn: doc.lunchIn,
+    shiftStart: person.shiftStart || settings.shiftStart, shiftEnd: person.shiftEnd || settings.shiftEnd,
+    rules: rulesOf(settings), shortLeavesUsed: await shortLeavesUsed(doc.employee, doc.date), halfDaysUsed: await halfDaysUsed(doc.employee, doc.date), onHalfLeave,
+  });
+  Object.assign(doc, { workMinutes: result.workMinutes, lunchMinutes: result.lunchMinutes, arrival: result.arrival, departure: result.departure, flags: result.flags, ruleNote: result.note });
+  if (onHalfLeave) return doc;
+  if (doc.regularised?.at) { doc.shortLeave = doc.code === 'L' ? 1 : 0; doc.chargedTo = ''; return doc; }
+  doc.code = result.code;
+  doc.shortLeave = result.shortLeave;
+  doc.chargedTo = result.code === 'H' && result.cut > 0 ? await halfChargeFor(doc.employee, person, settings, doc.date) : '';
+  if (doc.chargedTo) doc.ruleNote = `${doc.ruleNote.replace(/: half a day's pay is cut$/, '')}: taken from the ${doc.chargedTo} leave balance, no pay cut`;
+  return doc;
+};
+module.exports.rulesOf = rulesOf;
+module.exports.shortLeavesUsed = shortLeavesUsed;
+module.exports.halfDaysUsed = halfDaysUsed;
+module.exports.applyDayRules = applyDayRules;

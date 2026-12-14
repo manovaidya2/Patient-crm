@@ -72,7 +72,7 @@ const buildPerson = ({ user = null, profile = null, settings }) => {
     notes: profile?.notes || '',
     roleFamily: profile?.roleFamily || FAMILY_OF_ROLE[user?.role] || 'other',
     reportsTo: profile?.reportsTo ? String(profile.reportsTo) : '',
-    pay: { ctc: profile?.pay?.ctc || 0, basic: profile?.pay?.basic || 0, hra: profile?.pay?.hra || 0, allowance: profile?.pay?.allowance || 0 },
+    pay: { ctc: profile?.pay?.ctc || 0, basic: profile?.pay?.basic || 0, hra: profile?.pay?.hra || 0, allowance: profile?.pay?.allowance || 0, monthDays: profile?.pay?.monthDays || 0 },
     bank: { accountName: profile?.bank?.accountName || '', accountNumber: profile?.bank?.accountNumber || '', ifsc: profile?.bank?.ifsc || '', bankName: profile?.bank?.bankName || '', pan: profile?.bank?.pan || '' },
     // Every joining document, in the standard order, with what HR has recorded for it.
     documents: [...DOCUMENTS, ...(profile?.documents || []).map((d) => d.name).filter((name) => !DOCUMENTS.includes(name))].map((name) => {

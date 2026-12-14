@@ -118,7 +118,6 @@ export default function ControlRoom() {
           <div className="space-y-3">
             <Meter label="Checklist" value={d.checklistTotal ? `${n(d.checklistDone)}/${n(d.checklistTotal)}` : '—'} percent={d.checklistTotal ? Math.round((n(d.checklistDone) / d.checklistTotal) * 100) : null} />
             <Meter label="Floor rounds" value={d.roundsPercent == null ? '—' : `${d.roundsPercent}%`} percent={d.roundsPercent ?? null} />
-            <Meter label="Surprise checks answered" value={d.checksPercent == null ? '—' : `${d.checksPercent}%`} percent={d.checksPercent ?? null} />
             <div className="flex items-center justify-between text-[13px]"><span className="text-charcoal/75">End-of-day report</span><Badge tone={d.eodSubmitted ? 'green' : 'amber'}>{d.eodSubmitted ? 'Submitted' : 'Not yet'}</Badge></div>
             <div className="flex items-center justify-between text-[13px]"><span className="text-charcoal/75">Overdue items in HR inbox</span><Badge tone={redFlags.length ? 'danger' : 'green'}>{redFlags.length}</Badge></div>
           </div>

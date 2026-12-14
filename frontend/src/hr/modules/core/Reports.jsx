@@ -46,7 +46,7 @@ const RULES = [
   ['Exit closed', 'HR Admin can switch the login off in its system', 'Working now'],
   ['Payroll verified', 'Waits in the Owner Control Room for approval', 'Working now'],
   ['Birthday or work anniversary', 'Reminder to wish', 'Working now'],
-  ['Staff press Start day / End day on their panel', 'Attendance fills itself: Present or Late from their shift', 'Working now'],
+  ['Staff press Start day, Start lunch and End day on their panel', 'Attendance fills itself: on time, Short leave or Half day by the rules in HR Settings, with the hours worked', 'Working now'],
   ['Automatic WhatsApp or email to candidates and staff', 'Needs a connection', 'Planned'],
 ];
 

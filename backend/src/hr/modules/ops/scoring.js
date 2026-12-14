@@ -39,16 +39,6 @@ const roundsPct = (ctx, range) => cached(ctx, `rounds|${range.from}|${range.to}`
   }
   return pct(done, done + missed);
 });
-const pingsPct = (ctx, range) => cached(ctx, `pings|${range.from}|${range.to}`, async () => {
-  const answered = await S.pingSlotsByDay(range.from, range.to);
-  let yes = 0; let no = 0;
-  for (const day of workingDays(range, ctx.settings, ctx.now)) {
-    S.pingsOfDay(day, ctx.settings, ctx.config.secret, answered[day], day === ctx.now ? ctx.nowMin : null).forEach((p) => {
-      if (p.state === 'answered') yes += 1; else if (p.state === 'missed') no += 1;
-    });
-  }
-  return pct(yes, yes + no);
-});
 
 // The value of an automatic KPI source for one person over a range (null = no data or not connected).
 const sourceValue = async (ctx, source, user, range) => {
@@ -77,7 +67,6 @@ const sourceValue = async (ctx, source, user, range) => {
       return pct(ticks.filter((t) => t.verdict === 'pass').length, ticks.length);
     }
     case 'h_rounds': return roundsPct(ctx, range);
-    case 'h_ping': return pingsPct(ctx, range);
     case 'h_calls': {
       const counts = await S.callsByDay(user.id, range.from, range.to);
       return Object.values(counts).reduce((a, b) => a + b, 0);
@@ -117,7 +106,7 @@ const manualValue = async (kpi, user, range) => {
 const scorecard = async (ctx, user, range) => {
   await S.ensureScorecardLibrary();
   const kras = await HrKra.find({ level: user.level, active: true }).sort({ order: 1 }).lean();
-  const kpis = await HrKpi.find({ kra: { $in: kras.map((k) => k._id) }, active: true }).sort({ order: 1 }).lean();
+  const kpis = await HrKpi.find({ kra: { $in: kras.map((k) => k._id) }, active: true, source: { $ne: 'h_ping' } }).sort({ order: 1 }).lean();
   const kraRows = [];
   for (const kra of kras) {
     const rows = [];

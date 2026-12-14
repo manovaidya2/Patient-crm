@@ -45,8 +45,9 @@ export const HR_MODULE = {
 
     { heading: 'Today' },
     { to: HR_PAGES.dashboard, icon: LayoutDashboard, label: 'HR Dashboard', end: true },
-    { to: HR_PAGES.myDay, icon: ClipboardCheck, label: 'My Day' },
-    { to: HR_PAGES.rounds, icon: Footprints, label: 'Floor Rounds & Checks' },
+    // The HR role's own day (checklist and end-of-day report). The HR Admin and the Super Admin read it in HR Team Work.
+    { to: HR_PAGES.myDay, icon: ClipboardCheck, label: 'My Day', visible: (user) => !admin(user) },
+    { to: HR_PAGES.rounds, icon: Footprints, label: 'Floor Rounds' },
 
     { heading: '1 · Hiring' },
     { to: HR_PAGES.manpower, icon: Briefcase, label: 'Manpower & JDs' },

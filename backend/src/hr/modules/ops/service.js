@@ -7,7 +7,7 @@ const { HR_ROLES, HR_ROLE_LIST, CLOSED_STAGES } = require('../../constants');
 const { today: todayOf, addDays } = require('../../utils/dates');
 const { TASK_LIBRARY, KRA_LIBRARY } = require('./library');
 const { HrOpsTask, HrOpsTick, HrOpsEod, HrOpsConfig } = require('./models/tasks');
-const { HrRound, HrPing } = require('./models/rounds');
+const { HrRound } = require('./models/rounds');
 const { HrKra, HrKpi } = require('./models/scorecard');
 const R = require('./rules');
 
@@ -44,13 +44,18 @@ const ensureScorecardLibrary = async () => {
 
 // ---- the HR team ----
 const levelOfRole = (role) => (role === HR_ROLES.ADMIN ? 'admin' : role === HR_ROLES.STAFF ? 'staff' : '');
-const hrLogins = async ({ activeOnly = true } = {}) => {
-  const users = await User.find({ role: { $in: HR_ROLE_LIST }, ...(activeOnly ? { isActive: true } : {}) }).select('name email role isActive').sort({ name: 1 }).lean();
+// The people whose daily work is followed: the HR role only (asked 2026-12-14). The HR Admin has no checklist and
+// sends no report: they read the HR team's work and decide. `withAdmins` lists the HR Admin logins too.
+const hrLogins = async ({ activeOnly = true, withAdmins = false } = {}) => {
+  const users = await User.find({ role: { $in: withAdmins ? HR_ROLE_LIST : [HR_ROLES.STAFF] }, ...(activeOnly ? { isActive: true } : {}) }).select('name email role isActive').sort({ name: 1 }).lean();
   return users.map((u) => ({ id: String(u._id), name: u.name, role: u.role, level: levelOfRole(u.role), isActive: u.isActive !== false }));
 };
+// Surprise doctor checks were taken out (asked 2026-12-14): the task that asked for them is not listed any more
+// (the saved row and the old answers stay in the database).
+const RETIRED_AUTO = 'pings';
 const tasksFor = async (level) => {
   await ensureTasks();
-  return level ? HrOpsTask.find({ forLevel: level, active: true }).sort({ order: 1, createdAt: 1 }).lean() : [];
+  return level === 'staff' ? HrOpsTask.find({ forLevel: level, active: true, auto: { $ne: RETIRED_AUTO } }).sort({ order: 1, createdAt: 1 }).lean() : [];
 };
 
 // ---- other modules ----
@@ -82,12 +87,6 @@ const roundMinutesByDay = async (from, to) => {
   rounds.forEach((r) => { (map[r.day] = map[r.day] || []).push(r.savedMinute); });
   return map;
 };
-const pingSlotsByDay = async (from, to) => {
-  const pings = await HrPing.find({ day: { $gte: from, $lte: to } }).select('day slot answeredMinute').lean();
-  const map = {};
-  pings.forEach((p) => { (map[p.day] = map[p.day] || {})[p.slot] = p.answeredMinute; });
-  return map;
-};
 
 // The rounds of one day: the slot states and the count. `nowMin` only for today.
 const roundsOfDay = (day, settings, minutes = [], nowMin = null) => {
@@ -96,20 +95,14 @@ const roundsOfDay = (day, settings, minutes = [], nowMin = null) => {
   const missed = slots.filter((s) => s.state === 'missed').length;
   return { slots, done, missed, total: slots.length, target: R.roundsTarget(slots.length), closed: !slots.some((s) => s.state === 'later' || s.state === 'due') };
 };
-// The surprise checks of one day: [{ slot, minute, time, state, answeredMinute }].
-const pingsOfDay = (day, settings, secret, answered = {}, nowMin = null) => {
-  if (!R.isWorkingDay(day, settings)) return [];
-  return R.pingTimes(day, secret).map((minute, slot) => ({ slot, minute, time: R.clockText(minute), answeredMinute: answered[slot] ?? null, state: R.pingState(minute, answered[slot] ?? null, nowMin) }));
-};
 
 // Everything needed to know which tasks are done for one person over a range.
 const evidenceFor = async ({ userId, from, to, settings, config, now = todayOf(), nowMin = R.minutesNow() }) => {
-  const [ticks, eods, calls, rounds, pings] = await Promise.all([
+  const [ticks, eods, calls, rounds] = await Promise.all([
     HrOpsTick.find({ user: userId, day: { $gte: R.monthStart(addDays(from, -7)), $lte: to } }).select('task period verdict undone').lean(),
     HrOpsEod.find({ user: userId, day: { $gte: from, $lte: to } }).select('day').lean(),
     callsByDay(userId, from, to),
     roundMinutesByDay(from, to),
-    pingSlotsByDay(from, to),
   ]);
   const ticked = new Set(ticks.filter((t) => !t.undone && t.verdict !== 'fail').map((t) => `${t.task}|${t.period}`));
   const eodDays = new Set(eods.map((e) => e.day));
@@ -119,16 +112,15 @@ const evidenceFor = async ({ userId, from, to, settings, config, now = todayOf()
     if (auto === 'eod') return eodDays.has(day);
     if (auto === 'calls') return (calls[day] || 0) >= config.callTarget;
     if (auto === 'rounds') { const r = roundsOfDay(day, settings, rounds[day], isToday ? nowMin : null); return r.closed && r.done >= r.target; }
-    if (auto === 'pings') { const p = pingsOfDay(day, settings, config.secret, pings[day], isToday ? nowMin : null); return p.length > 0 && p.every((x) => x.state === 'answered'); }
     return false;
   };
-  const isDone = (task, period) => ticked.has(`${task._id}|${period}`) || (task.freq === 'd' && ['eod', 'calls', 'rounds', 'pings'].includes(task.auto) && systemDone(task.auto, period));
-  return { isDone, eodDays, calls, rounds, pings };
+  const isDone = (task, period) => ticked.has(`${task._id}|${period}`) || (task.freq === 'd' && ['eod', 'calls', 'rounds'].includes(task.auto) && systemDone(task.auto, period));
+  return { isDone, eodDays, calls, rounds };
 };
 
 // Whether an auto task's test is true today (null = its source is not connected, so it is ticked by hand).
 const autoCheckToday = async (auto, { userId, settings, config, day, nowMin, evidence }) => {
-  if (['eod', 'calls', 'rounds', 'pings'].includes(auto)) return evidence.isDone({ _id: null, auto, freq: 'd' }, day);
+  if (['eod', 'calls', 'rounds'].includes(auto)) return evidence.isDone({ _id: null, auto, freq: 'd' }, day);
   if (auto === 'fu') return followUpsClear(day);
   const check = externalAutoCheck(auto);
   if (!check) return null;
@@ -137,6 +129,6 @@ const autoCheckToday = async (auto, { userId, settings, config, day, nowMin, evi
 
 module.exports = {
   loadConfig, viewConfig, ensureTasks, ensureScorecardLibrary, levelOfRole, hrLogins, tasksFor,
-  externalAutoCheck, externalKpi, callsByDay, followUpsClear, roundMinutesByDay, pingSlotsByDay, roundsOfDay, pingsOfDay,
+  externalAutoCheck, externalKpi, callsByDay, followUpsClear, roundMinutesByDay, roundsOfDay, RETIRED_AUTO,
   evidenceFor, autoCheckToday,
 };

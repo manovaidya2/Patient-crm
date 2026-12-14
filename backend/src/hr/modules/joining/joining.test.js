@@ -100,8 +100,8 @@ test('onboarding progress and pay scaling', () => {
   const items = [{ key: 'a' }, { key: 'b' }, { key: 'c' }, { key: 'd' }];
   assert.deepEqual(onboardingProgress(items, ['a', 'x']), { done: 1, total: 4, percent: 25, complete: false });
   assert.equal(onboardingProgress(items, ['a', 'b', 'c', 'd']).complete, true);
-  assert.deepEqual(scalePay({}, 20000), { ctc: 20000, basic: 12000, hra: 5000, allowance: 3000 });
-  assert.deepEqual(scalePay({ basic: 6000, hra: 2500, allowance: 1500 }, 12000), { ctc: 12000, basic: 7200, hra: 3000, allowance: 1800 });
+  assert.deepEqual(scalePay({}, 20000), { ctc: 20000, basic: 12000, hra: 5000, allowance: 3000, monthDays: 0 });
+  assert.deepEqual(scalePay({ basic: 6000, hra: 2500, allowance: 1500, monthDays: 30 }, 12000), { ctc: 12000, basic: 7200, hra: 3000, allowance: 1800, monthDays: 30 });
 });
 
 test('library lists are checked', () => {

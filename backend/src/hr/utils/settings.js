@@ -5,6 +5,7 @@ const { defaultDepartments } = require('../connectors');
 const DEFAULTS = Object.freeze({
   shiftStart: '10:00', shiftEnd: '19:00', graceMinutes: 10, weeklyOff: 3, probationDays: 90,
   lateToHalfDay: 3, unmarkedDay: 'paid',
+  shortLeaveUntilMinutes: 120, halfDayUntilMinutes: 240, halfDayLeaveAfterMinutes: 210, earlyShortLeaveMinutes: 120, shortLeavesFree: 1, halfDaysFree: 1, shortLeaveCutDays: 0.25, lunchMinutes: 45, fullDayHours: 8, absentBelowHours: 3, halfDayFrom: 'salary',
   trpDays: 2, trpSelect: 70, trpExtend: 55, noticeProbationDays: 15, noticeConfirmedDays: 30, incrementMonths: 12, minTenureMonths: 6, pipDays: 30,
   ivAdvance: 75, ivHold: 60, ivMinRated: 6, ivCommonWeight: 40, ivRoleWeight: 60,
   wKpi: 60, wAttendance: 20, wFeedback: 20,
@@ -35,7 +36,8 @@ const viewSettings = (doc) => ({
   holidays: sortHolidays((doc?.holidays || []).map(({ date, name }) => ({ date, name }))),
   leaveTypes: doc?.leaveTypes?.length ? doc.leaveTypes.map(({ code, name, daysPerYear, paid }) => ({ code, name, daysPerYear, paid: paid !== false })) : DEFAULT_LEAVE_TYPES.map((t) => ({ ...t })),
   unmarkedDay: doc?.unmarkedDay || DEFAULTS.unmarkedDay,
-  ...Object.fromEntries(['lateToHalfDay', 'trpDays', 'trpSelect', 'trpExtend', 'noticeProbationDays', 'noticeConfirmedDays', 'incrementMonths', 'minTenureMonths', 'pipDays', 'ivAdvance', 'ivHold', 'ivMinRated', 'ivCommonWeight', 'ivRoleWeight', 'wKpi', 'wAttendance', 'wFeedback', 'pfRate', 'esiRate', 'esiCeiling'].map((key) => [key, numberOr(doc, key)])),
+  halfDayFrom: doc?.halfDayFrom || DEFAULTS.halfDayFrom,
+  ...Object.fromEntries(['shortLeaveUntilMinutes', 'halfDayUntilMinutes', 'halfDayLeaveAfterMinutes', 'halfDaysFree', 'shortLeaveCutDays', 'earlyShortLeaveMinutes', 'shortLeavesFree', 'lunchMinutes', 'fullDayHours', 'absentBelowHours', 'lateToHalfDay', 'trpDays', 'trpSelect', 'trpExtend', 'noticeProbationDays', 'noticeConfirmedDays', 'incrementMonths', 'minTenureMonths', 'pipDays', 'ivAdvance', 'ivHold', 'ivMinRated', 'ivCommonWeight', 'ivRoleWeight', 'wKpi', 'wAttendance', 'wFeedback', 'pfRate', 'esiRate', 'esiCeiling'].map((key) => [key, numberOr(doc, key)])),
   pfOn: boolOr(doc, 'pfOn'),
   esiOn: boolOr(doc, 'esiOn'),
   saved: Boolean(doc),
@@ -46,6 +48,16 @@ const viewSettings = (doc) => ({
 // Whole-number (or decimal) settings: [key, min, max, message, decimals allowed].
 const NUMBER_RULES = [
   ['lateToHalfDay', 0, 31, 'Late marks for a half day: a number from 0 to 31 (0 = never)'],
+  ['shortLeaveUntilMinutes', 0, 720, 'Short leave until: minutes after the shift start, 0 to 720'],
+  ['halfDayUntilMinutes', 0, 1440, 'Half day until: minutes after the shift start, 0 to 1440'],
+  ['halfDayLeaveAfterMinutes', 0, 1440, 'Half day by leaving early: minutes after the shift start, 0 to 1440'],
+  ['halfDaysFree', 0, 31, 'Free half days a month: a number from 0 to 31'],
+  ['shortLeaveCutDays', 0, 1, 'Pay cut of a short leave: part of a day from 0 to 1 (0.25 = a quarter)', true],
+  ['earlyShortLeaveMinutes', 0, 720, 'Leaving early: minutes before the shift end, 0 to 720'],
+  ['shortLeavesFree', 0, 31, 'Free short leaves a month: a number from 0 to 31'],
+  ['lunchMinutes', 0, 240, 'Lunch: minutes from 0 to 240'],
+  ['fullDayHours', 1, 24, 'Full day: hours from 1 to 24', true],
+  ['absentBelowHours', 0, 24, 'Absent below: hours from 0 to 24', true],
   ['trpDays', 0, 30, 'TRP days: a number from 0 to 30'],
   ['trpSelect', 1, 100, 'TRP select score: a percent from 1 to 100'],
   ['trpExtend', 0, 100, 'TRP extend score: a percent from 0 to 100'],
@@ -97,6 +109,9 @@ const readLeaveTypes = (rows) => {
 
 // Rules across settings, on the settings as they will be after saving. Returns '' or the problem.
 const checkSettings = (s) => {
+  if (s.shortLeaveUntilMinutes < s.graceMinutes) return 'Short leave must end after the grace minutes';
+  if (s.halfDayUntilMinutes < s.shortLeaveUntilMinutes) return 'The half-day limit must be after the short-leave limit';
+  if (s.absentBelowHours >= s.fullDayHours) return 'The hours for Absent must be below the full-day hours';
   if (s.ivHold >= s.ivAdvance) return 'The interview hold score must be below the advance score';
   if (s.trpExtend >= s.trpSelect) return 'The TRP extend score must be below the select score';
   if (s.ivCommonWeight + s.ivRoleWeight !== 100) return 'Common and position question weights must add up to 100';
@@ -165,6 +180,10 @@ const readSettings = (body = {}, current = viewSettings(null)) => {
   }
   for (const key of ['pfOn', 'esiOn']) {
     if (body[key] !== undefined) value[key] = body[key] === true || body[key] === 'true';
+  }
+  if (body.halfDayFrom !== undefined) {
+    if (!['leave', 'salary'].includes(body.halfDayFrom)) return { error: 'Choose where a half day is taken from: leave balance or salary' };
+    value.halfDayFrom = body.halfDayFrom;
   }
   if (body.unmarkedDay !== undefined) {
     if (!['paid', 'unpaid'].includes(body.unmarkedDay)) return { error: 'Choose how unmarked days count in payroll' };

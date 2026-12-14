@@ -5,6 +5,7 @@ import usePeople from '../../usePeople.js';
 import { PageHeader, Tabs } from '../../components/HrUi.jsx';
 import AttendanceToday from './AttendanceToday.jsx';
 import AttendanceMonth from './AttendanceMonth.jsx';
+import HoursReport from './HoursReport.jsx';
 import LeaveRequests from './LeaveRequests.jsx';
 import LeaveBalances from './LeaveBalances.jsx';
 import HolidaysRules from './HolidaysRules.jsx';
@@ -12,13 +13,14 @@ import HolidaysRules from './HolidaysRules.jsx';
 const TABS = [
   { key: 'today', label: 'Daily register' },
   { key: 'month', label: 'Monthly register' },
+  { key: 'hours', label: 'Hours report' },
   { key: 'leave', label: 'Leave requests' },
   { key: 'balance', label: 'Leave balance' },
   { key: 'holidays', label: 'Holidays and rules' },
 ];
 
 // Attendance & Leave (sample page "hratt"): mark the day, see the month, decide leave, keep balances.
-// ?tab=today|month|leave|balance|holidays opens a tab; ?person=<id from the Employees list> shows that person only
+// ?tab=today|month|hours|leave|balance|holidays opens a tab; ?person=<id from the Employees list> shows that person only
 // (their month first) and fills them in on a new leave request.
 export default function Attendance() {
   const [params, setParams] = useSearchParams();
@@ -31,7 +33,7 @@ export default function Attendance() {
     <div className="space-y-5">
       <JourneyBar kind="people" current="attendance" />
       <PageHeader title="Attendance & Leave" icon={CalendarDays}>
-        The daily register, the month at a glance, leave requests and balances. Approved leave also shows on the Care Schedule for people with a login.
+        The daily register with start, lunch and end, the month at a glance, the hours report, leave requests and balances. Approved leave also shows on the Care Schedule for people with a login.
       </PageHeader>
       <Tabs tabs={TABS} value={tab} onChange={(key) => set('tab', key)} />
       {personId && (
@@ -42,6 +44,7 @@ export default function Attendance() {
       )}
       {tab === 'today' && <AttendanceToday personId={personId} />}
       {tab === 'month' && <AttendanceMonth personId={personId} />}
+      {tab === 'hours' && <HoursReport personId={personId} />}
       {tab === 'leave' && <LeaveRequests personId={personId} />}
       {tab === 'balance' && <LeaveBalances personId={personId} />}
       {tab === 'holidays' && <HolidaysRules />}

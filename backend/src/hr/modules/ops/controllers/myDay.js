@@ -81,7 +81,7 @@ const getMyDay = asyncHandler(async (req, res) => {
     if (!isAdmin(req)) return fail(res, 403, 'You can open only your own day');
     member = logins.find((l) => l.id === String(req.query.user)) || null;
     if (!member) return fail(res, 404, 'This person is not in the HR team');
-  } else if (S.levelOfRole(req.user.role)) {
+  } else if (S.levelOfRole(req.user.role) === 'staff') {
     member = meAsMember(req);
   }
   const day = member ? await dayOf(member, ctx) : null;
@@ -115,7 +115,7 @@ const getMyDay = asyncHandler(async (req, res) => {
 // @route POST /api/hr/ops/my-day/ticks   { task, value } (+ file)   Tick one of my own tasks with its proof.
 const tick = asyncHandler(async (req, res) => {
   const level = S.levelOfRole(req.user.role);
-  if (!level) return fail(res, 403, 'Only the HR team has a checklist');
+  if (level !== 'staff') return fail(res, 403, 'The daily checklist is the HR role\'s. The HR Admin reads it in HR Team Work.');
   if (!mongoose.isValidObjectId(req.body?.task)) return fail(res, 400, 'Choose the task');
   const task = await HrOpsTask.findOne({ _id: req.body.task, active: true }).lean();
   if (!task || task.forLevel !== level) return fail(res, 404, 'This task is not on your list');
@@ -169,7 +169,7 @@ const tickFile = asyncHandler(async (req, res) => {
 
 // @route POST /api/hr/ops/my-day/eod   { done, blockers, tomorrow }   My end-of-day report (changed again the same day).
 const saveEod = asyncHandler(async (req, res) => {
-  if (!S.levelOfRole(req.user.role)) return fail(res, 403, 'Only the HR team sends end-of-day reports');
+  if (S.levelOfRole(req.user.role) !== 'staff') return fail(res, 403, 'The end-of-day report is sent by HR to the HR Admin. The HR Admin reads it in HR Team Work.');
   const done = input.longText(req.body?.done, 2000);
   if (done.length < 10) return fail(res, 400, 'Write what you finished today (at least 10 characters)');
   const day = todayOf();
@@ -229,7 +229,7 @@ const readTask = (body = {}, partial = false) => {
 // @route GET /api/hr/ops/tasks
 const listTasks = asyncHandler(async (req, res) => {
   await S.ensureTasks();
-  const tasks = await HrOpsTask.find({}).sort({ forLevel: -1, order: 1, createdAt: 1 }).lean();
+  const tasks = await HrOpsTask.find({ auto: { $ne: S.RETIRED_AUTO } }).sort({ forLevel: -1, order: 1, createdAt: 1 }).lean();
   res.json({ success: true, tasks: tasks.map((t) => ({ id: String(t._id), text: t.text, freq: t.freq, group: t.group, proof: t.proof, auto: t.auto, autoText: AUTO_CHECKS[t.auto] || '', forLevel: t.forLevel, active: t.active !== false, starter: Boolean(t.key) })), proofTypes: PROOF_TYPES });
 });
 // @route POST /api/hr/ops/tasks

@@ -17,12 +17,15 @@ const brief = (p) => ({ id: p.id, profileId: p.profileId, name: p.name, code: p.
 const dayRegister = async (date, settings) => {
   const people = S.peopleBetween(await loadPeople(settings), date, date);
   const holidays = S.holidaySet(settings);
-  const marks = await S.marksFor(people.map((p) => p.profileId).filter(Boolean), date, date);
+  const year = date.slice(0, 4);
+  const [marks, use] = await Promise.all([S.marksFor(people.map((p) => p.profileId).filter(Boolean), date, date), S.leaveUse(null, year)]);
   const rows = people.map((p) => {
     const weeklyOff = S.weeklyOffOf(p, settings);
     const auto = R.autoCode(date, { holidays, weeklyOff });
     const mark = p.profileId ? marks.get(p.profileId)?.get(date) || null : null;
-    return { ...brief(p), weeklyOff, auto, mark };
+    // What is left of each leave type by this day's month (null = a type with no yearly limit).
+    const leaveLeft = Object.fromEntries(S.balancesOf(p, settings, p.profileId ? use.get(p.profileId) : null, year, R.monthOf(date)).map((b) => [b.code, b.left]));
+    return { ...brief(p), weeklyOff, auto, mark, leaveLeft };
   });
   const expected = rows.filter((r) => !r.auto);
   return { rows, counts: { total: rows.length, expected: expected.length, marked: expected.filter((r) => r.mark).length } };
@@ -36,23 +39,129 @@ const getDay = asyncHandler(async (req, res) => {
   const settings = await loadSettings();
   const [register, frozen] = await Promise.all([dayRegister(date, settings), S.isFrozen(R.monthOf(date))]);
   const holiday = settings.holidays.find((h) => h.date === date) || null;
-  res.json({ success: true, date, today, frozen, holiday, officeOff: weekdayOf(date) === settings.weeklyOff, office: { shiftStart: settings.shiftStart, shiftEnd: settings.shiftEnd, graceMinutes: settings.graceMinutes, weeklyOff: settings.weeklyOff }, ...register });
+  res.json({ success: true, date, today, frozen, holiday, officeOff: weekdayOf(date) === settings.weeklyOff, office: { shiftStart: settings.shiftStart, shiftEnd: settings.shiftEnd, graceMinutes: settings.graceMinutes, weeklyOff: settings.weeklyOff }, leaveTypes: settings.leaveTypes, rules: S.rulesOf(settings), ...register });
 });
 
+const longLeaveMessage = (leave) => `This day is part of a leave from ${leave.from} to ${leave.to}. Cancel that leave in Leave requests to change its days.`;
+
+// Takes an approved leave back: off the Care Schedule, and its days are cleared (or, with keepMarks, only freed
+// so the caller can write the new mark on them). A waiting request is simply cancelled.
+const releaseLeave = async (req, leave, { keepMarks = false } = {}) => {
+  if (leave.status === 'Approved') {
+    if (keepMarks) await HrAttendance.updateMany({ leave: leave._id }, { $set: { leave: null, half: false } });
+    else await HrAttendance.deleteMany({ leave: leave._id });
+    if (leave.staffLeave) await StaffLeave.updateOne({ _id: leave.staffLeave, removedAt: null }, { $set: { removedAt: new Date(), removedByName: req.user.name || '' } });
+  }
+  Object.assign(leave, { status: 'Cancelled', cancelledByName: req.user.name || '' });
+  await leave.save();
+};
+
+// Approves a leave: checks the balance, marks its days (V paid / U unpaid; the old mark stays in the day's history)
+// and puts it on the Care Schedule. One path for a leave request and for a leave marked in the register, so the
+// balance, the payroll and the Care Schedule always agree. `replacing`: the one-day leave this one takes the place
+// of. `times`: the hours worked on a half-day leave. Returns { error, status } or { span }.
+const grantLeave = async (req, leave, { person, settings, replacing = null, times = null, note = '' }) => {
+  const span = leaveSpan(person, settings, leave.from, leave.to, leave.halfDay);
+  if (!span.count) return { status: 400, error: 'These days are all weekly offs or holidays: there is nothing to take leave for' };
+  // The balance: leave earned up to the leave's month, less what is already approved this year.
+  const type = settings.leaveTypes.find((t) => t.code === leave.type);
+  if (type && Number(type.daysPerYear) > 0) {
+    const year = leave.from.slice(0, 4);
+    const use = (await S.leaveUse([leave.employee], year, [leave._id, replacing?._id])).get(String(leave.employee)) || {};
+    const accrued = R.accruedLeave({ daysPerYear: type.daysPerYear, joiningDate: person.joiningDate, uptoMonth: R.monthOf(leave.to) });
+    const left = accrued - (use[leave.type]?.used || 0);
+    if (span.count > left) {
+      const unpaid = settings.leaveTypes.find((t) => t.paid === false);
+      return { status: 409, error: `${person.name} has ${Math.max(left, 0)} day${left === 1 ? '' : 's'} of ${type.name} left by ${R.monthLabel(R.monthOf(leave.to))} (${type.daysPerYear} a year, earned month by month). Give fewer days, another leave type${unpaid ? `, or ${unpaid.name}` : ''}.` };
+    }
+  }
+  const code = leave.paid ? 'V' : 'U';
+  const existingDays = await HrAttendance.find({ employee: leave.employee, date: { $in: span.days } });
+  const taken = existingDays.find((d) => d.leave && ![String(leave._id), String(replacing?._id || '')].includes(String(d.leave)));
+  if (taken) return { status: 409, error: `${taken.date} is already on another leave` };
+  if (replacing) await releaseLeave(req, replacing, { keepMarks: true });
+  for (const day of span.days) {
+    const existing = existingDays.find((d) => d.date === day);
+    const doc = existing || new HrAttendance({ employee: leave.employee, date: day });
+    if (existing) doc.history.push({ at: new Date(), byName: existing.byName, code: existing.code, inTime: existing.inTime, outTime: existing.outTime, note: existing.note });
+    Object.assign(doc, { code, half: leave.halfDay, source: 'leave', leave: leave._id, byName: req.user.name || '', note: `${leave.type} leave`, shortLeave: 0, chargedTo: '', regularised: { byName: '', at: null, reason: '', from: '' } });
+    // A half-day leave: the other half is worked, so its times stay and the hours are worked out (the code stays).
+    if (leave.halfDay && times?.inTime) Object.assign(doc, { inTime: times.inTime, outTime: times.outTime || '', lunchOut: times.lunchOut || '', lunchIn: times.lunchIn || '' });
+    if (leave.halfDay && doc.inTime) await S.applyDayRules(doc, { person, settings });
+    await doc.save();
+  }
+  // Someone with a login: the leave goes on the Care Schedule too (the PCC's follow-ups that day show it).
+  if (person.hasLogin && person.userId) {
+    const staffLeave = await StaffLeave.create({ user: person.userId, userName: person.name, from: span.days[0], to: span.days[span.days.length - 1], reason: `${leave.typeName || leave.type}${leave.halfDay ? ' (half day)' : ''}${leave.reason ? `: ${leave.reason}` : ''}`.slice(0, 300), createdBy: req.user._id, createdByName: req.user.name || '' });
+    leave.staffLeave = staffLeave._id;
+  }
+  Object.assign(leave, { status: 'Approved', days: span.count, decidedByName: req.user.name || '', decidedAt: new Date(), decisionNote: note });
+  await leave.save();
+  return { span };
+};
+
+const REGISTER_NOTE = 'Marked in the attendance register';
+// A leave marked straight in the register (PUT /day/:personId with leaveType): an approved one-day leave is made, so
+// it counts in the balance, shows in Leave requests and reaches the payroll like any other leave.
+const markLeaveDay = async (req, res, { profile, person, settings, date, leaveType, times, half = false }) => {
+  const type = settings.leaveTypes.find((t) => t.code === leaveType);
+  if (!type) return fail(res, 400, 'Choose the leave type');
+  const halfDay = half || req.body?.halfDay === true || req.body?.halfDay === 'true';
+  const auto = R.autoCode(date, { holidays: S.holidaySet(settings), weeklyOff: S.weeklyOffOf(person, settings) });
+  if (auto) return fail(res, 400, `This day is ${auto === 'W' ? `${person.name}'s weekly off` : 'a holiday'}: no leave is needed`);
+  const existing = await HrAttendance.findOne({ employee: profile._id, date }).select('leave').lean();
+  const replacing = existing?.leave ? await HrLeave.findById(existing.leave) : null;
+  if (replacing && replacing.from !== replacing.to) return fail(res, 409, longLeaveMessage(replacing));
+  const markOf = async () => (await S.marksFor([String(profile._id)], date, date)).get(String(profile._id))?.get(date) || null;
+  // The same leave again: nothing new is made; on a half day the hours worked are saved.
+  if (replacing && replacing.status === 'Approved' && replacing.type === type.code && Boolean(replacing.halfDay) === halfDay) {
+    const doc = halfDay ? await HrAttendance.findOne({ employee: profile._id, date }) : null;
+    if (doc && ['inTime', 'outTime', 'lunchOut', 'lunchIn'].some((key) => (doc[key] || '') !== (times[key] || ''))) {
+      doc.history.push({ at: new Date(), byName: doc.byName, code: doc.code, inTime: doc.inTime, outTime: doc.outTime, note: doc.note });
+      Object.assign(doc, { inTime: times.inTime || '', outTime: times.outTime || '', lunchOut: times.lunchOut || '', lunchIn: times.lunchIn || '', byName: req.user.name || '' });
+      await S.applyDayRules(doc, { person, settings });
+      await doc.save();
+    }
+    return res.json({ success: true, personId: person.id, profileId: String(profile._id), mark: await markOf(), leave: formatLeave(replacing) });
+  }
+  const clash = await HrLeave.findOne({ employee: profile._id, status: { $in: ['Pending', 'Approved'] }, from: { $lte: date }, to: { $gte: date }, ...(replacing ? { _id: { $ne: replacing._id } } : {}) }).lean();
+  if (clash) return fail(res, 409, clash.status === 'Pending' ? `${person.name} has a leave request waiting for ${clash.from}${clash.to !== clash.from ? ` to ${clash.to}` : ''}. Approve or reject it in Leave requests.` : longLeaveMessage(clash));
+  const leave = new HrLeave({
+    employee: profile._id, employeeName: person.name, type: type.code, typeName: type.name, paid: type.paid !== false,
+    from: date, to: date, halfDay, days: halfDay ? 0.5 : 1, reason: input.text(req.body?.note, 500) || REGISTER_NOTE, requestedByName: req.user.name || '',
+  });
+  const granted = await grantLeave(req, leave, { person, settings, replacing, times: halfDay ? times : null, note: REGISTER_NOTE });
+  if (granted.error) return fail(res, granted.status, granted.error);
+  logActivity(req, { area: 'attendance', action: 'Leave marked', text: `${person.name}: ${type.name}${halfDay ? ' (half day)' : ''} on ${date}`, refType: 'leave', refId: leave._id });
+  return res.json({ success: true, personId: person.id, profileId: String(profile._id), mark: await markOf(), leave: formatLeave(leave) });
+};
+
 // Writes one person's mark for a day (or clears it). Returns { mark } or { error, status }.
-const writeMark = async ({ req, profile, date, code, inTime, outTime, note, settings, person }) => {
+const writeMark = async ({ req, profile, date, code, inTime, outTime, note, settings, person, lunchOut = '', lunchIn = '', regularise = '' }) => {
   const existing = await HrAttendance.findOne({ employee: profile._id, date });
-  if (existing?.leave) return { status: 409, error: 'This day is on approved leave. Cancel the leave in Leave requests to change it.' };
+  if (existing?.leave) {
+    const leave = await HrLeave.findById(existing.leave);
+    if (leave && leave.from !== leave.to) return { status: 409, error: longLeaveMessage(leave) };
+    // A one-day leave gives way to the new mark: the leave is cancelled, the day's history keeps it.
+    if (leave) await releaseLeave(req, leave, { keepMarks: Boolean(code) });
+    if (code) Object.assign(existing, { leave: null, half: false });
+    else { if (!leave) await existing.deleteOne(); return { mark: null, cleared: true }; }
+  }
   if (!code) {
     if (existing) await existing.deleteOne();
     return { mark: null, cleared: Boolean(existing) };
   }
   const entry = { at: new Date(), byName: req.user.name || '', code, inTime, outTime, note };
   const doc = existing || new HrAttendance({ employee: profile._id, date });
-  if (existing) doc.history.push({ at: new Date(), byName: existing.byName, code: existing.code, inTime: existing.inTime, outTime: existing.outTime, note: existing.note });
-  Object.assign(doc, { code, half: false, inTime, outTime, note, byName: entry.byName, source: existing?.source === 'self' ? 'self' : 'hr' });
+  if (existing) doc.history.push({ at: new Date(), byName: existing.byName, code: existing.code, inTime: existing.inTime, outTime: existing.outTime, note: `${existing.note || ''}${existing.lunchOut ? ` lunch ${existing.lunchOut}-${existing.lunchIn || ''}` : ''}`.trim() });
+  const was = existing?.code || '';
+  Object.assign(doc, { code: code || 'P', half: false, inTime, outTime, lunchOut, lunchIn, note, byName: entry.byName, source: existing?.source === 'self' ? 'self' : 'hr' });
+  // HR decides the day by hand, against the rules, with the reason (regularise); else the rules decide from the times.
+  doc.regularised = regularise ? { byName: entry.byName, at: new Date(), reason: regularise, from: was } : { byName: '', at: null, reason: '', from: '' };
+  await S.applyDayRules(doc, { person, settings });
   await doc.save();
-  return { mark: { id: String(doc._id), code: doc.code, half: doc.half, inTime: doc.inTime, outTime: doc.outTime, note: doc.note, source: doc.source, byName: doc.byName, leave: '' }, person };
+  const saved = (await S.marksFor([String(profile._id)], date, date)).get(String(profile._id))?.get(date);
+  return { mark: saved, person };
 };
 
 // @route PUT /api/hr/attendance/day/:personId   { date, code ('' clears), inTime, outTime, note }
@@ -67,19 +176,39 @@ const markDay = asyncHandler(async (req, res) => {
   if (inTime === undefined || outTime === undefined) return fail(res, 400, 'Enter times as HH:MM');
   if (inTime && outTime && input.minutesOf(outTime) <= input.minutesOf(inTime)) return fail(res, 400, 'The end time must be after the start time');
   if (outTime && !inTime) return fail(res, 400, 'Enter the start time too');
+  const lunchOut = input.time(req.body?.lunchOut);
+  const lunchIn = input.time(req.body?.lunchIn);
+  if (lunchOut === undefined || lunchIn === undefined) return fail(res, 400, 'Enter lunch times as HH:MM');
+  if (lunchOut && !inTime) return fail(res, 400, 'Enter the start time before the lunch');
+  if (lunchIn && !lunchOut) return fail(res, 400, 'Enter when the lunch started too');
+  if (lunchOut && input.minutesOf(lunchOut) <= input.minutesOf(inTime)) return fail(res, 400, 'Lunch starts after the day starts');
+  if (lunchOut && lunchIn && input.minutesOf(lunchIn) <= input.minutesOf(lunchOut)) return fail(res, 400, 'Lunch ends after it starts');
+  if (outTime && (lunchIn || lunchOut) && input.minutesOf(outTime) < input.minutesOf(lunchIn || lunchOut)) return fail(res, 400, 'The day ends after the lunch');
+  // Regularise: HR sets the status by hand for a day that has times (a real reason: client visit, system down ...).
+  const regularise = input.text(req.body?.regularise, 300);
   let code = String(req.body?.code || '').toUpperCase();
   if (code && !R.MARKABLE.includes(code)) return fail(res, 400, 'Choose a valid status');
-  if (['V', 'U'].includes(code)) return fail(res, 400, 'Leave days are marked by approving a leave request (Leave requests tab)');
+  const leaveType = String(req.body?.leaveType || '').trim();
   const settings = await loadSettings();
   const people = await loadPeople(settings);
   const person = people.find((p) => p.id === req.params.personId || p.profileId === req.params.personId);
   if (!person) return fail(res, 404, 'This person was not found');
   if (!S.peopleBetween([person], date, date).length) return fail(res, 400, `${person.name} was not working on this day`);
-  // A start time decides Present or Late (the person's own shift, else the office's, plus the grace minutes).
-  if (inTime && (!code || code === 'P' || code === 'L')) code = R.lateCode(inTime, person.shiftStart || settings.shiftStart, settings.graceMinutes);
-  if (!code && (inTime || outTime)) return fail(res, 400, 'Choose the status');
+  // With a start time the attendance rules decide the status (HR Settings), unless HR regularises the day.
+  if (regularise && !code) return fail(res, 400, 'Choose the status you are setting');
+  if (regularise && !inTime) return fail(res, 400, 'A day without times is simply marked: no reason is needed');
   const profile = await ensureProfile(person.id, req);
-  const result = await writeMark({ req, profile, date, code, inTime, outTime, note: input.text(req.body?.note, 300), settings, person });
+  const times = { inTime, outTime, lunchOut, lunchIn };
+  if (leaveType) return markLeaveDay(req, res, { profile, person, settings, date, leaveType, times });
+  // Times typed on a half-day leave (the half that was worked) keep the leave.
+  const dropLeave = req.body?.dropLeave === true;
+  const halfLeave = dropLeave ? null : await HrAttendance.findOne({ employee: profile._id, date, half: true, leave: { $ne: null } }).select('leave code').lean();
+  if (halfLeave && (code === halfLeave.code || (!code && inTime))) {
+    const own = await HrLeave.findById(halfLeave.leave).select('type').lean();
+    if (own) return markLeaveDay(req, res, { profile, person, settings, date, leaveType: own.type, times, half: true });
+  }
+  if (['V', 'U'].includes(code)) return fail(res, 400, 'Choose which leave it is (casual, sick, without pay ...)');
+  const result = await writeMark({ req, profile, date, code: code || (inTime ? 'P' : ''), inTime, outTime, lunchOut, lunchIn, regularise: inTime ? regularise : '', note: input.text(req.body?.note, 300), settings, person });
   if (result.error) return fail(res, result.status, result.error);
   logActivity(req, { area: 'attendance', action: code ? 'Attendance marked' : 'Attendance cleared', text: code ? `${person.name}: ${R.CODES.includes(code) ? code : ''} on ${date}${inTime ? ` (in ${inTime}${outTime ? `, out ${outTime}` : ''})` : ''}` : `${person.name}: mark cleared on ${date}`, refType: 'employee', refId: profile._id });
   res.json({ success: true, personId: person.id, profileId: String(profile._id), mark: result.mark });
@@ -121,12 +250,42 @@ const getMonth = asyncHandler(async (req, res) => {
     const cells = days.map((day) => {
       if (!window || day < window.from || day > window.to) return { day, out: true };
       const mark = own.get(day);
-      return { day, code: mark?.code || R.autoCode(day, { holidays, weeklyOff }) || '', auto: !mark, half: Boolean(mark?.half), leave: Boolean(mark?.leave), inTime: mark?.inTime || '', outTime: mark?.outTime || '' };
+      return { day, code: mark?.code || R.autoCode(day, { holidays, weeklyOff }) || '', auto: !mark, half: Boolean(mark?.half), leave: Boolean(mark?.leave), leaveType: mark?.leaveType || '', leaveName: mark?.leaveName || '', leaveLong: Boolean(mark?.leave && mark.leaveFrom !== mark.leaveTo), regularised: mark?.regularised?.reason || '', flags: mark?.flags || [], shortLeave: mark?.shortLeave || 0, ruleNote: mark?.ruleNote || '', workMinutes: mark?.workMinutes ?? null, inTime: mark?.inTime || '', outTime: mark?.outTime || '', lunchOut: mark?.lunchOut || '', lunchIn: mark?.lunchIn || '' };
     });
     const summary = R.monthAttendance({ person: { ...p, weeklyOff }, month, marks: own, holidays, settings, today });
     return { ...brief(p), cells, summary: { counts: summary.counts, paid: summary.paid, lop: summary.lop, unmarked: summary.unmarked, lateHalf: summary.lateHalf, attPct: summary.attPct } };
   });
-  res.json({ success: true, month, label: R.monthLabel(month), today, frozen, days, holidays: settings.holidays.filter((h) => h.date.startsWith(month)), rows });
+  res.json({ success: true, month, label: R.monthLabel(month), today, frozen, days, leaveTypes: settings.leaveTypes, holidays: settings.holidays.filter((h) => h.date.startsWith(month)), rows });
+});
+
+// @route GET /api/hr/attendance/hours?month=YYYY-MM   The hours report: what the day clock recorded for each person
+// (days worked, hours, short leaves, half days, long lunches, days without an End) and every day's times.
+const getHours = asyncHandler(async (req, res) => {
+  const today = todayOf();
+  const month = R.isMonth(req.query.month) ? req.query.month : today.slice(0, 7);
+  const settings = await loadSettings();
+  const people = S.peopleBetween(await loadPeople(settings), R.monthStart(month), R.monthEnd(month));
+  const marks = await S.marksFor(people.map((p) => p.profileId).filter(Boolean), R.monthStart(month), R.monthEnd(month));
+  const clockOf = (minutes) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+  const mean = (list) => (list.length ? Math.round(list.reduce((sum, n) => sum + n, 0) / list.length) : null);
+  const rows = people.map((p) => {
+    const own = [...((p.profileId && marks.get(p.profileId)) || new Map()).entries()].map(([day, m]) => ({ day, ...m })).sort((a, b) => a.day.localeCompare(b.day));
+    const timed = own.filter((m) => m.inTime);
+    const ended = timed.filter((m) => m.workMinutes !== null);
+    const lunches = timed.filter((m) => m.lunchMinutes !== null).map((m) => m.lunchMinutes);
+    const avgIn = mean(timed.map((m) => input.minutesOf(m.inTime)));
+    const avgOut = mean(timed.filter((m) => m.outTime).map((m) => input.minutesOf(m.outTime)));
+    return {
+      ...brief(p), daysWorked: timed.length, totalMinutes: ended.reduce((sum, m) => sum + m.workMinutes, 0), avgMinutes: mean(ended.map((m) => m.workMinutes)),
+      avgIn: avgIn === null ? '' : clockOf(avgIn), avgOut: avgOut === null ? '' : clockOf(avgOut), avgLunch: mean(lunches),
+      shortLeaves: own.filter((m) => m.code === 'L').length, halfDays: own.filter((m) => m.code === 'H').length, absents: own.filter((m) => m.code === 'A').length,
+      leaveDays: own.filter((m) => ['V', 'U'].includes(m.code)).reduce((sum, m) => sum + (m.half ? 0.5 : 1), 0),
+      longLunch: own.filter((m) => m.flags.includes('long_lunch')).length, shortHours: own.filter((m) => m.flags.includes('short_hours')).length,
+      endMissing: timed.filter((m) => !m.outTime && m.day < today).length,
+      days: own.map((m) => ({ day: m.day, code: m.code, half: m.half, leaveName: m.leaveName, inTime: m.inTime, lunchOut: m.lunchOut, lunchIn: m.lunchIn, outTime: m.outTime, workMinutes: m.workMinutes, lunchMinutes: m.lunchMinutes, flags: m.flags, source: m.source, note: m.regularised ? `Set by ${m.regularised.byName}: ${m.regularised.reason}` : m.ruleNote })),
+    };
+  });
+  res.json({ success: true, month, label: R.monthLabel(month), today, rules: S.rulesOf(settings), rows });
 });
 
 // ---------- Leave ----------
@@ -198,36 +357,8 @@ const approveLeave = asyncHandler(async (req, res) => {
   if (!person) return fail(res, 404, 'The person of this leave was not found');
   const frozen = await S.frozenMonths([R.monthOf(leave.from), R.monthOf(leave.to)]);
   if (frozen.size) return fail(res, 409, S.FROZEN_MESSAGE([...frozen][0]));
-  const span = leaveSpan(person, settings, leave.from, leave.to, leave.halfDay);
-  if (!span.count) return fail(res, 400, 'These days are all weekly offs or holidays now. Reject this request.');
-  // The balance: leave earned up to the leave's month, less what is already approved this year.
-  const type = settings.leaveTypes.find((t) => t.code === leave.type);
-  if (type && Number(type.daysPerYear) > 0) {
-    const year = leave.from.slice(0, 4);
-    const use = (await S.leaveUse([leave.employee], year, leave._id)).get(String(leave.employee)) || {};
-    const accrued = R.accruedLeave({ daysPerYear: type.daysPerYear, joiningDate: person.joiningDate, uptoMonth: R.monthOf(leave.to) });
-    const left = accrued - (use[leave.type]?.used || 0);
-    if (span.count > left) return fail(res, 409, `${person.name} has ${Math.max(left, 0)} day${left === 1 ? '' : 's'} of ${type.name} left by ${R.monthLabel(R.monthOf(leave.to))} (${type.daysPerYear} a year, earned month by month). Approve fewer days, or ask for Leave without pay.`);
-  }
-  // Leave days take over any mark of those days (the old mark is kept in the day's history).
-  const code = leave.paid ? 'V' : 'U';
-  const existingDays = await HrAttendance.find({ employee: leave.employee, date: { $in: span.days } });
-  const taken = existingDays.find((d) => d.leave && String(d.leave) !== String(leave._id));
-  if (taken) return fail(res, 409, `${taken.date} is already on another leave`);
-  for (const day of span.days) {
-    const existing = existingDays.find((d) => d.date === day);
-    const doc = existing || new HrAttendance({ employee: leave.employee, date: day });
-    if (existing) doc.history.push({ at: new Date(), byName: existing.byName, code: existing.code, inTime: existing.inTime, outTime: existing.outTime, note: existing.note });
-    Object.assign(doc, { code, half: leave.halfDay, source: 'leave', leave: leave._id, byName: req.user.name || '', note: `${leave.type} leave` });
-    await doc.save();
-  }
-  // Someone with a login: the leave goes on the Care Schedule too (the PCC's follow-ups that day show it).
-  if (person.hasLogin && person.userId) {
-    const staffLeave = await StaffLeave.create({ user: person.userId, userName: person.name, from: span.days[0], to: span.days[span.days.length - 1], reason: `${leave.typeName || leave.type}${leave.halfDay ? ' (half day)' : ''}${leave.reason ? `: ${leave.reason}` : ''}`.slice(0, 300), createdBy: req.user._id, createdByName: req.user.name || '' });
-    leave.staffLeave = staffLeave._id;
-  }
-  Object.assign(leave, { status: 'Approved', days: span.count, decidedByName: req.user.name || '', decidedAt: new Date(), decisionNote: input.text(req.body?.note, 300) });
-  await leave.save();
+  const granted = await grantLeave(req, leave, { person, settings, note: input.text(req.body?.note, 300) });
+  if (granted.error) return fail(res, granted.status, granted.error);
   logActivity(req, { area: 'attendance', action: 'Leave approved', text: `${leave.employeeName}: ${leave.type} ${leave.from}${leave.to !== leave.from ? ` to ${leave.to}` : ''}`, refType: 'leave', refId: leave._id });
   res.json({ success: true, leave: formatLeave(leave) });
 });
@@ -251,11 +382,8 @@ const cancelLeave = asyncHandler(async (req, res) => {
   if (leave.status === 'Approved') {
     const frozen = await S.frozenMonths([R.monthOf(leave.from), R.monthOf(leave.to)]);
     if (frozen.size) return fail(res, 409, S.FROZEN_MESSAGE([...frozen][0]));
-    await HrAttendance.deleteMany({ leave: leave._id });
-    if (leave.staffLeave) await StaffLeave.updateOne({ _id: leave.staffLeave, removedAt: null }, { $set: { removedAt: new Date(), removedByName: req.user.name || '' } });
   }
-  Object.assign(leave, { status: 'Cancelled', cancelledByName: req.user.name || '' });
-  await leave.save();
+  await releaseLeave(req, leave);
   logActivity(req, { area: 'attendance', action: 'Leave cancelled', text: `${leave.employeeName}: ${leave.type} ${leave.from}`, refType: 'leave', refId: leave._id });
   res.json({ success: true, leave: formatLeave(leave) });
 });
@@ -274,4 +402,4 @@ const getBalances = asyncHandler(async (req, res) => {
   });
 });
 
-module.exports = { getDay, markDay, markAllPresent, getMonth, listLeaves, createLeave, approveLeave, rejectLeave, cancelLeave, getBalances, formatLeave };
+module.exports = { getDay, markDay, markAllPresent, getMonth, getHours, listLeaves, createLeave, approveLeave, rejectLeave, cancelLeave, getBalances, formatLeave };

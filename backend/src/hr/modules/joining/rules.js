@@ -138,10 +138,11 @@ const scalePay = (pay = {}, toCtc) => {
   const ctc = Math.round(Number(toCtc) || 0);
   const parts = ['basic', 'hra', 'allowance'];
   const sum = parts.reduce((a, k) => a + Number(pay[k] || 0), 0);
-  if (!sum) { const basic = round(ctc * 0.6); const hra = round(ctc * 0.25); return { ctc, basic, hra, allowance: ctc - basic - hra }; }
+  const monthDays = Number(pay.monthDays) || 0;
+  if (!sum) { const basic = round(ctc * 0.6); const hra = round(ctc * 0.25); return { ctc, basic, hra, allowance: ctc - basic - hra, monthDays }; }
   const basic = round((Number(pay.basic || 0) / sum) * ctc);
   const hra = round((Number(pay.hra || 0) / sum) * ctc);
-  return { ctc, basic, hra, allowance: ctc - basic - hra };
+  return { ctc, basic, hra, allowance: ctc - basic - hra, monthDays };
 };
 
 module.exports = { trpScore, probationInfo, monthRange, shiftMonth, monthsBetween, kpiValue, kpiAttainment, performanceScore, growthRecommendation, onboardingProgress, scalePay };

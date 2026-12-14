@@ -39,7 +39,13 @@ const eligibleWindow = ({ joiningDate, exitDate }, month) => {
 // on paid leave); U half = half a day paid.
 const monthAttendance = ({ person, month, marks = new Map(), holidays = new Set(), settings, today }) => {
   const counts = Object.fromEntries(CODES.map((c) => [c, 0]));
-  const result = { month, dim: daysInMonth(month), days: 0, counts, unmarked: 0, future: 0, halfUnpaid: 0, lateHalf: 0, paid: 0, lop: 0, attPct: null, punct: null };
+  const result = { month, dim: daysInMonth(month), days: 0, counts, unmarked: 0, future: 0, halfUnpaid: 0, halfOnLeave: 0, halfFree: 0, shortFree: 0, shortCut: 0, lateHalf: 0, paid: 0, lop: 0, attPct: null, punct: null };
+  // Every month the first short leaves and half days are free (HR Settings); after that a short leave cuts a part
+  // of a day (a quarter) and a half day cuts half a day. Counted in date order.
+  const shortFree = settings.shortLeavesFree === undefined ? Infinity : Number(settings.shortLeavesFree) || 0;
+  const halfFree = Number(settings.halfDaysFree) || 0;
+  const shortCutDays = settings.shortLeaveCutDays === undefined ? 0.25 : Number(settings.shortLeaveCutDays) || 0;
+  let shorts = 0; let halves = 0;
   const window = eligibleWindow(person, month);
   if (!window) return { ...result, inService: false };
   const weeklyOff = Number.isInteger(person.weeklyOff) ? person.weeklyOff : settings.weeklyOff;
@@ -47,12 +53,18 @@ const monthAttendance = ({ person, month, marks = new Map(), holidays = new Set(
     result.days += 1;
     const mark = marks.get(day);
     const code = mark?.code || autoCode(day, { holidays, weeklyOff });
-    if (code) { counts[code] += 1; if (code === 'U' && mark?.half) result.halfUnpaid += 1; } else if (day <= today) result.unmarked += 1; else result.future += 1;
+    if (code) {
+      counts[code] += 1;
+      if (code === 'U' && mark?.half) result.halfUnpaid += 1;
+      if (code === 'L') { shorts += 1; if (shorts <= shortFree) result.shortFree += 1; else result.shortCut += shortCutDays; }
+      if (code === 'H') { if (mark?.chargedTo) result.halfOnLeave += 1; else { halves += 1; if (halves <= halfFree) result.halfFree += 1; } }
+    } else if (day <= today) result.unmarked += 1; else result.future += 1;
   }
-  const step = Number(settings.lateToHalfDay) || 0;
-  result.lateHalf = step > 0 ? Math.floor(counts.L / step) * 0.5 : 0;
+  // L = a short-leave day: paid in full inside the monthly allowance, less the short-leave cut after it. H = a half
+  // day: paid in full when it is a free one or was taken from a leave balance, else half.
+  result.lateHalf = 0;
   const unmarkedPaid = settings.unmarkedDay === 'unpaid' ? 0 : result.unmarked;
-  const paid = counts.P + counts.L + 0.5 * counts.H + counts.V + counts.W + counts.O + 0.5 * result.halfUnpaid - result.lateHalf + unmarkedPaid + result.future;
+  const paid = counts.P + counts.L - result.shortCut + 0.5 * counts.H + counts.V + counts.W + counts.O + 0.5 * result.halfUnpaid + 0.5 * result.halfOnLeave + 0.5 * result.halfFree - result.lateHalf + unmarkedPaid + result.future;
   result.paid = Math.min(Math.max(paid, 0), result.days);
   result.lop = Math.max(0, result.days - result.paid);
   const work = result.days - counts.W - counts.O;
@@ -107,14 +119,26 @@ const advanceRecovery = (advances, month) => rupees(advances.reduce((sum, advanc
   return sum + Math.min(Number(advance.recoveryPerMonth) || 0, advanceBalance(advance, month));
 }, 0));
 
-// One payroll line. pay: { basic, hra, allowance, ctc }. When only the CTC is filled, it is the gross.
+// The salary earned in a month. A day's pay = the monthly gross / the days the salary is counted on (pay.monthDays:
+// 30, 31, 26 ...; 0 = the calendar days of that month), set where the salary is defined. In service the whole month:
+// gross less a day's pay for every day without pay (so a full month is the full salary in a 28-day and in a 31-day
+// month alike). In service part of the month: a day's pay for every paid day, never above the gross.
+const earnedFor = ({ gross, monthDays, attendance }) => {
+  const basis = Number(monthDays) || attendance.dim || 30;
+  const perDay = gross / basis;
+  const whole = (attendance.days ?? attendance.dim) >= attendance.dim;
+  const raw = whole ? gross - perDay * (attendance.dim - attendance.paid) : perDay * attendance.paid;
+  return { basis, perDay: Math.round(perDay * 100) / 100, earned: rupees(Math.min(Math.max(raw, 0), gross)) };
+};
+
+// One payroll line. pay: { basic, hra, allowance, ctc, monthDays }. When only the CTC is filled, it is the gross.
 // adj: { bonus, penalty, tds, advance (null = automatic) }.
 const payLine = ({ pay = {}, attendance, incentive = 0, advanceAuto = 0, adj = {}, settings }) => {
   const parts = (Number(pay.basic) || 0) + (Number(pay.hra) || 0) + (Number(pay.allowance) || 0);
   const gross = parts || Number(pay.ctc) || 0;
   const basic = parts ? Number(pay.basic) || 0 : gross;
-  const ratio = attendance.dim ? attendance.paid / attendance.dim : 0;
-  const earned = rupees(gross * ratio);
+  const { basis, perDay, earned } = earnedFor({ gross, monthDays: pay.monthDays, attendance });
+  const ratio = gross ? earned / gross : 0;
   const pf = settings.pfOn ? rupees((basic * ratio * Number(settings.pfRate || 0)) / 100) : 0;
   const esi = settings.esiOn && gross <= Number(settings.esiCeiling || 0) ? rupees((earned * Number(settings.esiRate || 0)) / 100) : 0;
   const advance = adj.advance === null || adj.advance === undefined ? rupees(advanceAuto) : rupees(adj.advance);
@@ -123,7 +147,7 @@ const payLine = ({ pay = {}, attendance, incentive = 0, advanceAuto = 0, adj = {
   const tds = rupees(adj.tds);
   const deductions = pf + esi + advance + penalty + tds;
   const net = earned + rupees(incentive) + bonus - deductions;
-  return { gross, earned, incentive: rupees(incentive), bonus, pf, esi, advance, advanceAuto: rupees(advanceAuto), advanceManual: !(adj.advance === null || adj.advance === undefined), penalty, tds, deductions, net, missing: gross === 0 };
+  return { gross, earned, perDay, monthDays: basis, incentive: rupees(incentive), bonus, pf, esi, advance, advanceAuto: rupees(advanceAuto), advanceManual: !(adj.advance === null || adj.advance === undefined), penalty, tds, deductions, net, missing: gross === 0 };
 };
 
 // The pay in force in a month. Approved salary changes are applied to the HR record at once, even when they start
@@ -132,13 +156,14 @@ const payLine = ({ pay = {}, attendance, incentive = 0, advanceAuto = 0, adj = {
 const payInForce = (pay = {}, later = []) => {
   const list = [...later].filter((c) => c && c.effectiveFrom).sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
   if (!list.length) return { ...pay, changed: false };
+  const monthDays = Number(pay.monthDays) || 0;
   const parts = (Number(pay.basic) || 0) + (Number(pay.hra) || 0) + (Number(pay.allowance) || 0);
   const now = Number(pay.ctc) || parts;
   const before = Number(list[0].fromCtc) || 0;
   if (!now) return { ...pay, changed: false };
   const ratio = before / now;
   const scale = (v) => Math.round((Number(v) || 0) * ratio);
-  return { ctc: scale(pay.ctc), basic: scale(pay.basic), hra: scale(pay.hra), allowance: scale(pay.allowance), changed: true, changeFrom: list[0].effectiveFrom };
+  return { ctc: scale(pay.ctc), basic: scale(pay.basic), hra: scale(pay.hra), allowance: scale(pay.allowance), monthDays, changed: true, changeFrom: list[0].effectiveFrom };
 };
 
 // The next status a pay run can move to from here, and who may move it.
@@ -154,5 +179,5 @@ module.exports = {
   CODES, MARKABLE, RUN_STATUSES, FROZEN_STATUSES, PAYOUTS,
   isMonth, monthOf, daysInMonth, monthStart, monthEnd, monthDays, daysFromTo, monthLabel, rupees,
   lateCode, autoCode, codeFor, eligibleWindow, monthAttendance, leaveDays, accruedLeave,
-  incentiveFor, advanceBalance, advanceRecovery, payLine, payInForce, RUN_MOVES, canMoveRun,
+  incentiveFor, advanceBalance, advanceRecovery, earnedFor, payLine, payInForce, RUN_MOVES, canMoveRun,
 };

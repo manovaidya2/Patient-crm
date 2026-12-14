@@ -1,25 +1,20 @@
-import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { AlertTriangle, BellRing, Footprints, Play } from 'lucide-react';
+import { useState } from 'react';
+import { AlertTriangle, Footprints, Play } from 'lucide-react';
 import api from '../../../api/axios.js';
 import Button from '../../../components/ui/Button.jsx';
 import { errorText } from '../../useHr.js';
 import { Empty, Loading, Notice, PageHeader, Panel, Tabs, TodayTile } from '../../components/HrUi.jsx';
 import { clock12, useLoad, useTab } from './opsUi.jsx';
 import RoundForm from './RoundForm.jsx';
-import { AnswerCheck, ChecksTab, IssuesTab, RULES, SLOT_STYLE } from './RoundTabs.jsx';
+import { IssuesTab, RULES, SLOT_STYLE } from './RoundTabs.jsx';
 
 const MATCH = { yes: 'matched', partly: 'partly', no: 'did not match' };
 
-// Floor Rounds & Checks: a round of the clinic every 30 minutes, issues rechecked in person, surprise doctor checks.
+// Floor Rounds: a round of the clinic every 30 minutes, and issues rechecked in person.
 export default function FloorRounds() {
   const [tab, setTab] = useTab('today');
   const { data: t, error, reload } = useLoad('/hr/ops/rounds/today');
   const [notice, setNotice] = useState('');
-  const [answering, setAnswering] = useState(false);
-  // From the surprise-check banner (any HR page): ?answer=1 opens the answer form.
-  const [params] = useSearchParams();
-  useEffect(() => { if (params.get('answer') === '1' && t?.activePing && t.can.answer) setAnswering(true); }, [params, t]);
   const [busy, setBusy] = useState(false);
   const [startError, setStartError] = useState('');
   if (error && !t) return <Notice tone="error">{error}</Notice>;
@@ -32,31 +27,22 @@ export default function FloorRounds() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Floor Rounds & Checks" icon={Footprints}>A round of the whole clinic every 30 minutes, every problem rechecked in person, and four surprise doctor checks a day.</PageHeader>
+      <PageHeader title="Floor Rounds" icon={Footprints}>A round of the whole clinic every 30 minutes, and every problem rechecked in person.</PageHeader>
 
-      {t.activePing && t.can.answer && (
-        <div className="flex flex-col gap-3 rounded-xl bg-[#B42318] p-4 text-white sm:flex-row sm:items-center" role="alert">
-          <BellRing size={20} aria-hidden="true" className="shrink-0 animate-pulse" />
-          <p className="min-w-0 flex-1 text-sm font-semibold">Doctor check: answer within {t.activePing.minutesLeft} min. Be on the floor and reply from where you are standing.</p>
-          <Button variant="outline" onClick={() => setAnswering(true)}>Answer now</Button>
-        </div>
-      )}
       {notice && <Notice tone="good">{notice}</Notice>}
 
       <Tabs value={tab} onChange={setTab} tabs={[
         { key: 'today', label: 'Today' },
         { key: 'issues', label: 'Issues and rechecks', count: t.openIssues, alert: t.openIssuesEarlier > 0 },
-        { key: 'checks', label: 'Surprise checks' },
         { key: 'rules', label: 'Rules and escalation' },
       ]} />
 
       {tab === 'today' && (
         <div className="space-y-5">
-          {!t.working && <Notice>Today is the office's day off or a holiday: no rounds or surprise checks are due.</Notice>}
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {!t.working && <Notice>Today is the office's day off or a holiday: no rounds are due.</Notice>}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <TodayTile label="Rounds done today" value={r ? `${r.done}/${r.total}` : '—'} sub={r ? (r.missed ? `Missed ${r.missed}` : 'None missed') : 'Office closed'} tone={r ? (r.missed ? 'bad' : 'good') : ''} />
             <TodayTile label="This week" value={t.weekPercent === null ? '—' : `${t.weekPercent}%`} sub="Rounds completed (target 90%)" tone={t.weekPercent === null ? '' : t.weekPercent >= 90 ? 'good' : 'warn'} />
-            <TodayTile label="Surprise checks today" value={t.pingsTotal ? `${t.pingsAnswered}/${t.pingsTotal}` : '—'} sub={t.pingsMissed ? `${t.pingsMissed} missed` : 'Answered on time'} tone={t.pingsMissed ? 'bad' : ''} onClick={() => setTab('checks')} />
             <TodayTile label="Open issues" value={t.openIssues} sub={`${t.openIssuesEarlier} from earlier days`} tone={t.openIssuesEarlier ? 'warn' : ''} onClick={() => setTab('issues')} />
           </div>
 
@@ -86,8 +72,7 @@ export default function FloorRounds() {
           </Panel>
         </div>
       )}
-      {tab === 'issues' && <IssuesTab canRecheck={t.can.round || t.can.audit} />}
-      {tab === 'checks' && <ChecksTab today={t} areas={t.areas} />}
+      {tab === 'issues' && <IssuesTab canRecheck={t.can.recheck} />}
       {tab === 'rules' && (
         <div className="grid gap-3 md:grid-cols-2">
           {RULES.map(([title, text]) => (
@@ -99,7 +84,6 @@ export default function FloorRounds() {
         </div>
       )}
 
-      {answering && t.activePing && <AnswerCheck ping={t.activePing} areas={t.areas} onDone={(message) => { setAnswering(false); if (message) setNotice(message); reload(); }} />}
     </div>
   );
 }

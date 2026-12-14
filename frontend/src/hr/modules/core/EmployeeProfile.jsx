@@ -130,7 +130,7 @@ export default function EmployeeProfile() {
             <dl className="grid gap-4 sm:grid-cols-3">
               <Detail label="Working hours">{`${formatClock(person.shiftStart)} to ${formatClock(person.shiftEnd)}${person.ownShift ? '' : ' (office)'}`}</Detail>
               <Detail label="Weekly off">{`${WEEKDAYS[person.weeklyOff]}${person.ownWeeklyOff ? '' : ' (office)'}`}</Detail>
-              <Detail label="Late after">{`${formatClock(addMinutes(person.shiftStart, office.graceMinutes))} (${office.graceMinutes} min grace)`}</Detail>
+              <Detail label="On time until">{`${formatClock(addMinutes(person.shiftStart, office.graceMinutes))} (${office.graceMinutes} min grace)`}</Detail>
             </dl>
           </Panel>
 

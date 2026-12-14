@@ -1,6 +1,5 @@
 // The ops module's rules as pure functions (tested in ops.test.js): periods, working days, proof checks, spot checks,
-// floor-round slots, surprise-check times and the scorecard maths. Times are minutes after midnight, clinic time.
-const crypto = require('crypto');
+// floor-round slots and the scorecard maths. Times are minutes after midnight, clinic time.
 const { today, addDays, daysBetween, weekdayOf } = require('../../utils/dates');
 
 // ---- clock (India time, from the server's clock, never the browser's) ----
@@ -84,21 +83,6 @@ const slotStates = (slots, roundMinutes, nowMin = null) => slots.map((slot) => {
 const roundsTarget = (slotCount) => Math.ceil(slotCount * 0.9);
 const MIN_ROUND_MINUTES = 3;
 
-// ---- surprise doctor checks ----
-// Four a working day, one random minute inside each window; stable for the day (from the date and a hidden secret).
-const PING_WINDOWS = [[630, 750], [750, 870], [870, 990], [990, 1100]];
-const PING_ANSWER_MINUTES = 10;
-const pingTimes = (day, secret) => PING_WINDOWS.map(([from, to], index) => {
-  const hash = crypto.createHash('sha256').update(`${day}|${secret}|${index}`).digest();
-  return from + (hash.readUInt32BE(0) % (to - from));
-});
-// later | active | answered | missed. `answeredAt` minutes or null; `nowMin` null = a past day.
-const pingState = (time, answeredAt, nowMin = null) => {
-  if (answeredAt !== null && answeredAt !== undefined) return 'answered';
-  if (nowMin === null || nowMin > time + PING_ANSWER_MINUTES) return 'missed';
-  return nowMin >= time ? 'active' : 'later';
-};
-
 // ---- scorecard ----
 const PER_DAYS = { d: 1, w: 7, m: 30.4 };
 // The target for the period: a total is scaled to the days in the period; an average is used as it is.
@@ -165,6 +149,5 @@ module.exports = {
   minutesNow, clockText, minutesOf, mondayOf, periodKey, monthStart, monthEnd, isWorkingDay, daysIn,
   PERIODS, periodRange, previousRange, checkProof, spotCheckReason, BURST_SECONDS,
   roundSlots, slotStates, roundsTarget, MIN_ROUND_MINUTES, SLOT_BEFORE, SLOT_AFTER,
-  PING_WINDOWS, PING_ANSWER_MINUTES, pingTimes, pingState,
   PER_DAYS, periodTarget, kpiScore, weightedMean, overallScore, band, checklistScore, reviewDue, appraisalStance,
 };

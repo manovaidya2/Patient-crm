@@ -11,6 +11,22 @@ const hrAttendanceSchema = new mongoose.Schema(
     half: { type: Boolean, default: false },
     inTime: { type: String, default: '' },
     outTime: { type: String, default: '' },
+    // Lunch: the working clock stops between these two.
+    lunchOut: { type: String, default: '' },
+    lunchIn: { type: String, default: '' },
+    // Worked out by the attendance rules (dayRules.js) with the settings of that day, and kept: a later change of the
+    // rules never changes a past day.
+    workMinutes: { type: Number, default: null },
+    lunchMinutes: { type: Number, default: null },
+    arrival: { type: String, enum: ['', 'on_time', 'late', 'short_leave', 'half_day', 'absent'], default: '' },
+    departure: { type: String, enum: ['', 'on_time', 'short_leave', 'half_day', 'absent'], default: '' },
+    shortLeave: { type: Number, default: 0 },
+    flags: [{ type: String }],
+    ruleNote: { type: String, trim: true, maxlength: 300, default: '' },
+    // A half day taken from the leave balance (the leave type's code) instead of the salary.
+    chargedTo: { type: String, trim: true, default: '' },
+    // HR set the day by hand, against the rules, with a reason.
+    regularised: { byName: { type: String, default: '' }, at: { type: Date, default: null }, reason: { type: String, trim: true, maxlength: 300, default: '' }, from: { type: String, default: '' } },
     source: { type: String, enum: ['hr', 'self', 'leave'], default: 'hr' },
     leave: { type: mongoose.Schema.Types.ObjectId, ref: 'HrLeave', default: null },
     note: { type: String, trim: true, maxlength: 300, default: '' },

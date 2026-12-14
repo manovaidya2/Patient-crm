@@ -26,7 +26,6 @@ function PersonDay({ p }) {
           <span className="flex items-center gap-2">Checklist <b className="tabular-nums text-charcoal">{p.checklistDone}/{p.checklistTotal}</b><span className="h-1.5 w-16 overflow-hidden rounded-full bg-[#F1EBDD]"><span className={`block h-full rounded-full ${pctTone(p.checklistPercent || 0)}`} style={{ width: `${Math.max(p.checklistPercent || 0, 3)}%` }} /></span></span>
           <span>Calls <b className={`tabular-nums ${p.callsToday >= p.callTarget ? 'text-[#1F6B41]' : 'text-charcoal'}`}>{p.callsToday}/{p.callTarget}</b></span>
           <span>Rounds <b className="tabular-nums text-charcoal">{p.roundsDone}</b></span>
-          <span>Surprise checks <b className="tabular-nums text-charcoal">{p.checksAnswered}</b></span>
           <Badge tone={p.eodSubmitted ? 'green' : 'amber'}>{p.eodSubmitted ? 'EOD submitted' : 'No EOD'}</Badge>
         </span>
       </header>
@@ -64,7 +63,7 @@ function PersonDay({ p }) {
 }
 
 // HR Team Work (Admin panel): what each HR person did on any day (today by default) - the tasks they ticked with
-// their notes, calls, floor rounds, surprise checks and the end-of-day report.
+// their notes, calls, floor rounds and the end-of-day report.
 export default function TeamWork() {
   const [params, setParams] = useSearchParams();
   const today = todayDay();
@@ -91,7 +90,7 @@ export default function TeamWork() {
   return (
     <div className="space-y-5">
       <PageHeader title="HR Team Work" icon={UsersRound} eyebrow="Admin panel" actions={picker}>
-        What each HR person did on {day === today ? 'today' : formatDay(day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}: every task they ticked with the time and their note, calls, floor rounds, surprise checks and the end-of-day report.
+        What each HR person did on {day === today ? 'today' : formatDay(day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}: every task they ticked with the time and their note, calls, floor rounds and the end-of-day report.
       </PageHeader>
       {error && <Notice tone="error">{error}</Notice>}
       {!data && !error && <Loading>Loading the HR team's day...</Loading>}

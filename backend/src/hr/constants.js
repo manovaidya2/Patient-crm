@@ -53,7 +53,8 @@ const REQUEST_STATUSES = ['Planned', 'Approved', 'Open', 'Filled', 'Cancelled'];
 const OFFER_STATUSES = ['Draft', 'Sent', 'Negotiating', 'Accepted', 'Declined', 'Withdrawn'];
 
 // People.
-const ATTENDANCE_CODES = { P: 'Present', L: 'Late', H: 'Half day', A: 'Absent', V: 'Paid leave', U: 'Unpaid leave', W: 'Weekly off', O: 'Holiday' };
+// L is a short-leave day (it used to be "Late"; shown with the letter S).
+const ATTENDANCE_CODES = { P: 'Present', L: 'Short leave', H: 'Half day', A: 'Absent', V: 'Paid leave', U: 'Unpaid leave', W: 'Weekly off', O: 'Holiday' };
 const DOCUMENTS = ['Resume', 'ID proof', 'Address proof', 'Education certificates', 'Previous relieving letter', 'Photographs', 'Bank details', 'Signed appointment letter', 'Policy acknowledgements'];
 
 module.exports = {

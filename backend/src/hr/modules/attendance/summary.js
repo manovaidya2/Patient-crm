@@ -80,7 +80,7 @@ const forEmployee = async (profileId) => {
     const c = summary.counts;
     sections.push({ key: 'attendance', title: `Attendance, ${R.monthLabel(month)}`, link: `/admin/hr/attendance?tab=month&month=${month}`, rows: [
       { label: 'Attendance', value: summary.attPct === null ? 'Nothing marked yet' : `${summary.attPct}%`, tone: summary.attPct !== null && summary.attPct < 85 ? 'warn' : '' },
-      { label: 'Present / Late / Half day', value: `${c.P} / ${c.L} / ${c.H}`, sub: summary.lateHalf ? `${summary.lateHalf} day lost to late marks` : '' },
+      { label: 'Present / Short leave / Half day', value: `${c.P} / ${c.L} / ${c.H}`, sub: summary.lateHalf ? `${summary.lateHalf} day lost to late marks` : '' },
       { label: 'Absent', value: String(c.A), tone: c.A ? 'bad' : '' },
       { label: 'Leave (paid / unpaid)', value: `${c.V} / ${c.U}` },
       { label: 'Paid days so far', value: String(summary.paid), sub: summary.unmarked ? `${summary.unmarked} day(s) not marked` : '' },

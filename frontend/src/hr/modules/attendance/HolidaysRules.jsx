@@ -31,10 +31,15 @@ export default function HolidaysRules() {
           { key: 'name', label: 'Holiday', render: (h) => <span className={`font-semibold ${h.date < today ? 'text-charcoal/45' : ''}`}>{h.name}</span> },
         ]} />
       </Panel>
-      <Panel title="Rules" action={edit}>
+      <Panel title="Rules" hint="Applied by themselves when staff press Start day, Start lunch and End day." action={edit}>
         <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-charcoal/80">
-          <li>Office timing {formatClock(settings.shiftStart)} to {formatClock(settings.shiftEnd)}. A start after {formatClock(addMinutes(settings.shiftStart, settings.graceMinutes))} ({settings.graceMinutes} minutes grace) is Late. A person's own timing on their profile is used for them.</li>
-          <li>{settings.lateToHalfDay ? `Every ${settings.lateToHalfDay} late marks in a month cost half a day of pay.` : 'Late marks do not cost pay.'}</li>
+          <li>Office timing {formatClock(settings.shiftStart)} to {formatClock(settings.shiftEnd)}. A person's own timing on their profile is used for them, and every limit below is counted from it.</li>
+          <li>Start by {formatClock(addMinutes(settings.shiftStart, settings.graceMinutes))} ({settings.graceMinutes} minutes grace): on time. After that, before {formatClock(addMinutes(settings.shiftStart, settings.shortLeaveUntilMinutes))}: <b>Short leave</b>. From {formatClock(addMinutes(settings.shiftStart, settings.shortLeaveUntilMinutes))}, before {formatClock(addMinutes(settings.shiftStart, settings.halfDayUntilMinutes))}: <b>Half day</b>. Later: <b>Absent</b>.</li>
+          <li>End at {formatClock(settings.shiftEnd)} or later: on time. From {formatClock(addMinutes(settings.shiftEnd, -settings.earlyShortLeaveMinutes))}: <b>Short leave</b>. From {formatClock(addMinutes(settings.shiftStart, settings.halfDayLeaveAfterMinutes))}: <b>Half day</b>. Earlier: <b>Absent</b>. Late and early on the same day: Half day (Absent when it is a half day at both ends).</li>
+          <li>Every month {settings.shortLeavesFree} short leave{settings.shortLeavesFree === 1 ? '' : 's'} and {settings.halfDaysFree} half day{settings.halfDaysFree === 1 ? '' : 's'} are free (paid in full). After that, each short leave cuts {settings.shortLeaveCutDays} of a day's pay and each half day cuts half a day's pay{settings.halfDayFrom === 'leave' ? ' (or half a day of paid leave, while any is left)' : ''}. An approved half-day leave has no penalty.</li>
+          <li>A day's pay = the monthly salary ÷ the days set for that person on the Salary tab (30, 31, 26 or the calendar days of the month). Absent and unpaid leave cut one day's pay.</li>
+          <li>Lunch: {settings.lunchMinutes} minutes, not counted as working time; a longer lunch is flagged. A full day is {settings.fullDayHours} hours of work; less is flagged as short hours; under {settings.absentBelowHours} hours the day is Absent.</li>
+          <li>Leave is marked in the Daily register (Status box) or by a leave request: both make an approved leave that comes off the balance.</li>
           <li>Weekly off: {WEEKDAYS[settings.weeklyOff]} (the clinic is closed). A different weekly off can be set on a person's profile.</li>
           <li>Days not marked count as {settings.unmarkedDay === 'unpaid' ? 'loss of pay' : 'paid'} in payroll. Mark attendance before payroll is verified.</li>
           <li>Leave: {settings.leaveTypes.map((t) => `${t.code} ${t.name}${t.daysPerYear ? ` ${t.daysPerYear} a year` : ''}${t.paid === false ? ' (unpaid)' : ''}`).join('; ')}.</li>

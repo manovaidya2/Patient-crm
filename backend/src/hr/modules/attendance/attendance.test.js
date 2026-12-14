@@ -32,22 +32,65 @@ test('eligible window follows joining and last working day', () => {
   assert.equal(R.eligibleWindow({ joiningDate: '2027-01-02' }, '2026-12'), null);
 });
 
-test('month: paid days, 3 lates = half a day, unmarked per setting, future days paid', () => {
+test('month: paid days, short-leave days paid in full, unmarked per setting, future days paid', () => {
   // Feb 2026: 28 days, Wednesdays 4, 11, 18, 25. Today 2026-02-10.
   const m = marks({ '2026-02-02': 'P', '2026-02-03': 'L', '2026-02-05': 'L', '2026-02-06': 'L', '2026-02-07': 'A', '2026-02-09': 'H' });
   const result = R.monthAttendance({ person: {}, month: '2026-02', marks: m, settings, today: '2026-02-10' });
   assert.equal(result.counts.W, 4);
   assert.equal(result.counts.L, 3);
-  assert.equal(result.lateHalf, 0.5);
+  // L = a short-leave day inside the allowance: no cut (the one after the allowance is marked H by the day rules).
+  assert.equal(result.lateHalf, 0);
   // unmarked up to today: 1, 8, 10 = 3; future 11..28 except Wednesdays 11,18,25 = 15.
   assert.equal(result.unmarked, 3);
   assert.equal(result.future, 15);
-  // paid = P1 + L3 + H0.5 + W4 - 0.5 + unmarked 3 + future 15 = 26
-  assert.equal(result.paid, 26);
-  assert.equal(result.lop, 2);
+  // paid = P1 + L3 + H0.5 + W4 + unmarked 3 + future 15 = 26.5
+  assert.equal(result.paid, 26.5);
+  assert.equal(result.lop, 1.5);
   const unpaid = R.monthAttendance({ person: {}, month: '2026-02', marks: m, settings: { ...settings, unmarkedDay: 'unpaid' }, today: '2026-02-10' });
-  assert.equal(unpaid.paid, 23);
+  assert.equal(unpaid.paid, 23.5);
+  // A half day taken from the leave balance is paid in full.
+  const charged = new Map(m); charged.set('2026-02-09', { code: 'H', chargedTo: 'CL' });
+  assert.equal(R.monthAttendance({ person: {}, month: '2026-02', marks: charged, settings, today: '2026-02-10' }).paid, 27);
   assert.equal(result.punct, 25);
+});
+
+test('month: one short leave and one half day are free, the next ones cut a quarter and a half', () => {
+  const rules = { ...settings, shortLeavesFree: 1, halfDaysFree: 1, shortLeaveCutDays: 0.25, unmarkedDay: 'unpaid' };
+  // Feb 2026, everything marked up to the 10th (no future days: today is the 28th and the rest is unmarked = unpaid).
+  const m = marks({ '2026-02-02': 'L', '2026-02-03': 'L', '2026-02-05': 'L', '2026-02-06': 'H', '2026-02-07': 'H', '2026-02-09': 'P' });
+  const result = R.monthAttendance({ person: {}, month: '2026-02', marks: m, settings: rules, today: '2026-02-28' });
+  assert.equal(result.shortFree, 1);
+  assert.equal(result.shortCut, 0.5, 'two short leaves after the free one: a quarter each');
+  assert.equal(result.halfFree, 1);
+  // paid = L 3 - 0.5 + H (1 free + 0.5) + P 1 + W 4 = 9
+  assert.equal(result.paid, 9);
+  // A half day taken from a leave balance is not one of the free ones.
+  const charged = new Map(m); charged.set('2026-02-06', { code: 'H', chargedTo: 'CL' });
+  const c = R.monthAttendance({ person: {}, month: '2026-02', marks: charged, settings: rules, today: '2026-02-28' });
+  assert.equal(c.halfFree, 1);
+  assert.equal(c.paid, 9.5);
+});
+
+test('a day\'s pay comes from the days set on the salary (30, 31 or the calendar days)', () => {
+  const full31 = { dim: 31, days: 31, paid: 31 };
+  // 30,000 on 30 days = 1,000 a day. A full month is the full salary, in a 31-day and in a 28-day month.
+  assert.deepEqual(R.earnedFor({ gross: 30000, monthDays: 30, attendance: full31 }), { basis: 30, perDay: 1000, earned: 30000 });
+  assert.equal(R.earnedFor({ gross: 30000, monthDays: 30, attendance: { dim: 28, days: 28, paid: 28 } }).earned, 30000);
+  // One absent day costs one day's pay; a half day half; a short leave a quarter.
+  assert.equal(R.earnedFor({ gross: 30000, monthDays: 30, attendance: { dim: 31, days: 31, paid: 30 } }).earned, 29000);
+  assert.equal(R.earnedFor({ gross: 30000, monthDays: 30, attendance: { dim: 31, days: 31, paid: 30.5 } }).earned, 29500);
+  assert.equal(R.earnedFor({ gross: 30000, monthDays: 30, attendance: { dim: 31, days: 31, paid: 30.75 } }).earned, 29750);
+  // On 31 days the day's pay is smaller.
+  assert.equal(R.earnedFor({ gross: 31000, monthDays: 31, attendance: { dim: 30, days: 30, paid: 29 } }).earned, 30000);
+  // Not set: the calendar days of the month, as before.
+  assert.equal(R.earnedFor({ gross: 31000, monthDays: 0, attendance: { dim: 31, days: 31, paid: 30 } }).earned, 30000);
+  // Joined on the 21st of a 31-day month (11 days in service, all paid): 11 days of pay, never above the salary.
+  assert.equal(R.earnedFor({ gross: 30000, monthDays: 30, attendance: { dim: 31, days: 11, paid: 11 } }).earned, 11000);
+  assert.equal(R.earnedFor({ gross: 30000, monthDays: 26, attendance: { dim: 31, days: 30, paid: 30 } }).earned, 30000);
+  const line = R.payLine({ pay: { basic: 30000, monthDays: 30 }, attendance: { dim: 31, days: 31, paid: 30.5 }, settings });
+  assert.equal(line.earned, 29500);
+  assert.equal(line.perDay, 1000);
+  assert.equal(line.monthDays, 30);
 });
 
 test('half-day leave: paid half = a full paid day, unpaid half = half a day', () => {

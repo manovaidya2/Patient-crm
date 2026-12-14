@@ -9,7 +9,7 @@ import { DataTable, Empty, Field, Loading, Notice, PageHeader, Panel, Tabs, inpu
 import { useLoad, useTab, when } from './opsUi.jsx';
 
 const HOW = [
-  ['System-verified tasks', 'Tasks the system can see (candidate calls logged, follow-ups cleared, attendance marked, floor rounds, surprise checks, end-of-day report) tick themselves. Nobody can tick them by hand.', 'Working now'],
+  ['System-verified tasks', 'Tasks the system can see (candidate calls logged, follow-ups cleared, attendance marked, floor rounds, end-of-day report) tick themselves. Nobody can tick them by hand.', 'Working now'],
   ['Proof with every tick', 'Each task asks for proof: a number, a link, a short note, a keyword list or a photo. Empty or vague proof is refused.', 'Working now'],
   ['Random spot checks', 'A share of ticks go to the HR Admin to verify against the real output. Failed checks untick the task and lower the score.', 'Working now'],
   ['Burst detection', 'Five or more ticks within 3 minutes are flagged; that pattern usually means ticking at the end of the day without doing the work.', 'Working now'],

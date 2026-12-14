@@ -6,11 +6,16 @@ const { connectedRoles } = require('../../../connectors');
 const { loadSettings, findPerson, ensureProfile } = require('../../../services/people');
 const { buildPerson } = require('../../../utils/person');
 const { today: todayOf, weekdayOf } = require('../../../utils/dates');
+const { minutesOf } = require('../../../utils/input');
 const { logActivity } = require('../../../services/activity');
 const S = require('../service');
 const R = require('../rules');
-const { clockNow, planStart, planEnd, workedText } = require('../selfRules');
+const D = require('../dayRules');
+const { clockNow } = require('../selfRules');
 
+// Every staff member's own day, from their own panel (asked 2026-12-14): Start day -> Start lunch -> End lunch ->
+// End day. The time is the server's. The working clock stops during lunch. What the day becomes (Present, Short
+// leave, Half day, Absent) comes from the attendance rules in HR Settings (dayRules.js).
 const fail = (res, status, message) => res.status(status).json({ success: false, message });
 
 // The signed-in person as an employee, or why they cannot mark their own day.
@@ -28,61 +33,88 @@ const whoAmI = async (req) => {
   return { found, person, settings };
 };
 
-// Today as the widget shows it.
-const view = ({ person, settings, mark, day }) => {
+const offToday = (person, settings, day) => {
   const holiday = settings.holidays.find((h) => h.date === day) || null;
   const weeklyOff = Number.isInteger(person.weeklyOff) ? person.weeklyOff : settings.weeklyOff;
+  return holiday ? `Holiday: ${holiday.name}` : weekdayOf(day) === weeklyOff ? 'Weekly off' : '';
+};
+
+// Today as the widget shows it, with what pressing a button right now would mean.
+const view = async ({ person, settings, mark, day, profileId }) => {
+  const now = clockNow();
+  const rules = S.rulesOf(settings);
+  const shift = { shiftStart: person.shiftStart || settings.shiftStart, shiftEnd: person.shiftEnd || settings.shiftEnd };
+  const state = D.stateOf(mark);
+  const used = profileId ? await S.shortLeavesUsed(profileId, day) : 0;
+  const halvesUsed = profileId ? await S.halfDaysUsed(profileId, day) : 0;
+  const onHalfLeave = Boolean(mark?.leave && mark?.half);
+  const live = mark?.inTime ? D.minutesOfDay(mark, mark.outTime ? '' : now) : { work: 0, lunch: 0 };
+  const preview = (extra) => { const r = D.evaluateDay({ ...shift, rules, shortLeavesUsed: used, halfDaysUsed: halvesUsed, onHalfLeave, inTime: mark?.inTime || now, lunchOut: mark?.lunchOut || '', lunchIn: mark?.lunchIn || '', ...extra }); return { code: r.code, note: r.note, cut: r.cut }; };
   return {
-    enabled: true,
-    date: day,
-    now: clockNow(),
-    shiftStart: person.shiftStart,
-    shiftEnd: person.shiftEnd,
-    graceMinutes: settings.graceMinutes,
-    offToday: holiday ? `Holiday: ${holiday.name}` : weekdayOf(day) === weeklyOff ? 'Weekly off' : '',
-    mark: mark ? { code: mark.code, half: Boolean(mark.half), inTime: mark.inTime || '', outTime: mark.outTime || '', source: mark.source, worked: workedText(mark.inTime, mark.outTime) } : null,
+    enabled: true, date: day, now, state,
+    ...shift, cutoffs: D.cutoffs(shift.shiftStart, shift.shiftEnd, rules),
+    rules: { lunchMinutes: rules.lunchMinutes, shortLeavesFree: rules.shortLeavesFree, shortLeavesUsed: used, halfDaysFree: rules.halfDaysFree, halfDaysUsed: halvesUsed, fullDayHours: rules.fullDayHours },
+    offToday: offToday(person, settings, day),
+    workMinutes: live.work ?? 0, lunchMinutesSoFar: live.lunch ?? 0,
+    mark: mark ? { code: mark.code, half: Boolean(mark.half), inTime: mark.inTime || '', lunchOut: mark.lunchOut || '', lunchIn: mark.lunchIn || '', outTime: mark.outTime || '', note: mark.ruleNote || '', chargedTo: mark.chargedTo || '', shortLeave: mark.shortLeave || 0, flags: mark.flags || [] } : null,
+    // What a press now would do (shown before the person confirms).
+    ifStartNow: state === 'not_started' ? preview({}) : null,
+    ifEndNow: ['working', 'lunch'].includes(state) ? preview({ outTime: now }) : null,
   };
 };
 
-// @route GET /api/hr/self/today   Any logged-in staff member: their own day.
+// @route GET /api/hr/self/today
 const today = asyncHandler(async (req, res) => {
   const me = await whoAmI(req);
   if (me.reason) return res.json({ success: true, enabled: false, reason: me.reason });
   const day = todayOf();
   const mark = me.found.profile ? await HrAttendance.findOne({ employee: me.found.profile._id, date: day }).lean() : null;
-  res.json({ success: true, ...view({ ...me, mark, day }) });
+  res.json({ success: true, ...(await view({ ...me, mark, day, profileId: me.found.profile?._id })) });
 });
 
-const markSelf = (kind) => asyncHandler(async (req, res) => {
+const WORDS = { start: 'started the day', 'lunch-start': 'went for lunch', 'lunch-end': 'came back from lunch', end: 'ended the day' };
+// @route POST /api/hr/self/start | lunch-start | lunch-end | end
+const act = (kind) => asyncHandler(async (req, res) => {
   const me = await whoAmI(req);
   if (me.reason) return fail(res, 403, me.reason === 'hr_off' ? 'Marking your day is switched off right now.' : 'Your login does not mark attendance.');
   const day = todayOf();
-  const time = clockNow();
+  const now = clockNow();
   if (await S.isFrozen(R.monthOf(day))) return fail(res, 409, 'This month\'s payroll is approved, so attendance is locked. Ask HR.');
   const profile = await ensureProfile(String(req.user._id), req);
-  const mark = await HrAttendance.findOne({ employee: profile._id, date: day });
   const { person, settings } = me;
-  let doc = mark;
+  let doc = await HrAttendance.findOne({ employee: profile._id, date: day });
+  const state = D.stateOf(doc);
+  const keep = () => doc.history.push({ at: new Date(), byName: doc.byName, code: doc.code, inTime: doc.inTime, outTime: doc.outTime, note: `${doc.note || ''}${doc.lunchOut ? ` lunch ${doc.lunchOut}-${doc.lunchIn || ''}` : ''}`.trim() });
 
   if (kind === 'start') {
-    const holiday = settings.holidays.some((h) => h.date === day);
-    const weeklyOff = Number.isInteger(person.weeklyOff) ? person.weeklyOff : settings.weeklyOff;
-    const plan = planStart({ mark, inTime: time, shiftStart: person.shiftStart, graceMinutes: settings.graceMinutes, offToday: holiday ? 'O' : weekdayOf(day) === weeklyOff ? 'W' : '' });
-    if (plan.error) return fail(res, 409, plan.error);
-    if (!doc) doc = new HrAttendance({ employee: profile._id, date: day });
-    else doc.history.push({ at: new Date(), byName: doc.byName, code: doc.code, inTime: doc.inTime, outTime: doc.outTime, note: doc.note });
-    // A half-day leave keeps its code; otherwise the start time decides Present or Late.
-    const keepLeave = doc.half && ['V', 'U'].includes(doc.code);
-    Object.assign(doc, { code: keepLeave ? doc.code : plan.code, inTime: time, note: doc.note || plan.note, source: doc.leave ? doc.source : 'self', byName: req.user.name || '' });
+    if (state !== 'not_started') return fail(res, 409, `You already started your day at ${doc.inTime}.`);
+    if (doc && ['V', 'U'].includes(doc.code) && !doc.half) return fail(res, 409, 'You are on leave today. If you came in, ask HR to change it.');
+    if (doc && doc.code === 'A') return fail(res, 409, 'HR has marked you absent today. If you came in, ask HR to change it.');
+    if (!doc) doc = new HrAttendance({ employee: profile._id, date: day, code: 'P' }); else keep();
+    const off = offToday(person, settings, day);
+    Object.assign(doc, { inTime: now, note: doc.note || (off ? `Worked on ${off.toLowerCase()}` : ''), source: doc.leave ? doc.source : 'self', byName: req.user.name || '' });
+  } else if (kind === 'lunch-start') {
+    if (state === 'not_started') return fail(res, 409, 'Start your day first.');
+    if (state === 'ended') return fail(res, 409, 'Your day has ended.');
+    if (state === 'lunch') return fail(res, 409, `You are already at lunch since ${doc.lunchOut}.`);
+    if (doc.lunchOut) return fail(res, 409, `You already took lunch today (${doc.lunchOut} to ${doc.lunchIn}). Ask HR if that is wrong.`);
+    if (minutesOf(now) <= minutesOf(doc.inTime)) return fail(res, 409, 'Lunch can start a minute after the day starts.');
+    keep(); Object.assign(doc, { lunchOut: now, byName: req.user.name || '' });
+  } else if (kind === 'lunch-end') {
+    if (state !== 'lunch') return fail(res, 409, 'You are not at lunch.');
+    keep(); Object.assign(doc, { lunchIn: now, byName: req.user.name || '' });
   } else {
-    const plan = planEnd({ mark, outTime: time });
-    if (plan.error) return fail(res, 409, plan.error);
-    doc.history.push({ at: new Date(), byName: doc.byName, code: doc.code, inTime: doc.inTime, outTime: doc.outTime, note: doc.note });
-    Object.assign(doc, { outTime: time, byName: req.user.name || '' });
+    if (state === 'not_started') return fail(res, 409, 'Start your day first.');
+    if (state === 'ended') return fail(res, 409, `You already ended your day at ${doc.outTime}.`);
+    if (minutesOf(now) <= minutesOf(doc.inTime)) return fail(res, 409, 'Your day can end only after the minute it started.');
+    keep();
+    // Ended while at lunch: the lunch ends with the day.
+    Object.assign(doc, { outTime: now, ...(state === 'lunch' ? { lunchIn: now } : {}), byName: req.user.name || '' });
   }
+  await S.applyDayRules(doc, { person, settings });
   await doc.save();
-  logActivity(req, { area: 'attendance', action: kind === 'start' ? 'Started day' : 'Ended day', text: `${req.user.name} ${kind === 'start' ? 'started the day' : 'ended the day'} at ${time}${kind === 'start' && doc.code === 'L' ? ' (late)' : ''}`, refType: 'employee', refId: profile._id });
-  res.json({ success: true, ...view({ person, settings, mark: doc.toObject(), day }) });
+  logActivity(req, { area: 'attendance', action: { start: 'Started day', 'lunch-start': 'Lunch started', 'lunch-end': 'Lunch ended', end: 'Ended day' }[kind], text: `${req.user.name} ${WORDS[kind]} at ${now}${['start', 'end'].includes(kind) && doc.ruleNote ? ` (${doc.ruleNote})` : ''}`, refType: 'employee', refId: profile._id });
+  res.json({ success: true, ...(await view({ person, settings, mark: doc.toObject(), day, profileId: profile._id })) });
 });
 
-module.exports = { today, start: markSelf('start'), end: markSelf('end') };
+module.exports = { today, start: act('start'), lunchStart: act('lunch-start'), lunchEnd: act('lunch-end'), end: act('end') };

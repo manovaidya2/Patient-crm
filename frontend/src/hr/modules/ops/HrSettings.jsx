@@ -13,7 +13,7 @@ const formOf = (settings) => ({
   departments: [...settings.departments], holidays: settings.holidays.map((holiday) => ({ ...holiday })),
   // Every other rule the HR modules read (numbers kept as text while typing).
   ...Object.fromEntries(NUMBER_KEYS.map((key) => [key, String(settings[key] ?? '')])),
-  pfOn: Boolean(settings.pfOn), esiOn: Boolean(settings.esiOn), unmarkedDay: settings.unmarkedDay || 'paid',
+  pfOn: Boolean(settings.pfOn), esiOn: Boolean(settings.esiOn), unmarkedDay: settings.unmarkedDay || 'paid', halfDayFrom: settings.halfDayFrom || 'salary',
   leaveTypes: (settings.leaveTypes || []).map((row) => ({ ...row, daysPerYear: String(row.daysPerYear ?? 0) })),
 });
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -88,14 +88,14 @@ export default function HrSettings() {
       {error && <Notice tone="error">{error}</Notice>}
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <Panel title="Office timing" hint="Used to tell on time from late, once staff mark their start and end time.">
+        <Panel title="Office timing" hint="The shift everyone follows unless their profile has its own timing. The grace is how late a start still counts as on time.">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <Field label="Start time"><input className={inputClass} type="time" disabled={locked} value={form.shiftStart} onChange={(event) => change({ shiftStart: event.target.value })} /></Field>
             <Field label="End time"><input className={inputClass} type="time" disabled={locked} value={form.shiftEnd} onChange={(event) => change({ shiftEnd: event.target.value })} /></Field>
             <Field label="Grace (minutes)" className="col-span-2 sm:col-span-1"><input className={inputClass} type="number" min={0} max={120} disabled={locked} value={form.graceMinutes} onChange={(event) => change({ graceMinutes: event.target.value })} /></Field>
           </div>
           <p className="mt-3 rounded-lg bg-offwhite-100 px-3 py-2 text-[13px] text-charcoal/75">
-            Office hours {formatClock(form.shiftStart)} to {formatClock(form.shiftEnd)}. A start after <strong className="text-charcoal">{formatClock(addMinutes(form.shiftStart, form.graceMinutes))}</strong> counts as late.
+            Office hours {formatClock(form.shiftStart)} to {formatClock(form.shiftEnd)}. A start after <strong className="text-charcoal">{formatClock(addMinutes(form.shiftStart, form.graceMinutes))}</strong> is a Short leave, a Half day or Absent by how late it is (Attendance rules, below).
           </p>
         </Panel>
 

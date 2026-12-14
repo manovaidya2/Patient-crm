@@ -56,6 +56,12 @@ const readProfile = (body = {}, { hasLogin = false, canSetAside = false } = {}) 
     const values = ['ctc', 'basic', 'hra', 'allowance'].map((key) => [key, money(pay[key])]);
     if (values.some(([, v]) => v === undefined)) problems.push('Salary amounts must be rupees, 0 or more');
     else value.pay = Object.fromEntries(values);
+    // The days a month's salary is counted on (0 = the calendar days of the month). Not sent = kept as it is.
+    if (pay.monthDays !== undefined && pay.monthDays !== null && pay.monthDays !== '') {
+      const days = Number(pay.monthDays);
+      if (!Number.isInteger(days) || days < 0 || days > 31) problems.push('Salary days in a month: a whole number from 1 to 31, or the calendar days');
+      else if (value.pay) value.pay.monthDays = days;
+    }
   }
   if (sent('bank')) {
     const bank = body.bank || {};

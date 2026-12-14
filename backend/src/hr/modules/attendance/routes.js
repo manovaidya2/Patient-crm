@@ -12,6 +12,7 @@ router.get('/day', A.getDay);
 router.post('/day/mark-present', A.markAllPresent);
 router.put('/day/:personId', A.markDay);
 router.get('/month', A.getMonth);
+router.get('/hours', A.getHours);
 
 router.get('/leaves', A.listLeaves);
 router.post('/leaves', A.createLeave);

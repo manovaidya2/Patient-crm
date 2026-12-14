@@ -8,7 +8,8 @@ import { errorText } from '../../useHr.js';
 import { Field, Loading, Notice, Panel, inputClass } from '../../components/HrUi.jsx';
 import { useLoad } from './opsUi.jsx';
 
-const LEVEL = { staff: 'HR', admin: 'HR Admin' };
+// Only the HR role has a checklist and a scorecard (the HR Admin reads them).
+const LEVEL = { staff: 'HR' };
 const PER = { d: 'Day', w: 'Week', m: 'Month' };
 
 // KRAs and KPIs of the HR team (per level), and how the overall score is made. Switched off instead of deleted.

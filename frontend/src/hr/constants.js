@@ -32,7 +32,7 @@ export const formatStamp = (value) => (value ? new Date(value).toLocaleString('e
 export const addMinutes = (clock, minutes) => {
   const [hours, mins] = String(clock || '').split(':').map(Number);
   if (!Number.isFinite(hours) || !Number.isFinite(mins)) return '';
-  const total = (hours * 60 + mins + Number(minutes || 0)) % 1440;
+  const total = (((hours * 60 + mins + Number(minutes || 0)) % 1440) + 1440) % 1440;
   return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 };
 // '19:00' -> '7:00 PM'
@@ -65,7 +65,9 @@ export const CANDIDATE_STAGES = ['New', 'Contacted', 'Interested', 'Pre-form don
 export const PIPELINE_STAGES = CANDIDATE_STAGES.slice(0, 9);
 export const INTERVIEW_ROUNDS = ['Round 1 (HR)', 'Round 2 (Role)', 'Trial or task', 'Final round'];
 export const CHANNELS = ['Naukri', 'Indeed', 'LinkedIn', 'Apna', 'WorkIndia', 'Facebook groups', 'Instagram', 'Meta hiring ad', 'College or institute', 'Referral', 'Walk-in', 'Other'];
-export const ATTENDANCE_CODES = { P: 'Present', L: 'Late', H: 'Half day', A: 'Absent', V: 'Paid leave', U: 'Unpaid leave', W: 'Weekly off', O: 'Holiday' };
+// L is a short-leave day (it used to be "Late"); pages show it with the letter S (codeLetter).
+export const codeLetter = (code) => (code === 'L' ? 'S' : code);
+export const ATTENDANCE_CODES = { P: 'Present', L: 'Short leave', H: 'Half day', A: 'Absent', V: 'Paid leave', U: 'Unpaid leave', W: 'Weekly off', O: 'Holiday' };
 export const DOCUMENTS = ['Resume', 'ID proof', 'Address proof', 'Education certificates', 'Previous relieving letter', 'Photographs', 'Bank details', 'Signed appointment letter', 'Policy acknowledgements'];
 
 // ₹ 25,000

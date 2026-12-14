@@ -6,6 +6,8 @@ const S = require('./controllers/selfController');
 const router = express.Router();
 router.get('/today', S.today);
 router.post('/start', S.start);
+router.post('/lunch-start', S.lunchStart);
+router.post('/lunch-end', S.lunchEnd);
 router.post('/end', S.end);
 
 module.exports = router;

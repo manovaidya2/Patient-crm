@@ -56,6 +56,8 @@ const hrEmployeeSchema = new mongoose.Schema(
       basic: { type: Number, min: 0, default: 0 },
       hra: { type: Number, min: 0, default: 0 },
       allowance: { type: Number, min: 0, default: 0 },
+      // The days the monthly salary is counted on, for a day's pay (30, 31, 26 ...). 0 = the calendar days of the month.
+      monthDays: { type: Number, min: 0, max: 31, default: 0 },
     },
     bank: {
       accountName: { type: String, trim: true, maxlength: 100, default: '' },

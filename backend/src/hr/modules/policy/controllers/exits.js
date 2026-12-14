@@ -208,8 +208,8 @@ const saveFnf = asyncHandler(async (req, res) => {
   const body = req.body || {};
   // Half days count (payroll's paid days can be 21.5).
   const rawDays = body.payDays === '' || body.payDays === null || body.payDays === undefined ? null : Number(body.payDays);
-  const payDays = rawDays === null ? null : Number.isFinite(rawDays) && rawDays >= 0 && rawDays <= 31 && Number.isInteger(rawDays * 2) ? rawDays : undefined;
-  if (payDays === undefined) return fail(res, 400, 'Paid days: a number from 0 to 31 (halves allowed, like 21.5)');
+  const payDays = rawDays === null ? null : Number.isFinite(rawDays) && rawDays >= 0 && rawDays <= 31 && Number.isInteger(rawDays * 4) ? rawDays : undefined;
+  if (payDays === undefined) return fail(res, 400, 'Paid days: a number from 0 to 31 (halves and quarters allowed, like 21.5 or 21.75)');
   const amounts = ['incentive', 'advance', 'other'].map((k) => [k, money(body[k])]);
   if (amounts.some(([, v]) => v === undefined)) return fail(res, 400, 'Amounts must be rupees, 0 or more');
   Object.assign(doc.fnf, { payDays, ...Object.fromEntries(amounts), note: input.text(body.note, 500), status: 'draft' });

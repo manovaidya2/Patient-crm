@@ -78,7 +78,7 @@ export default function PayrollRun({ month: wanted, onMonth, personId = '' }) {
           {!data.frozen && data.warnings.unmarkedDays > 0 && <Notice tone="warn" action={<Link to={`${HR_PAGES.attendance}?tab=month&month=${month}`}><Button size="sm" variant="outline">Monthly register</Button></Link>}>{data.warnings.unmarkedDays} attendance day(s) not marked, counted as {data.rules.unmarkedDay === 'unpaid' ? 'loss of pay' : 'paid'}. Mark attendance before verifying.</Notice>}
           {data.warnings.negative > 0 && <Notice tone="error">{data.warnings.negative} net pay figure(s) are below zero. Check the deductions.</Notice>}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <StatTile label="Gross earned" value={formatMoney(data.totals.earned)} hint="Prorated by paid days" />
+            <StatTile label="Gross earned" value={formatMoney(data.totals.earned)} hint="A day's pay cut for each day without pay" />
             <StatTile label="Incentives" value={formatMoney(data.totals.incentive)} hint="From the Incentives tab" />
             <StatTile label="Deductions" value={formatMoney(data.totals.deductions)} hint="PF, ESI, advances, penalty, TDS" />
             <StatTile label="Net payable" value={formatMoney(data.totals.net)} hint={`${data.totals.people} people`} />
@@ -103,10 +103,10 @@ export default function PayrollRun({ month: wanted, onMonth, personId = '' }) {
                   {lines.map((line) => (
                     <tr key={line.personId}>
                       <th scope="row" className="px-3 py-2 font-semibold text-charcoal">{line.name}
-                        <span className="block text-xs font-normal text-charcoal/55">{line.missing ? <span className="text-[#C2410C]">No salary set</span> : `${formatMoney(line.gross)} a month`}{line.payChangeFrom ? ' · before the raise' : ''}</span>
+                        <span className="block text-xs font-normal text-charcoal/55">{line.missing ? <span className="text-[#C2410C]">No salary set</span> : `${formatMoney(line.gross)} a month${line.perDay ? ` · ${formatMoney(Math.round(line.perDay))} a day (÷ ${line.monthDays})` : ''}`}{line.payChangeFrom ? ' · before the raise' : ''}</span>
                       </th>
                       <td className="px-2 text-right tabular-nums">{line.attendance.paid}<span className="block text-[11px] text-charcoal/45">of {line.attendance.dim}</span></td>
-                      <td className={`px-2 text-right tabular-nums ${line.attendance.lop ? 'text-[#9F1D1D]' : 'text-charcoal/45'}`}>{line.attendance.lop}</td>
+                      <td className={`px-2 text-right tabular-nums ${line.attendance.lop ? 'text-[#9F1D1D]' : 'text-charcoal/45'}`} title={`Absent ${line.attendance.counts.A}, unpaid leave ${line.attendance.counts.U}, half days ${line.attendance.counts.H} (${line.attendance.halfFree || 0} free${line.attendance.halfOnLeave ? `, ${line.attendance.halfOnLeave} from leave` : ''}), short leaves ${line.attendance.counts.L} (${line.attendance.shortFree || 0} free, cut ${line.attendance.shortCut || 0} day)`}>{line.attendance.lop}{(line.attendance.shortCut > 0 || line.attendance.counts.H > 0) && <span className="block text-[10.5px] text-charcoal/45">{[line.attendance.counts.H ? `${line.attendance.counts.H} half` : '', line.attendance.counts.L ? `${line.attendance.counts.L} short` : ''].filter(Boolean).join(', ')}</span>}</td>
                       <td className="px-2 text-right tabular-nums">{formatMoney(line.earned)}</td>
                       <td className="px-2 text-right tabular-nums">{formatMoney(line.incentive)}</td>
                       {ADJUST.map(([key]) => (

@@ -1,11 +1,13 @@
 import { Plus, Trash2 } from 'lucide-react';
 import Button from '../../../components/ui/Button.jsx';
 import { Field, Notice, Panel, inputClass } from '../../components/HrUi.jsx';
+import { addMinutes, formatClock } from '../../constants.js';
 
 // The settings the HR modules read besides timing, weekly off, departments and holidays (see the server's
 // utils/settings.js for the ranges and the rules across fields).
 export const NUMBER_KEYS = [
-  'lateToHalfDay', 'trpDays', 'trpSelect', 'trpExtend', 'noticeProbationDays', 'noticeConfirmedDays', 'incrementMonths', 'minTenureMonths', 'pipDays',
+  'shortLeaveUntilMinutes', 'halfDayUntilMinutes', 'halfDayLeaveAfterMinutes', 'earlyShortLeaveMinutes', 'shortLeavesFree', 'halfDaysFree', 'shortLeaveCutDays', 'lunchMinutes', 'fullDayHours', 'absentBelowHours',
+  'trpDays', 'trpSelect', 'trpExtend', 'noticeProbationDays', 'noticeConfirmedDays', 'incrementMonths', 'minTenureMonths', 'pipDays',
   'ivAdvance', 'ivHold', 'ivMinRated', 'ivCommonWeight', 'ivRoleWeight', 'wKpi', 'wAttendance', 'wFeedback', 'pfRate', 'esiRate', 'esiCeiling',
 ];
 
@@ -20,6 +22,93 @@ const Num = ({ form, change, locked, k, label, hint, min = 0, max = 100, step = 
 const sum = (form, keys) => keys.reduce((total, key) => total + (Number(form[key]) || 0), 0);
 const Check = ({ ok, children }) => <p className={`mt-3 rounded-lg px-3 py-2 text-[12.5px] ${ok ? 'bg-offwhite-100 text-charcoal/70' : 'bg-[#FBECE9] text-[#8C3B2E]'}`} role={ok ? undefined : 'alert'}>{children}</p>;
 
+// The attendance rules: what a start time, a lunch and an end time make of a day. Every staff member's Start day /
+// Start lunch / End day is judged by these (counted from the person's own shift), and HR sees the result.
+function AttendanceRules({ form, change, locked }) {
+  const p = { form, change, locked };
+  const n = (key) => Number(form[key]) || 0;
+  const grace = n('graceMinutes'); const until = n('shortLeaveUntilMinutes'); const halfUntil = n('halfDayUntilMinutes'); const halfFrom = n('halfDayLeaveAfterMinutes'); const early = n('earlyShortLeaveMinutes');
+  const at = (clock, minutes) => formatClock(addMinutes(clock, minutes));
+  const cut = n('shortLeaveCutDays');
+  const cutText = cut === 0.25 ? "a quarter of a day's pay" : cut === 0.5 ? "half a day's pay" : cut === 0 ? 'no pay' : `${cut} of a day's pay`;
+  const problem = until < grace ? 'The short-leave limit must be at least the grace minutes.' : halfUntil < until ? 'The half-day limit must be after the short-leave limit.' : Number(form.absentBelowHours) >= Number(form.fullDayHours) ? '"Absent below" must be less than the working hours of a full day.' : '';
+  const GOOD = 'text-[#1F6B41]'; const WARN = 'text-[#7C5B2E]'; const BAD = 'text-[#9F1D1D]';
+  const row = (when, what, tone = '') => <li key={when} className="flex flex-wrap justify-between gap-x-4 gap-y-0.5 py-1.5"><span className="text-charcoal/75">{when}</span><b className={tone || 'text-charcoal'}>{what}</b></li>;
+  return (
+    <Panel title="Attendance rules" className="lg:col-span-2" hint="Staff press Start day, Start lunch, Back to work and End day on their own panel. These rules decide what the day counts as, and what it costs, by themselves. Minutes are counted from each person's own shift.">
+      <div className="grid gap-5 lg:grid-cols-2">
+        <div className="space-y-4">
+          <div>
+            <p className="mb-2 text-[12.5px] font-bold uppercase tracking-wide text-charcoal/45">Coming late</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Num {...p} k="shortLeaveUntilMinutes" label="Short leave: start before" hint={`Minutes after the shift start. Now: before ${at(form.shiftStart, until)}. From that time it is a Half day.`} max={720} suffix="min" />
+              <Num {...p} k="halfDayUntilMinutes" label="Half day: start before" hint={`Minutes after the shift start. Now: before ${at(form.shiftStart, halfUntil)}. From that time the day is Absent.`} max={1440} suffix="min" />
+            </div>
+          </div>
+          <div>
+            <p className="mb-2 text-[12.5px] font-bold uppercase tracking-wide text-charcoal/45">Leaving early</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Num {...p} k="earlyShortLeaveMinutes" label="Short leave: end within" hint={`Minutes before the shift end. Now: from ${at(form.shiftEnd, -early)}. 0 = leaving early is never a short leave.`} max={720} suffix="min" />
+              <Num {...p} k="halfDayLeaveAfterMinutes" label="Half day: end not before" hint={`Minutes after the shift start. Now: ${at(form.shiftStart, halfFrom)}. Leaving earlier makes the day Absent.`} max={1440} suffix="min" />
+            </div>
+          </div>
+          <div>
+            <p className="mb-2 text-[12.5px] font-bold uppercase tracking-wide text-charcoal/45">Every month, and what it costs</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Num {...p} k="shortLeavesFree" label="Free short leaves a month" hint="Paid in full. After these, each short leave cuts pay." max={31} />
+              <Num {...p} k="halfDaysFree" label="Free half days a month" hint="Paid in full. After these, each half day cuts half a day's pay." max={31} />
+              <Num {...p} k="shortLeaveCutDays" label="Pay cut of a short leave" hint="Part of a day's pay. 0.25 = a quarter (half of a half day)." max={1} step={0.05} suffix="day" />
+              <Field label="A half day after the free ones" hint="Half a day's pay, or half a day of paid leave if any is left.">
+                <select className={inputClass} disabled={locked} value={form.halfDayFrom} onChange={(event) => change({ halfDayFrom: event.target.value })}>
+                  <option value="salary">Cut half a day's pay</option>
+                  <option value="leave">Take it from the paid leave balance first</option>
+                </select>
+              </Field>
+            </div>
+          </div>
+          <div>
+            <p className="mb-2 text-[12.5px] font-bold uppercase tracking-wide text-charcoal/45">Lunch and hours</p>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Num {...p} k="lunchMinutes" label="Lunch allowed" hint="Longer is flagged. Not working time." max={180} suffix="min" />
+              <Num {...p} k="fullDayHours" label="Full day" hint="Fewer hours are flagged." max={16} step={0.5} suffix="h" />
+              <Num {...p} k="absentBelowHours" label="Absent below" hint="Hours worked by End day." max={12} step={0.5} suffix="h" />
+            </div>
+          </div>
+        </div>
+        <div>
+          <p className="mb-1 text-[12.5px] font-semibold text-charcoal">How a day is marked with these values (office shift {formatClock(form.shiftStart)} to {formatClock(form.shiftEnd)})</p>
+          <ul className="divide-y divide-[#F0E8D8] rounded-lg border border-[#E8DFCB] bg-offwhite-100/60 px-3 text-[13px]">
+            {row(`Start by ${at(form.shiftStart, grace)}`, 'On time', GOOD)}
+            {row(`Start after ${at(form.shiftStart, grace)}, before ${at(form.shiftStart, until)}`, 'Short leave', WARN)}
+            {row(`Start from ${at(form.shiftStart, until)}, before ${at(form.shiftStart, halfUntil)}`, 'Half day', BAD)}
+            {row(`Start from ${at(form.shiftStart, halfUntil)}`, 'Absent', BAD)}
+            {row(`End at ${formatClock(form.shiftEnd)} or later`, 'On time', GOOD)}
+            {early > 0 && row(`End from ${at(form.shiftEnd, -early)}, before ${formatClock(form.shiftEnd)}`, 'Short leave', WARN)}
+            {row(`End from ${at(form.shiftStart, halfFrom)}, before ${at(form.shiftEnd, -early)}`, 'Half day', BAD)}
+            {row(`End before ${at(form.shiftStart, halfFrom)}`, 'Absent', BAD)}
+            {row('Came late and left early on the same day', 'Half day (Absent if a half day at both ends)', BAD)}
+            {row(`Worked less than ${form.absentBelowHours || 0} hours`, 'Absent', BAD)}
+            {row(`Worked less than ${form.fullDayHours || 0} hours`, 'Flag: short hours')}
+            {row(`Lunch longer than ${form.lunchMinutes || 0} minutes`, 'Flag: long lunch')}
+            {row('Approved half-day leave that day', 'No penalty')}
+          </ul>
+          <p className="mb-1 mt-3 text-[12.5px] font-semibold text-charcoal">What it costs (a day's pay = monthly salary ÷ the days set on the Salary tab)</p>
+          <ul className="divide-y divide-[#F0E8D8] rounded-lg border border-[#E8DFCB] bg-offwhite-100/60 px-3 text-[13px]">
+            {row(`First ${n('shortLeavesFree')} short leave${n('shortLeavesFree') === 1 ? '' : 's'} of a month`, 'Free', GOOD)}
+            {row('Every short leave after that', `Cuts ${cutText}`, WARN)}
+            {row(`First ${n('halfDaysFree')} half day${n('halfDaysFree') === 1 ? '' : 's'} of a month`, 'Free', GOOD)}
+            {row('Every half day after that', form.halfDayFrom === 'leave' ? 'Half a day of paid leave, else half a day\'s pay' : "Cuts half a day's pay", BAD)}
+            {row('Absent, or unpaid leave', "Cuts a day's pay", BAD)}
+            {row('Paid leave (casual, sick ...) within the balance', 'No cut', GOOD)}
+          </ul>
+          <p className="mt-2 text-xs leading-relaxed text-charcoal/55">A day already marked keeps its status: a change here applies from the next press. The free ones are counted in date order when the month's pay is worked out. HR can still set a day by hand with a reason (a client visit, the system was down). Casual leave earned a month is set in Leave types below (12 a year = 1 a month).</p>
+        </div>
+      </div>
+      {problem && <Check ok={false}>{problem}</Check>}
+    </Panel>
+  );
+}
+
 export function MoreSettings({ form, change, locked }) {
   const p = { form, change, locked };
   const perf = sum(form, ['wKpi', 'wAttendance', 'wFeedback']);
@@ -28,9 +117,9 @@ export function MoreSettings({ form, change, locked }) {
   const trpOk = Number(form.trpExtend) < Number(form.trpSelect);
   return (
     <div className="grid gap-5 lg:grid-cols-2">
-      <Panel title="Attendance and payroll days" hint="Read by Attendance & Leave and Payroll.">
+      <AttendanceRules {...p} />
+      <Panel title="Payroll days" hint="Read by Payroll.">
         <div className="grid gap-3 sm:grid-cols-2">
-          <Num {...p} k="lateToHalfDay" label="Late marks that make a half day" hint="In a month. 0 = never." max={31} />
           <Field label="Unmarked days in payroll" hint="A working day with no attendance entry.">
             <select className={inputClass} disabled={locked} value={form.unmarkedDay} onChange={(event) => change({ unmarkedDay: event.target.value })}>
               <option value="paid">Count as paid</option>

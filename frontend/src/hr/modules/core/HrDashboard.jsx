@@ -62,7 +62,7 @@ export default function HrDashboard() {
       <section aria-label="Today">
         <p className="mb-2 ml-0.5 text-[11px] font-bold uppercase tracking-[0.12em] text-charcoal/50">Today</p>
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 xl:grid-cols-7">
-          <TodayTile label="My checklist" value={c.checklistTotal ? `${n(c.checklistDone)}/${n(c.checklistTotal)}` : '—'} sub="Daily duties" to={HR_PAGES.myDay} tone={c.checklistTotal ? (c.checklistDone / c.checklistTotal >= 0.8 ? 'good' : c.checklistDone / c.checklistTotal >= 0.4 ? 'warn' : 'bad') : ''} />
+          <TodayTile label={isHrAdminUser(user) ? 'HR checklist' : 'My checklist'} value={c.checklistTotal ? `${n(c.checklistDone)}/${n(c.checklistTotal)}` : '—'} sub={isHrAdminUser(user) ? 'HR team, today' : 'Daily duties'} to={isHrAdminUser(user) ? HR_PAGES.teamWork : HR_PAGES.myDay} tone={c.checklistTotal ? (c.checklistDone / c.checklistTotal >= 0.8 ? 'good' : c.checklistDone / c.checklistTotal >= 0.4 ? 'warn' : 'bad') : ''} />
           <TodayTile label="Attendance to mark" value={toMark} sub={toMark ? 'Mark before 11:00' : 'All marked'} to={`${HR_PAGES.attendance}?tab=today`} tone={toMark ? 'warn' : 'good'} />
           <TodayTile label="Candidate calls" value={c.callTarget ? `${n(c.callsToday)}/${c.callTarget}` : n(c.callsToday)} sub="Logged today" to={`${HR_PAGES.candidates}?tab=calls`} tone={c.callTarget ? (n(c.callsToday) >= c.callTarget ? 'good' : 'warn') : ''} />
           <TodayTile label="Follow-ups due" value={n(c.followUpsDue)} sub={c.followUpsDue ? 'Call them today' : 'None due'} to={`${HR_PAGES.candidates}?tab=followups`} tone={c.followUpsDue ? 'warn' : 'good'} />

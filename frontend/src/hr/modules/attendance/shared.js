@@ -11,10 +11,25 @@ export const CODE_STYLE = {
   W: 'bg-[#F3EEE2] text-charcoal/55',
   O: 'bg-[#F3EEE2] text-charcoal/55',
 };
-// The codes HR can set by hand (leave days come from an approved leave).
-export const HAND_CODES = ['P', 'L', 'H', 'A', 'W', 'O'];
+// The codes HR sets by hand. Leave (V paid, U unpaid) is chosen by its leave type: see StatusSelect.jsx.
+export const WORK_CODES = ['P', 'L', 'H'];
+export const AWAY_CODES = ['A', 'W', 'O'];
+export const HAND_CODES = [...WORK_CODES, ...AWAY_CODES];
 export const codeName = (code) => ATTENDANCE_CODES[code] || 'Not marked';
 export const thisMonth = (today) => today.slice(0, 7);
 export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const monthLabel = (month) => (month ? `${MONTHS[Number(month.slice(5)) - 1]} ${month.slice(0, 4)}` : '');
 export const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
+// 495 -> '8 h 15 min'
+export const hoursText = (minutes) => (minutes === null || minutes === undefined ? '' : `${Math.floor(minutes / 60)} h ${String(Math.round(minutes) % 60).padStart(2, '0')} min`);
+export const FLAG_TEXT = { long_lunch: 'Long lunch', short_hours: 'Short hours' };
+// A file the browser downloads: rows of cells -> CSV (opens in Excel).
+export const downloadCsv = (name, rows) => {
+  const cell = (value) => { const text = String(value ?? ''); return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text; };
+  const blob = new Blob([`﻿${rows.map((row) => row.map(cell).join(',')).join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+};

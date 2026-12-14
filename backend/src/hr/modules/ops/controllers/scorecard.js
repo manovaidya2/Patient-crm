@@ -78,7 +78,7 @@ const team = asyncHandler(async (req, res) => {
 // ---- setup: KRAs and KPIs ----
 const setupView = async () => {
   await S.ensureScorecardLibrary();
-  const [kras, kpis] = await Promise.all([HrKra.find({}).sort({ level: -1, order: 1 }).lean(), HrKpi.find({}).sort({ order: 1 }).lean()]);
+  const [kras, kpis] = await Promise.all([HrKra.find({}).sort({ level: -1, order: 1 }).lean(), HrKpi.find({ source: { $ne: 'h_ping' } }).sort({ order: 1 }).lean()]);
   return {
     kras: kras.map((k) => ({ id: String(k._id), level: k.level, name: k.name, weight: k.weight, active: k.active !== false })),
     kpis: kpis.map((k) => ({ id: String(k._id), kra: String(k.kra), name: k.name, source: k.source, kind: k.kind, dir: k.dir, target: k.target, per: k.per, unit: k.unit, weight: k.weight, active: k.active !== false })),
