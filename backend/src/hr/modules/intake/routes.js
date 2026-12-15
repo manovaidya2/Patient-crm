@@ -22,6 +22,7 @@ router.patch('/jds/:id', c.updateJd);
 
 router.route('/posts').get(c.listPosts).post(c.createPost);
 router.patch('/posts/:id', c.updatePost);
+router.get('/channels', c.channelReport);
 router.post('/ads', c.createAd);
 router.patch('/ads/:id', c.updateAd);
 router.post('/ads/:id/approve', hrAdminOnly, c.approveAd);

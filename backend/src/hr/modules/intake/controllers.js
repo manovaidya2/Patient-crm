@@ -222,6 +222,21 @@ const listPosts = asyncHandler(async (req, res) => {
     ads: ads.map((a) => ({ id: String(a._id), role: a.role, location: a.location, dailyBudget: a.dailyBudget || 0, start: a.start, applicants: a.applicants || 0, spend: a.spend || 0, status: a.status, notes: a.notes, updatedByName: a.updatedByName })),
   });
 });
+// @route GET /api/hr/intake/channels?from=YYYY-MM-DD&to=YYYY-MM-DD&group=day|week|month   (no "from" = all time)
+// Channel performance in detail: cost, candidates and how far they got by channel, and by day, week or month.
+const channelReport = asyncHandler(async (req, res) => {
+  const from = req.query.from ? input.day(req.query.from) : '';
+  const to = req.query.to ? input.day(req.query.to) : '';
+  if ((req.query.from && !from) || (req.query.to && !to)) return fail(res, 400, 'Enter valid dates');
+  if (from && to && to < from) return fail(res, 400, 'The "to" date cannot be before the "from" date');
+  const [posts, ads, candidates] = await Promise.all([
+    HrJobPost.find({}).select('channel postedOn cost createdAt').lean(),
+    HrHiringAd.find({}).select('start spend createdAt').lean(),
+    HrCandidate.find({}).select('source stage stageAt holdFrom closedReason createdAt stageHistory.at stageHistory.from stageHistory.to').lean(),
+  ]);
+  res.json({ success: true, report: require('./channelReport').channelReport({ posts, ads, candidates, from, to: to || '', group: String(req.query.group || 'week'), today: today() }) });
+});
+
 // A post linked to a request takes its role; a Live post opens an approved request.
 const linkRequest = async (value, current = null) => {
   const requestId = value.request !== undefined ? value.request : R.idOf(current?.request) || null;
@@ -280,13 +295,20 @@ const updatePost = asyncHandler(async (req, res) => {
   if (!Object.keys(value).length) return fail(res, 400, 'Nothing to save');
   const linked = await linkRequest(value, doc.toObject());
   if (linked.error) return fail(res, 400, linked.error);
+  const before = doc.status;
+  // Reopening a closed post: not while the same job already runs on that channel in another post.
+  if (before === 'Closed' && value.status && value.status !== 'Closed') {
+    const twin = await HrJobPost.findOne({ ...sameJob({ request: R.idOf(doc.request) || null, role: doc.role }), channel: doc.channel, _id: { $ne: doc._id } }).select('_id').lean();
+    if (twin) return fail(res, 400, `This job already has a running post on ${doc.channel}. Use that post, or close it first.`);
+  }
   doc.set({ ...value, updatedByName: by(req) });
   await doc.save();
   if (linked.request && doc.status === 'Live' && linked.request.status === 'Approved') {
     linked.request.set({ status: 'Open', updatedByName: by(req) });
     await linked.request.save();
   }
-  logActivity(req, { area: 'posts', action: 'Job post edited', text: `${doc.role} on ${doc.channel}: ${doc.status}`, refType: 'post', refId: doc._id });
+  const moved = doc.status !== before ? ({ Closed: 'Job post closed', Paused: 'Job post paused', Live: before === 'Closed' ? 'Job post reopened' : 'Job post live again' }[doc.status] || 'Job post edited') : 'Job post edited';
+  logActivity(req, { area: 'posts', action: moved, text: `${doc.role} on ${doc.channel}: ${doc.status}`, refType: 'post', refId: doc._id });
   res.json({ success: true, post: formatPost(doc.toObject()) });
 });
 
@@ -563,6 +585,7 @@ const decideAd = (approve) => asyncHandler(async (req, res) => {
 });
 
 module.exports = {
+  channelReport,
   approveAd: decideAd(true), rejectAd: decideAd(false),
   sendBackRequest: sendBack('request'), resubmitRequest: resubmit('request'), seenRequest: markSeen('request'),
   sendBackAd: sendBack('ad'), resubmitAd: resubmit('ad'), seenAd: markSeen('ad'),

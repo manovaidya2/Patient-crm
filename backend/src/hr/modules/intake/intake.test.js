@@ -132,3 +132,55 @@ test('job post text uses the office hours and Wednesday off', () => {
   assert.equal(R.DEFAULT_JDS.length, 8);
   assert.equal(R.clockText('09:30'), '9:30 AM');
 });
+
+// ---------- Channel performance in detail ----------
+const { channelReport, reachedOf, bucketKey } = require('./channelReport');
+
+test('channel report: how far a candidate got comes from the history, not only the present stage', () => {
+  assert.equal(reachedOf({ stage: 'Rejected', stageHistory: [{ from: 'New', to: 'Round 1 (HR)' }, { from: 'Round 1 (HR)', to: 'Rejected' }] }), 4);
+  assert.equal(reachedOf({ stage: 'Hold', holdFrom: 'Offer' }), 7);
+  assert.equal(reachedOf({ stage: 'Dropped' }), 0);
+  assert.equal(bucketKey('2026-12-10', 'week'), '2026-12-07'); // a Thursday: its week starts on Monday
+  assert.equal(bucketKey('2026-12-10', 'month'), '2026-12');
+});
+
+test('channel report: cost, percentages, funnel, timeline and why candidates were lost', () => {
+  const at = (day) => new Date(`${day}T06:00:00Z`);
+  const posts = [{ channel: 'Naukri', postedOn: '2026-12-01', cost: 3000 }, { channel: 'Indeed', postedOn: '2026-12-08', cost: 1000 }, { channel: 'Naukri', postedOn: '2026-10-01', cost: 9000 }];
+  const ads = [{ start: '2026-12-02', spend: 2000 }];
+  const candidates = [
+    { source: 'Naukri', stage: 'Joined (TRP)', createdAt: at('2026-12-02'), stageHistory: [{ from: 'New', to: 'Round 1 (HR)', at: at('2026-12-03') }, { from: 'Round 1 (HR)', to: 'Offer', at: at('2026-12-05') }, { from: 'Offer', to: 'Joined (TRP)', at: at('2026-12-09') }] },
+    { source: 'Naukri', stage: 'Rejected', closedReason: 'Did not clear the interview', createdAt: at('2026-12-02'), stageHistory: [{ from: 'New', to: 'Round 1 (HR)', at: at('2026-12-04') }, { from: 'Round 1 (HR)', to: 'Rejected', at: at('2026-12-04') }] },
+    { source: 'Naukri', stage: 'Dropped', closedReason: 'Declined the offer', createdAt: at('2026-12-03'), stageHistory: [{ from: 'New', to: 'Offer', at: at('2026-12-08') }, { from: 'Offer', to: 'Dropped', at: at('2026-12-10') }] },
+    { source: 'Naukri', stage: 'New', createdAt: at('2026-12-09'), stageHistory: [] },
+    { source: 'Meta hiring ad', stage: 'Contacted', createdAt: at('2026-12-04'), stageHistory: [] },
+    { source: 'Naukri', stage: 'Joined (TRP)', createdAt: at('2026-10-05'), stageHistory: [] }, // before the period
+  ];
+  const r = channelReport({ posts, ads, candidates, from: '2026-12-01', to: '2026-12-14', group: 'week', today: '2026-12-15' });
+  const naukri = r.channels.find((c) => c.channel === 'Naukri');
+  assert.deepEqual([naukri.posts, naukri.cost, naukri.candidates, naukri.interviewed, naukri.selected, naukri.joined, naukri.rejected, naukri.dropped, naukri.active], [1, 3000, 4, 3, 2, 1, 1, 1, 1]);
+  assert.deepEqual([naukri.share, naukri.costShare, naukri.interviewedPct, naukri.selectedPct, naukri.joinedPct], [80, 50, 75, 50, 25]);
+  assert.deepEqual([naukri.costPerCandidate, naukri.costPerInterview, naukri.costPerHire], [750, 1000, 3000]);
+  const meta = r.channels.find((c) => c.channel === 'Meta hiring ad');
+  assert.deepEqual([meta.posts, meta.cost, meta.adSpend, meta.candidates, meta.joinedPct, meta.costPerHire], [0, 2000, 2000, 1, 0, null]);
+  const indeed = r.channels.find((c) => c.channel === 'Indeed');
+  assert.deepEqual([indeed.cost, indeed.candidates, indeed.joinedPct], [1000, 0, null]);
+  assert.deepEqual([r.totals.cost, r.totals.candidates, r.totals.joined, r.totals.joinedPct, r.totals.costPerHire], [6000, 5, 1, 20, 6000]);
+  assert.deepEqual(r.funnel.map((s) => `${s.key}:${s.count}:${s.ofAll}:${s.ofPrevious}`), ['candidates:5:100:null', 'screened:3:60:60', 'interviewed:3:60:100', 'selected:2:40:67', 'joined:1:20:50']);
+  assert.deepEqual(r.timeline.map((b) => `${b.key} ${b.spend} ${b.posts} ${b.came} ${b.interviewed} ${b.selected} ${b.joined}`), ['2026-11-30 5000 1 4 2 1 0', '2026-12-07 1000 1 1 1 1 1', '2026-12-14 0 0 0 0 0 0']);
+  assert.deepEqual(r.lost.map((l) => `${l.kind}|${l.reason}|${l.count}|${l.pct}`).sort(), ['Candidate backed out|Declined the offer|1|50', 'Rejected by us|Did not clear the interview|1|50']);
+  // All time, by day: too many days, so it is shown by week or month; nothing asked is lost.
+  const all = channelReport({ posts, ads, candidates, group: 'day', today: '2026-12-15' });
+  assert.equal(all.period.from, '2026-10-01');
+  assert.equal(all.period.group, 'week');
+  assert.equal(all.totals.cost, 15000);
+  assert.equal(all.totals.candidates, 6);
+  assert.equal(all.timeline.reduce((sum, b) => sum + b.spend, 0), 15000);
+  const none = channelReport({ today: '2026-12-15', from: '2026-12-01', group: 'month' });
+  assert.deepEqual([none.channels.length, none.totals.joinedPct, none.timeline.length, none.lost.length], [0, null, 1, 0]);
+});
+
+test('channel report: marked joined but did not come counts up to the offer, not as joined', () => {
+  assert.equal(reachedOf({ stage: 'Dropped', stageHistory: [{ from: 'Offer', to: 'Joined (TRP)' }, { from: 'Joined (TRP)', to: 'Dropped' }] }), 7);
+  assert.equal(reachedOf({ stage: 'Joined (TRP)', stageHistory: [] }), 8);
+});
