@@ -11,6 +11,7 @@ import { errorText } from '../../useHr.js';
 import { Empty, Field, Loading, Notice, PageHeader, Tabs, inputClass } from '../../components/HrUi.jsx';
 import { linkOf } from '../core/HrDashboard.jsx';
 import { KINDS, kindOf } from './approvalKinds.js';
+import ProbationReport from '../joining/ProbationReport.jsx';
 
 // How each answer of the HR Admin reads. 'back' = sent back to HR with what to change (it waits for HR, then comes
 // again); 'reject' = turned down with the reason.
@@ -20,7 +21,7 @@ const NOTE = {
 };
 // Which answers a waiting item takes. A payroll's "reject" already is a send-back (the run returns to draft).
 const pathsOf = (item) => ({ approve: item.approvePath || '', back: item.sendBackPath || (item.rejectLabel ? item.rejectPath : '') || '', reject: item.rejectLabel ? '' : item.rejectPath || '' });
-const detailsLabel = (item) => (item.details?.jdAsked ? (item.details.jd ? 'View details and JD' : 'View details (no JD attached)') : 'View details');
+const detailsLabel = (item) => (item.reportPath ? 'View full report' : item.details?.jdAsked ? (item.details.jd ? 'View details and JD' : 'View details (no JD attached)') : 'View details');
 const STATE = { changes: { label: 'Changes asked', tone: 'orange' }, rejected: { label: 'Rejected', tone: 'danger' } };
 
 // The job description of a hiring request, as the HR Admin reads it before deciding.
@@ -157,7 +158,7 @@ export default function Approvals() {
         </ol>
       ))}
 
-      <Modal open={Boolean(opened) && !noting} onClose={() => !busy && setOpenKey('')} title={opened ? `${kindOf(opened.kind).label}: ${opened.title}` : ''} className="max-w-2xl">
+      <Modal open={Boolean(opened) && !noting} onClose={() => !busy && setOpenKey('')} title={opened ? `${kindOf(opened.kind).label}: ${opened.title}` : ''} className={opened?.reportPath ? 'max-w-4xl' : 'max-w-2xl'}>
         {opened && (
           <div className="space-y-4">
             {opened.detail && <p className="text-[13.5px] text-charcoal/75">{opened.detail}</p>}
@@ -173,7 +174,8 @@ export default function Approvals() {
             )}
             {opened.details?.jd && <JdBlock jd={opened.details.jd} />}
             {opened.details?.jdAsked && !opened.details.jd && <Notice tone="warn">No job description is attached to this request, and the JD library has none for this role family. Send it back to HR and ask for the JD before you approve.</Notice>}
-            {!opened.details && <Notice>The full record is on its page. Use "Open its page" to read it before deciding.</Notice>}
+            {opened.reportPath && <ProbationReport path={opened.reportPath} />}
+            {!opened.details && !opened.reportPath && <Notice>The full record is on its page. Use "Open its page" to read it before deciding.</Notice>}
             {error && <Notice tone="error">{error}</Notice>}
             <div className="flex flex-wrap justify-end gap-2 border-t border-cardline pt-4">
               {linkOf(opened.link) && <Link to={linkOf(opened.link)} className="mr-auto"><Button variant="ghost">Open its page</Button></Link>}

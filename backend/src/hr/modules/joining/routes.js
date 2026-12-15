@@ -21,6 +21,7 @@ router.put('/trp/:id/ratings', o.rateTrp);
 router.post('/trp/:id/decision', o.decideTrp);
 
 router.get('/probation', o.listProbation);
+router.get('/probation/:id/report', o.probationReport);
 router.post('/probation/:id/reviews', o.addProbationReview);
 router.post('/probation/:id/extend', o.extendProbation);
 router.post('/probation/:id/confirm', hrAdminOnly, o.confirmProbation);

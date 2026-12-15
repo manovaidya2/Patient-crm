@@ -7,7 +7,9 @@ const HrJoiningLibrary = require('../models/HrJoiningLibrary');
 const D = require('../defaults');
 const { asyncHandler } = require('../../../../middleware/errorHandler');
 const { logActivity } = require('../../../services/activity');
-const { loadSettings } = require('../../../services/people');
+const { loadSettings, findPerson } = require('../../../services/people');
+const { buildPerson } = require('../../../utils/person');
+const { buildReport } = require('../probationReport');
 const { isHrAdminLevel } = require('../../../utils/access');
 const { today, addDays } = require('../../../utils/dates');
 const input = require('../../../utils/input');
@@ -236,6 +238,17 @@ const listProbation = asyncHandler(async (req, res) => {
   res.json({ success: true, rows, probationDays: settings.probationDays, noticeProbationDays: settings.noticeProbationDays, can: { confirm: isHrAdminLevel(req.hr.level), exit: isHrAdminLevel(req.hr.level) } });
 });
 
+// @route GET /api/hr/joining/probation/:id/report
+// Everything recorded in one person's probation period (reviews, TRP, checklist, attendance, scores, feedback...).
+const probationReport = asyncHandler(async (req, res) => {
+  const found = await findPerson(req.params.id);
+  if (!found?.profile) return fail(res, 404, 'This person has no HR record yet, so there is no probation report');
+  const settings = await loadSettings();
+  const person = buildPerson({ user: found.user, profile: found.profile.toObject(), settings });
+  const report = await buildReport({ person, settings, today: today() });
+  res.json({ success: true, report, can: { confirm: isHrAdminLevel(req.hr.level) && person.status === 'probation' } });
+});
+
 const probationProfile = async (req, res) => {
   const profile = await profileOf(req.params.id, req);
   if (!profile) { fail(res, 404, 'This person was not found'); return null; }
@@ -314,5 +327,5 @@ const exitProbation = asyncHandler(async (req, res) => {
 
 module.exports = {
   getLibrary, saveLibraryPart, listOnboarding, tickOnboarding, listTrp, startTrp, rateTrp, decideTrp,
-  listProbation, addProbationReview, confirmProbation, extendProbation, exitProbation, viewTrp,
+  listProbation, probationReport, addProbationReview, confirmProbation, extendProbation, exitProbation, viewTrp,
 };

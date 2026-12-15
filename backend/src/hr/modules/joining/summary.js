@@ -54,6 +54,8 @@ const approvals = async (args) => {
       kind: 'probation', id: p.profileId, title: `Confirm probation: ${p.name}`,
       detail: recommended ? `Day ${last.day} review recommends confirming${last.note ? `: ${last.note}` : ''}` : `Probation ${info.ends < today ? 'ended' : 'ends'} ${info.ends}`,
       link: `${PAGE}/onboarding?tab=probation`, approvePath: `/hr/joining/probation/${p.id}/confirm`, rejectPath: `/hr/joining/probation/${p.id}/extend`,
+      // The full probation report, read when the HR Admin opens "View details".
+      reportPath: `/hr/joining/probation/${p.id}/report`,
     });
   });
   // Salary changes proposed by HR.

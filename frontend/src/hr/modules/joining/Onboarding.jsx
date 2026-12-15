@@ -11,6 +11,7 @@ import JourneyBar from '../../components/JourneyBar.jsx';
 import { Avatar, DataTable, Empty, Field, Loading, Notice, PageHeader, Panel, Progress, Tabs, inputClass } from '../../components/HrUi.jsx';
 import { Rating, ScorePill, useAction, useLoad, useTab } from './joiningUi.jsx';
 import LinesEditor from './LinesEditor.jsx';
+import ProbationReport from './ProbationReport.jsx';
 
 const TABS = ['trp', 'plan', 'checklist', 'probation'];
 const DECISION_TONE = { Select: 'green', Extend: 'amber', 'Not selected': 'danger' };
@@ -267,6 +268,7 @@ const TITLES = { review: 'Probation review', confirm: 'Confirm probation', exten
 function ProbationTab({ setNotice }) {
   const { data, error, reload } = useLoad('/hr/joining/probation');
   const [dialog, setDialog] = useState(null); // { kind, row, ... }
+  const [report, setReport] = useState(null); // the row whose probation report is open
   const { busy, error: saveError, setError, run } = useAction();
   if (error) return <Notice tone="error">{error}</Notice>;
   if (!data) return <Loading />;
@@ -292,6 +294,7 @@ function ProbationTab({ setNotice }) {
         { key: 'score', label: 'Score now', render: (r) => <ScorePill value={r.scoreNow} /> },
         { key: 'act', label: '', render: (r) => (
           <div className="flex flex-wrap justify-end gap-1.5">
+            <Button size="sm" variant="ghost" onClick={() => setReport(r)}>Report</Button>
             <Button size="sm" variant="outline" onClick={() => open('review', r, { day: r.info.next?.day || 30, rating: '', note: '', recommendation: 'Continue' })}><CalendarClock size={13} />Review</Button>
             {data.can.confirm && <Button size="sm" variant={r.confirmRecommended ? 'orange' : 'primary'} onClick={() => open('confirm', r, { date: todayDay() })}><UserCheck size={13} />Confirm</Button>}
             <Button size="sm" variant="outline" onClick={() => open('extend', r, { days: 30 })}>Extend</Button>
@@ -299,6 +302,9 @@ function ProbationTab({ setNotice }) {
           </div>
         ) },
       ]} />
+      <Modal open={Boolean(report)} onClose={() => setReport(null)} title={report ? `Probation report: ${report.name}` : ''} className="max-w-4xl">
+        {report && <ProbationReport path={`/hr/joining/probation/${report.id}/report`} />}
+      </Modal>
       <Modal open={Boolean(dialog)} onClose={() => !busy && setDialog(null)} title={dialog ? `${TITLES[dialog.kind]}: ${dialog.row.name}` : ''}>
         {dialog && (
           <form onSubmit={submit} className="space-y-4">

@@ -115,3 +115,52 @@ test('library lists are checked', () => {
   assert.equal(readLibraryPart('kpis', [{ name: 'Calls', family: 'counsellor', target: 5, kind: 'sum', per: 'w' }]).value[0].kind, 'sum');
   assert.match(readLibraryPart('bad', []).error, /Unknown/);
 });
+
+// ---------- Probation report ----------
+const { periodAttendance, checkPoints, monthsOf } = require('./probationReport');
+
+test('probation report: attendance of the period', () => {
+  const marks = new Map([
+    ['2026-12-01', { code: 'P', workMinutes: 480 }], ['2026-12-03', { code: 'A', note: 'No call' }], ['2026-12-04', { code: 'H', inTime: '14:10' }],
+    ['2026-12-05', { code: 'L', workMinutes: 420, ruleNote: 'Came 11:20' }], ['2026-12-07', { code: 'V', leaveName: 'Casual leave' }],
+  ]);
+  // 2 Dec 2026 is a Wednesday (weekly off 3); 6 Dec has no mark; 8-10 Dec are after "today".
+  const a = periodAttendance({ from: '2026-12-01', to: '2026-12-10', marks, holidays: new Set(), weeklyOff: 3, today: '2026-12-07' });
+  assert.equal(a.to, '2026-12-07');
+  assert.equal(a.days, 7);
+  assert.deepEqual([a.counts.P, a.counts.L, a.counts.H, a.counts.A, a.counts.V, a.counts.W, a.unmarked], [1, 1, 1, 1, 1, 1, 1]);
+  assert.equal(a.attPct, 70); // (1 + 1 + 0.5 + 1) of 5 marked working days
+  assert.equal(a.punct, 50);
+  assert.equal(a.avgWorkMinutes, 450);
+  assert.deepEqual(a.exceptions.map((e) => `${e.date} ${e.label}`), ['2026-12-03 Absent', '2026-12-04 Half day', '2026-12-05 Short leave', '2026-12-07 Paid leave']);
+  assert.equal(a.exceptions[3].note, 'Casual leave');
+  assert.equal(periodAttendance({ from: '2026-12-01', to: '2026-12-05', today: '2026-12-05', weeklyOff: 3 }).attPct, null);
+});
+
+test('probation report: what to check before confirming', () => {
+  const tones = (points, word) => points.find((p) => p.text.includes(word))?.tone;
+  const good = checkPoints({
+    info: { checkpoints: [{ day: 30, date: '2026-10-01', done: true }] }, reviews: [{ day: 30, rating: 4, recommendation: 'Confirm' }], trp: { decision: 'Select', pct: 82, failed: [] },
+    onboarding: { complete: true, done: 20, total: 20 }, attendance: { attPct: 96, unmarked: 0, counts: { A: 0, H: 0, L: 1, V: 0, U: 0 } }, score: 81, today: '2026-12-15',
+  });
+  assert.ok(good.every((p) => p.tone === 'good'), JSON.stringify(good));
+  const bad = checkPoints({
+    info: { checkpoints: [{ day: 30, date: '2026-10-01', done: false }] }, reviews: [], trp: { decision: '', pct: 50, failed: ['Integrity and honesty'] },
+    onboarding: { complete: false, done: 5, total: 20 }, attendance: { attPct: 60, unmarked: 3, counts: { A: 6, H: 0, L: 0, V: 0, U: 0 } }, score: 55, warnings: 2, pipOpen: true, grievancesOpen: 1, today: '2026-12-15',
+  });
+  assert.equal(tones(bad, 'No probation review'), 'bad');
+  assert.equal(tones(bad, 'day 30 review was due'), 'warn');
+  assert.equal(tones(bad, 'Performance score 55%'), 'bad');
+  assert.equal(tones(bad, 'Attendance 60%'), 'bad');
+  assert.equal(tones(bad, '3 working days are not marked'), 'warn');
+  assert.equal(tones(bad, 'Integrity and honesty'), 'bad');
+  assert.equal(tones(bad, '2 warnings'), 'bad');
+  assert.equal(tones(bad, 'PIP'), 'bad');
+  assert.equal(tones(bad, '15 of 20 items'), 'warn');
+  assert.equal(tones(checkPoints({ today: '2026-12-15' }), 'No performance score'), 'warn');
+});
+
+test('probation report: the months of the period (six at most)', () => {
+  assert.deepEqual(monthsOf('2026-10-20', '2026-12-15'), ['2026-10', '2026-11', '2026-12']);
+  assert.equal(monthsOf('2025-01-01', '2026-12-15').length, 6);
+});
