@@ -167,7 +167,7 @@ export default function Stocks() {
   const [ledger, setLedger] = useState(null);
   const { user } = useAuth();
   // Admin / Manager / Doctor delete an item: it leaves this list, its ledger stays.
-  const canDelete = roleAllowed([ROLES.ADMIN, ROLES.DOCTOR], user);
+  const canDelete = roleAllowed([ROLES.ADMIN, ROLES.DOCTOR, ROLES.MEDICINE_DEPARTMENT], user);
   const load = useCallback(async () => {
     try { const { data } = await api.get('/stocks', { skipCache: true }); setItems(data.items); setCanEditFormula(Boolean(data.canEditFormula)); setError(''); }
     catch (err) { setError(err.response?.data?.message || 'Could not load stocks'); }

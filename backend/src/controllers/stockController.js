@@ -15,8 +15,8 @@ const assertCodeFree = async (code, exceptId = null) => {
 const { hasFormula, formulaSplit } = require('../utils/stockFormula');
 
 const STOCK_ROLES = [ROLES.ADMIN, ROLES.DOCTOR, ROLES.MEDICINE_DEPARTMENT];
-// The formula of a medicine (what it is made of) is the doctor's; the Medicine Department reads it.
-const FORMULA_ROLES = [ROLES.ADMIN, ROLES.DOCTOR];
+// The formula of a medicine (what it is made of): the doctor and the Medicine Department set and remove it.
+const FORMULA_ROLES = [ROLES.ADMIN, ROLES.DOCTOR, ROLES.MEDICINE_DEPARTMENT];
 const KINDS = ['medicine', 'component', 'packing'];
 const fail = (message, statusCode = 400) => { throw Object.assign(new Error(message), { statusCode }); };
 const clean = (v, max = 200) => String(v ?? '').trim().slice(0, max);
@@ -245,9 +245,9 @@ const listLedger = asyncHandler(async (req, res) => {
   res.json({ success: true, rows: rows.map(formatTx) });
 });
 
-// @route DELETE /api/stocks/:id   Admin / Manager / Doctor. The item leaves the Stocks list and the formulation pickers;
+// @route DELETE /api/stocks/:id   Admin / Manager / Doctor / Medicine Department. The item leaves the Stocks list and the formulation pickers;
 // it is kept with its ledger (nothing is erased), so the jobs and records that used it still read it.
-const STOCK_DELETE_ROLES = [ROLES.ADMIN, ROLES.DOCTOR];
+const STOCK_DELETE_ROLES = [ROLES.ADMIN, ROLES.DOCTOR, ROLES.MEDICINE_DEPARTMENT];
 const deleteStock = asyncHandler(async (req, res) => {
   const item = await StockItem.findById(req.params.id);
   if (!item || item.deletedAt) fail('Stock item not found', 404);

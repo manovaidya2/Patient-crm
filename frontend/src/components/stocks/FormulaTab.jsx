@@ -120,7 +120,7 @@ export default function FormulaTab({ items, focusId = '', canEdit, onChanged }) 
                 <h2 className="flex items-center gap-2 text-base font-bold text-charcoal"><FlaskConical size={17} />{medicine.name} <span className="font-mono text-xs font-normal text-charcoal/55">{medicine.code}</span></h2>
                 <p className="text-sm text-charcoal/70">This medicine has no formula. It is drawn on its own: <b>{num(medicine.currentStock)} {medicine.unit}</b> in stock.</p>
                 <p className="text-xs text-charcoal/55">If it is made of components, set its formula once. After that, whenever this medicine is used, the medicine and its components both go down by the formula.</p>
-                {canEdit ? <Button size="sm" onClick={() => setEditing(true)}><Plus size={13} />Set formula</Button> : <p className="text-xs text-charcoal/50">The doctor or the admin sets the formula.</p>}
+                {canEdit ? <Button size="sm" onClick={() => setEditing(true)}><Plus size={13} />Set formula</Button> : <p className="text-xs text-charcoal/50">The doctor, the Medicine Department or the admin sets the formula.</p>}
               </div>
             ) : (
               <>
