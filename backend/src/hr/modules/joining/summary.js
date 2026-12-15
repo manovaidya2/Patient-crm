@@ -162,4 +162,21 @@ const analytics = async () => {
   return { trpDecided: decided.length, trpSelectionRate: decided.length ? Math.round((selected / decided.length) * 100) : null };
 };
 
-module.exports = { journey, approvals, inbox, forEmployee, today, analytics };
+// Sidebar count of the HR login on Onboarding & TRP: people on probation, and people who joined but whose login is
+// not made yet (only jobs that have a login). Someone who is both is counted once.
+const navCounts = async (args) => {
+  const HrEmployee = require('../../models/HrEmployee');
+  const { ROLE_FAMILIES } = require('../../constants');
+  const { settings } = await argsOf(args);
+  const withLogin = ROLE_FAMILIES.filter((f) => f.login).map((f) => f.key);
+  const [{ all, byProfile }, loginless] = await Promise.all([
+    peopleIndex(settings),
+    HrEmployee.find({ user: null, status: { $ne: 'exited' }, roleFamily: { $in: withLogin }, 'loginRequest.state': { $ne: 'dismissed' } }).select('_id').lean(),
+  ]);
+  const probation = all.filter((p) => p.profileId && notExited(p) && p.status === 'probation').map((p) => String(p.profileId));
+  const noLogin = loginless.map((e) => String(e._id)).filter((id) => notExited(byProfile.get(id)));
+  const parts = [probation.length && `${probation.length} on probation`, noLogin.length && `${noLogin.length} joined, login not made`].filter(Boolean);
+  return { onboarding: { n: new Set([...probation, ...noLogin]).size, hint: parts.join(' · ') } };
+};
+
+module.exports = { navCounts, journey, approvals, inbox, forEmployee, today, analytics };

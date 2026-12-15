@@ -10,6 +10,7 @@ import { HR_HOME } from './constants.js';
 
 // ---- the sidebar counts: one request shared by every badge ----
 let counts = {};
+let hints = {}; // what a count is made of, by page address (shown when the badge is pointed at)
 let lastAt = 0;
 let inFlight = null;
 let timer = null;
@@ -22,7 +23,11 @@ export const refreshHrNavCounts = () => {
   lastAt = Date.now();
   inFlight = api.get('/hr/nav-counts', { skipCache: true })
     // The server answers by page name ('approvals', 'my-day' ...); the menu is keyed by page address.
-    .then(({ data }) => { counts = Object.fromEntries(Object.entries(data.counts || {}).map(([page, n]) => [`${HR_HOME}/${page}`, Number(n) || 0])); publish(); })
+    .then(({ data }) => {
+      counts = Object.fromEntries(Object.entries(data.counts || {}).map(([page, n]) => [`${HR_HOME}/${page}`, Number(n) || 0]));
+      hints = Object.fromEntries(Object.entries(data.hints || {}).map(([page, text]) => [`${HR_HOME}/${page}`, String(text || '')]));
+      publish();
+    })
     .catch(() => { /* the counts are optional */ })
     .finally(() => { inFlight = null; });
   return inFlight;
@@ -42,6 +47,8 @@ const stop = () => {
   window.clearInterval(timer); timer = null; counts = {};
 };
 window.addEventListener('crm:logout', () => { listening = false; if (timer) window.clearInterval(timer); timer = null; counts = {}; lastAt = 0; });
+
+export const hrNavHint = (to) => hints[to] || '';
 
 // { '/admin/hr/approvals': 3, ... } for the signed-in login.
 export function useHrNavCounts() {

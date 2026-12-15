@@ -132,6 +132,8 @@ const scheduleInterview = asyncHandler(async (req, res) => {
   const { value, error } = readSchedule(req.body);
   if (error) return fail(res, 400, error);
   if (value.date < today()) return fail(res, 400, 'The interview date cannot be in the past');
+  const planned = await HrInterview.findOne({ candidate: candidate._id, round: value.round, status: { $in: OPEN_STATUSES }, scorecard: null }).select('date time').lean();
+  if (planned) return fail(res, 400, `${value.round} is already planned for ${candidate.name} on ${plannedText(planned)}. Change that interview (or conduct it now) instead of adding a second one.`);
   const iv = await HrInterview.create({ ...value, candidate: candidate._id, candidateName: candidate.name, status: 'Scheduled', createdByName: req.user.name || '', updatedByName: req.user.name || '' });
   logActivity(req, { area: 'interviews', action: 'Interview scheduled', text: `${value.round} for ${candidate.name} on ${value.date}${value.time ? ` at ${value.time}` : ''} with ${value.interviewerName}`, refType: 'candidate', refId: candidate._id });
   res.status(201).json({ success: true, interview: viewInterview(iv) });
@@ -164,13 +166,50 @@ const updateInterview = asyncHandler(async (req, res) => {
   res.json({ success: true, interview: viewInterview(iv) });
 });
 
+// ---- one round, one interview ----
+// A round that is already on the calendar is held in that same interview, also when the candidate comes before the
+// day: the interview takes the real date and time, and its note keeps when it was planned for.
+const OPEN_STATUSES = ['Scheduled', 'Rescheduled'];
+const plannedText = (iv) => `${iv.date}${iv.time ? ` ${iv.time}` : ''}`;
+const heldNow = (iv) => {
+  const day = today();
+  if (iv.date === day) return false;
+  const planned = plannedText(iv);
+  iv.note = [iv.note, `Held on ${day}; it was planned for ${planned}`].filter(Boolean).join(' · ').slice(0, 500);
+  iv.date = day;
+  iv.time = nowClock();
+  return true;
+};
+// A planned interview of a round that was then held in another interview (put on the calendar first, held after) no
+// longer waits: it is closed, so the round is counted once. A round planned again AFTER it was held stays.
+const closeSuperseded = async (candidateId) => {
+  const list = await HrInterview.find({ candidate: candidateId }).select('round status scorecard createdAt date').lean();
+  const done = list.filter((iv) => iv.status === 'Done');
+  const stale = list.filter((iv) => OPEN_STATUSES.includes(iv.status) && !iv.scorecard && done.some((d) => d.round === iv.round && new Date(d.createdAt) > new Date(iv.createdAt)));
+  for (const iv of stale) {
+    const held = done.filter((d) => d.round === iv.round).sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
+    await HrInterview.updateOne({ _id: iv._id, status: { $in: OPEN_STATUSES }, scorecard: null }, { $set: { status: 'Cancelled', note: `Closed: this round was held on ${held.date}` } });
+  }
+  return stale.length;
+};
+
 // @route POST /api/hr/interviews/start   { candidate, round, interviewerName, interviewerId }  An interview now, then Conduct.
+// If this round is already planned for the candidate, that interview is used (no second one is made).
 const startInterview = asyncHandler(async (req, res) => {
   const candidate = await findCandidate(req.body?.candidate);
   if (!candidate) return fail(res, 400, 'Choose the candidate');
   if (CLOSED_STAGES.includes(candidate.stage)) return fail(res, 400, `${candidate.name} is ${candidate.stage}. Interviews are only for active candidates.`);
   const { value, error } = readSchedule({ ...req.body, date: today(), time: nowClock(), mode: req.body?.mode || 'In person' });
   if (error) return fail(res, 400, error);
+  const planned = await HrInterview.findOne({ candidate: candidate._id, round: value.round, status: { $in: OPEN_STATUSES }, scorecard: null }).sort({ date: 1, time: 1 });
+  if (planned) {
+    const was = plannedText(planned);
+    const early = heldNow(planned);
+    planned.set({ interviewerName: value.interviewerName || planned.interviewerName, interviewerId: value.interviewerId || planned.interviewerId, status: 'Scheduled', updatedByName: req.user.name || '' });
+    await planned.save();
+    logActivity(req, { area: 'interviews', action: 'Interview started', text: `${value.round} with ${candidate.name} (${planned.interviewerName})${early ? `, planned for ${was}` : ''}`, refType: 'candidate', refId: candidate._id });
+    return res.json({ success: true, interview: viewInterview(planned), reused: true, plannedFor: early ? was : '' });
+  }
   const iv = await HrInterview.create({ ...value, candidate: candidate._id, candidateName: candidate.name, status: 'Scheduled', note: 'Started from the interview tool', createdByName: req.user.name || '', updatedByName: req.user.name || '' });
   logActivity(req, { area: 'interviews', action: 'Interview started', text: `${value.round} with ${candidate.name} (${value.interviewerName})`, refType: 'candidate', refId: candidate._id });
   res.status(201).json({ success: true, interview: viewInterview(iv) });
@@ -196,6 +235,8 @@ const getConduct = asyncHandler(async (req, res) => {
     scorecard: own ? viewScorecard(own, { withAnswers: true }) : null,
     rules: rulesView(settings),
     canConduct: ['Scheduled', 'Rescheduled'].includes(iv.status) && !own,
+    // Held before (or after) the planned day: it is saved in this same interview, with today's date.
+    plannedFor: ['Scheduled', 'Rescheduled'].includes(iv.status) && !own && iv.date !== today() ? plannedText(iv) : '',
   });
 });
 
@@ -248,8 +289,10 @@ const saveConduct = asyncHandler(async (req, res) => {
     applied: Boolean(target), stageBefore: candidate.stage, stageAfter: target || candidate.stage,
     interviewerName: iv.interviewerName, date: today(), by: req.user._id, byName: req.user.name || '',
   });
+  heldNow(iv);
   iv.set({ status: 'Done', scorecard: card._id, updatedByName: req.user.name || '' });
   await iv.save();
+  await closeSuperseded(candidate._id);
   if (target && target !== candidate.stage) {
     // Rejected / on hold after an interview: the round, the score and the decision are kept as the reason.
     const why = target === 'Rejected' ? 'Did not clear the interview' : target === 'Hold' ? 'Second opinion needed' : '';
@@ -331,6 +374,8 @@ const getReport = asyncHandler(async (req, res) => {
 const forCandidate = asyncHandler(async (req, res) => {
   const candidate = await findCandidate(req.params.id);
   if (!candidate) return fail(res, 404, 'This candidate was not found');
+  // Tidies a round that was planned and then held in a second interview (before one round = one interview).
+  await closeSuperseded(candidate._id);
   const [settings, banks, interviews, cards, offers] = await Promise.all([
     loadSettings(), loadBanks(),
     HrInterview.find({ candidate: candidate._id }).sort({ date: -1, time: -1 }).lean(),
@@ -345,7 +390,7 @@ const forCandidate = asyncHandler(async (req, res) => {
     scorecards: [...cards].reverse().map((card) => ({ ...viewScorecard(card), recommendation: card.decision || null })),
     score: (() => { const total = totalFor(candidate, cards, banks, settings); return total ? { ...total, cPct: total.commonPct, rPct: total.rolePct } : null; })(),
     nextRound: roundForStage(candidate.stage),
-    offers: offers.map((o) => ({ id: String(o._id), role: o.role, ctc: o.ctc, joiningDate: o.joiningDate, offerDate: o.offerDate, status: o.status, referencesChecked: o.referencesChecked, employeeId: o.employee ? String(o.employee) : '' })),
+    offers: offers.map((o) => ({ id: String(o._id), role: o.role, ctc: o.ctc, joiningDate: o.joiningDate, offerDate: o.offerDate, status: o.status, referencesChecked: o.referencesChecked, notes: o.notes || '', employeeId: o.employee ? String(o.employee) : '' })),
     rules: rulesView(settings),
   });
 });

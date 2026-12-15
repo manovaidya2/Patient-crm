@@ -12,6 +12,12 @@ const core = require('./controllers/coreController');
 const router = express.Router();
 // Every staff member's own Start / End of the day (any logged-in login of a connected system; not the HR pages).
 router.use('/self', protect, require('./modules/attendance/selfRoutes'));
+// Login requests are answered where a system's logins are made, so Operation's Admin reaches them too (each route
+// checks who may make which login).
+const loginRequests = require('./controllers/loginRequestController');
+router.get('/login-requests', protect, loginRequests.listRequests);
+router.post('/login-requests/:id/create', protect, loginRequests.createLogin);
+router.post('/login-requests/:id/dismiss', protect, loginRequests.dismissRequest);
 router.use(protect, hrAccess);
 
 router.get('/me', me);

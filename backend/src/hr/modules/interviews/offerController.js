@@ -94,7 +94,7 @@ const listOffers = asyncHandler(async (req, res) => {
     };
   }).sort((a, b) => FINAL_STAGES.indexOf(b.stage) - FINAL_STAGES.indexOf(a.stage) || a.name.localeCompare(b.name));
 
-  const employees = await HrEmployee.find({ _id: { $in: offers.map((o) => o.employee).filter(Boolean) } }).select('code user').lean();
+  const employees = await HrEmployee.find({ _id: { $in: offers.map((o) => o.employee).filter(Boolean) } }).select('code user status loginRequest').lean();
   const employeeOf = new Map(employees.map((e) => [String(e._id), e]));
   res.json({
     success: true,
@@ -103,7 +103,10 @@ const listOffers = asyncHandler(async (req, res) => {
     finalDecisions,
     joining: offers.filter((o) => o.status === 'Accepted').map((o) => {
       const e = o.employee ? employeeOf.get(String(o.employee)) : null;
-      return { ...viewOffer(o, byId.get(String(o.candidate))), employee: e ? { id: e.user ? String(e.user) : String(e._id), code: e.code || '', hasLogin: Boolean(e.user) } : null };
+      const view = viewOffer(o, byId.get(String(o.candidate)));
+      // Joined, login not made yet: where the request waits.
+      const waitsAt = e && !e.user && e.status !== 'exited' && e.loginRequest?.state !== 'dismissed' && view.login ? (view.login.system === 'hr' ? 'HR > Roles & Access' : 'Operation > Team Members') : '';
+      return { ...view, employee: e ? { id: e.user ? String(e.user) : String(e._id), code: e.code || '', hasLogin: Boolean(e.user), loginWaitsAt: waitsAt } : null };
     }),
     candidates: candidates.filter((c) => !CLOSED_STAGES.includes(c.stage)).map(viewCandidate).sort((a, b) => a.name.localeCompare(b.name)),
     statuses: OFFER_STATUSES, references: REFERENCES,
@@ -239,6 +242,8 @@ const hireFromOffer = asyncHandler(async (req, res) => {
       _id: employeeId, user: null, system: systemOfFamily(family), name: candidate.name, email: login?.email || candidate.email || '', phone,
       roleFamily: family, department, designation, employmentType: 'full_time', status: 'probation', joiningDate,
       pay: splitPay(offer.ctc), candidate: candidate._id, offer: offer._id,
+      // No login made here: it is asked from where this system's logins are made (Team Members / Roles & Access).
+      ...(loginOf(family) && !login ? { loginRequest: { state: 'pending', at: new Date(), byName: req.user.name || '' } } : {}),
       documents: candidate.resume ? [{ name: 'Resume', status: 'received', file: candidate.resume, fileName: candidate.resumeName || 'Resume', at: new Date(), byName: req.user.name || '' }] : [],
       notes: `From candidate ${candidate.name} (${candidate.source || 'source not noted'}).`,
       createdBy: req.user._id, createdByName: req.user.name || '', updatedByName: req.user.name || '',
@@ -274,15 +279,19 @@ const hireFromOffer = asyncHandler(async (req, res) => {
       loginResult = { created: true, email: login.email, roleLabel: login.label, system: login.system };
     } catch (error) {
       loginResult = { created: false, message: error?.code === 11000 ? 'A login with this email already exists' : 'The login could not be created. Create it from its system.' };
+      await HrEmployee.updateOne({ _id: profile._id }, { $set: { loginRequest: { state: 'pending', at: new Date(), byName: req.user.name || '' } } });
     }
   }
+  // Where the login will be made, when it was not made here.
+  const wanted = loginOf(family);
+  const loginRequested = wanted && !loginResult?.created ? { roleLabel: wanted.label, where: wanted.system === 'hr' ? 'HR > Roles & Access' : 'Operation > Team Members' } : null;
 
   logActivity(req, {
     area: 'offers', action: 'Employee created',
     text: `${candidate.name} joined as ${designation} (${department}) on ${joiningDate}, code ${profile.code}${requestNote}${loginResult?.created ? `; ${loginResult.roleLabel} login created` : ''}`,
     refType: 'employee', refId: profile._id,
   });
-  res.status(201).json({ success: true, employee: { id: profile.user ? String(profile.user) : String(profile._id), profileId: String(profile._id), code: profile.code, name: profile.name }, login: loginResult });
+  res.status(201).json({ success: true, employee: { id: profile.user ? String(profile.user) : String(profile._id), profileId: String(profile._id), code: profile.code, name: profile.name }, login: loginResult, loginRequested });
 });
 
 module.exports = { listOffers, createOffer, updateOffer, hireFromOffer, splitPay, loginOf, systemOfFamily };

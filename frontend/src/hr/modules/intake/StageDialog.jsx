@@ -15,9 +15,10 @@ const roundOf = (stage) => (INTERVIEW_ROUNDS.includes(stage) ? stage : stage ===
 
 // Every stage change that needs a word from HR: the reason (and round) is kept on the candidate's history, and a
 // candidate who leaves has their open interviews cancelled and open offers withdrawn by the server.
-export default function StageDialog({ kind, candidate, meta, onClose, onSaved }) {
+// preset: { round, reason } already known (e.g. rejected after Round 1: that round, "Did not clear the interview").
+export default function StageDialog({ kind, candidate, meta, preset = {}, onClose, onSaved }) {
   const reasons = kind === 'reject' ? meta?.rejectReasons : kind === 'drop' ? meta?.dropReasons : kind === 'hold' ? meta?.holdReasons : [];
-  const [form, setForm] = useState({ reason: '', round: roundOf(candidate.stage), note: '', to: 'Contacted', followUp: '' });
+  const [form, setForm] = useState({ reason: (reasons || []).includes(preset.reason) ? preset.reason : '', round: ROUNDS.includes(preset.round) ? preset.round : roundOf(candidate.stage), note: '', to: 'Contacted', followUp: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const set = (key) => (event) => setForm((prev) => ({ ...prev, [key]: event.target.value }));

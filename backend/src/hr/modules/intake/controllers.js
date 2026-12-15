@@ -233,24 +233,43 @@ const linkRequest = async (value, current = null) => {
   }
   return { request };
 };
+// The posts of one job that are still running: by its request, or (not linked to a request) by its role.
+const escapeRegex = (text) => String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const sameJob = (value) => ({ status: { $ne: 'Closed' }, ...(value.request ? { request: value.request } : { request: null, role: new RegExp(`^${escapeRegex(value.role)}$`, 'i') }) });
 // @route POST /api/hr/intake/posts
+//   One job can go on several channels at once: { request, role, postedOn, status, channels: [{ channel, cost, link,
+//   applicants, shortlisted, hired }] } saves one post per channel (each channel keeps its own cost, link, numbers and
+//   applicants). The old single form ({ channel, cost, link ... }) still works.
 const createPost = asyncHandler(async (req, res) => {
   const body = { ...req.body };
   if (!body.role && body.request && valid(body.request)) body.role = (await HrRequest.findById(body.request).select('role').lean())?.role || '';
-  const { value, error } = R.readPost(body, { creating: true });
-  if (error) return fail(res, 400, error);
-  const linked = await linkRequest(value);
+  const several = Array.isArray(body.channels) && body.channels.length > 0;
+  const entries = several ? body.channels : [body];
+  if (entries.length > CHANNELS.length) return fail(res, 400, 'Too many channels');
+  const values = [];
+  for (const entry of entries) {
+    const e = typeof entry === 'string' ? { channel: entry } : entry || {};
+    const { value, error } = R.readPost({ request: body.request, role: body.role, postedOn: body.postedOn, status: body.status, channel: e.channel, cost: e.cost, link: e.link, applicants: e.applicants, shortlisted: e.shortlisted, hired: e.hired }, { creating: true });
+    if (error) return fail(res, 400, several && CHANNELS.includes(e.channel) ? `${e.channel}: ${error}` : error);
+    if (values.some((v) => v.channel === value.channel)) return fail(res, 400, `${value.channel} is chosen twice`);
+    values.push(value);
+  }
+  const linked = await linkRequest(values[0]);
   if (linked.error) return fail(res, 400, linked.error);
-  const status = value.status || 'Live';
-  const doc = await HrJobPost.create({ ...value, status, postedOn: value.postedOn || today(), createdByName: by(req), updatedByName: by(req) });
+  // The same job is not posted twice on one channel while that post is running (edit that post instead).
+  const running = await HrJobPost.find({ ...sameJob(values[0]), channel: { $in: values.map((v) => v.channel) } }).select('channel').lean();
+  if (running.length) return fail(res, 400, `This job is already posted on ${[...new Set(running.map((p) => p.channel))].join(', ')}. Edit that post, or close it first.`);
+  const status = values[0].status || 'Live';
+  const docs = await HrJobPost.create(values.map((value) => ({ ...value, status, postedOn: value.postedOn || today(), createdByName: by(req), updatedByName: by(req) })));
   let opened = false;
   if (linked.request && status === 'Live' && linked.request.status === 'Approved') {
     linked.request.set({ status: 'Open', updatedByName: by(req) });
     await linked.request.save();
     opened = true;
   }
-  logActivity(req, { area: 'posts', action: 'Job posted', text: `${doc.role} posted on ${doc.channel}${opened ? ' (request opened)' : ''}`, refType: 'post', refId: doc._id });
-  res.status(201).json({ success: true, post: formatPost(doc.toObject()), requestOpened: opened });
+  logActivity(req, { area: 'posts', action: 'Job posted', text: `${docs[0].role} posted on ${docs.map((d) => d.channel).join(', ')}${opened ? ' (request opened)' : ''}`, refType: 'post', refId: docs[0]._id });
+  const posts = docs.map((doc) => formatPost(doc.toObject()));
+  res.status(201).json({ success: true, post: posts[0], posts, requestOpened: opened });
 });
 // @route PATCH /api/hr/intake/posts/:id
 const updatePost = asyncHandler(async (req, res) => {

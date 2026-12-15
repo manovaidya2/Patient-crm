@@ -89,4 +89,17 @@ const analytics = async ({ today: day = todayOf() } = {}) => {
   };
 };
 
-module.exports = { journey, approvals, inbox, forEmployee, today, analytics };
+// Sidebar count of the HR login on Final Round & Offers: candidates in the final round, and candidates at the offer
+// (offer being written, sent, or accepted with the joining still to happen).
+const navCounts = async () => {
+  const HrCandidate = require('../../models/HrCandidate');
+  const [finalRound, atOffer, toJoin] = await Promise.all([
+    HrCandidate.countDocuments({ stage: 'Final round' }),
+    HrCandidate.countDocuments({ stage: 'Offer' }),
+    HrOffer.countDocuments({ status: 'Accepted', employee: null }),
+  ]);
+  const parts = [finalRound && `${finalRound} in the final round`, atOffer - toJoin > 0 && `${atOffer - toJoin} at the offer`, toJoin && `${toJoin} accepted, joining still to happen`].filter(Boolean);
+  return { offers: { n: finalRound + Math.max(atOffer, toJoin), hint: parts.join(' · ') } };
+};
+
+module.exports = { navCounts, journey, approvals, inbox, forEmployee, today, analytics };

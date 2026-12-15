@@ -31,7 +31,9 @@ const inbox = asyncHandler(async (req, res) => {
 // @route GET /api/hr/nav-counts   The orange counts of the HR menu: what waits for THIS login, by page.
 //   HR Admin / Super Admin: { approvals } = everything waiting for their approval (every module).
 //   HR login: { 'my-requests': sent back or rejected by the HR Admin, 'my-day': open assigned tasks, attendance: leave requests waiting,
-//               exits: resignations to acknowledge, grievances: open cases }.
+//               exits: resignations to acknowledge, grievances: open cases, offers: candidates in the final round or at
+//               the offer, onboarding: people on probation or joined without a login }.
+// A module gives a number, or { n, hint } when the count is made of parts (the hint shows on the badge).
 // The admin count needs every module's approval list, so it is kept until something in HR changes (live.stamp),
 // at most 30 seconds.
 let kept = { stamp: -1, at: 0, value: 0 };
@@ -39,15 +41,21 @@ const navCounts = asyncHandler(async (req, res) => {
   const admin = isHrAdminLevel(req.hr.level);
   const args = { today: today(), settings: await loadSettings(), level: req.hr.level, userId: String(req.user._id) };
   let counts = {};
+  const hints = {};
   if (admin) {
     if (kept.stamp !== live.stamp() || Date.now() - kept.at > 30000) kept = { stamp: live.stamp(), at: Date.now(), value: (await collect('approvals', args, [])).flat().length };
     counts = { approvals: kept.value };
   } else {
     const [byPage, back] = await Promise.all([collect('navCounts', args, {}), collect('returned', args, [])]);
     // My Requests: what the HR Admin sent back for changes or rejected.
-    counts = Object.assign({ 'my-requests': back.flat().length }, ...byPage);
+    counts = { 'my-requests': back.flat().length };
+    Object.entries(Object.assign({}, ...byPage)).forEach(([page, value]) => {
+      const n = Number(value && typeof value === 'object' ? value.n : value) || 0;
+      counts[page] = n;
+      if (n > 0 && value && typeof value === 'object' && value.hint) hints[page] = value.hint;
+    });
   }
-  res.json({ success: true, side: admin ? 'admin' : 'hr', counts: Object.fromEntries(Object.entries(counts).filter(([, n]) => Number(n) > 0)) });
+  res.json({ success: true, side: admin ? 'admin' : 'hr', counts: Object.fromEntries(Object.entries(counts).filter(([, n]) => Number(n) > 0)), hints });
 });
 
 // @route GET /api/hr/my-requests   HR's side of the approvals: what came back from the HR Admin (changes asked,

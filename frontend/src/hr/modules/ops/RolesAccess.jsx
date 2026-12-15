@@ -8,6 +8,7 @@ import { HR_ROLES, HR_ROLE_LABELS, formatDay } from '../../constants.js';
 import { errorText } from '../../useHr.js';
 import { Avatar, Empty, Field, Loading, Notice, PageHeader, Panel, inputClass } from '../../components/HrUi.jsx';
 import AccessTables from './AccessTables.jsx';
+import LoginRequests from '../../components/LoginRequests.jsx';
 
 // Who is above whom. `level` matches GET /hr/team (owner = Super Admin, admin = HR Admin, staff = HR).
 const LADDER = [
@@ -50,6 +51,7 @@ export default function RolesAccess() {
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState(null); // add / edit a login
   const [reset, setReset] = useState(null); // { login, password }
+  const [tick, setTick] = useState(0); // read the team again (a login was made from a request)
 
   useEffect(() => {
     let live = true;
@@ -57,7 +59,7 @@ export default function RolesAccess() {
       .then(({ data: body }) => { if (live) setData(body); })
       .catch((err) => { if (live) setLoadError(errorText(err, 'The HR team could not be loaded. Check the connection and reload.')); });
     return () => { live = false; };
-  }, []);
+  }, [tick]);
 
   const run = async (request, done) => {
     setBusy(true); setError('');
@@ -99,6 +101,8 @@ export default function RolesAccess() {
 
       {notice && <Notice tone="good">{notice}</Notice>}
       {error && !form && !reset && <Notice tone="error">{error}</Notice>}
+      {/* People hired for an HR job who still need their HR login. */}
+      <LoginRequests system="hr" onCreated={() => setTick((n) => n + 1)} />
       {level === 'owner' && admins.length === 0 && <Notice tone="warn">There is no HR Admin yet. Add a login with the role "HR Admin" to hand the HR system to someone; you stay above them.</Notice>}
 
       <ol className="grid gap-3 md:grid-cols-3">

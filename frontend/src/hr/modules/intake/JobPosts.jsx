@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Copy, ExternalLink, Megaphone, Pencil, Plus, UserPlus, Users } from 'lucide-react';
 import api from '../../../api/axios.js';
@@ -16,7 +16,17 @@ function PostsTab({ data, meta, reload, setNotice }) {
   const [params] = useSearchParams();
   const [form, setForm] = useState(params.get('new') === '1' ? { prefill: { request: params.get('request') || '' } } : null);
   const [jdText, setJdText] = useState(null);
-  const live = data.posts.filter((p) => p.status !== 'Closed');
+  // One job (a request, or a role with no request) with every channel it is running on.
+  const jobs = useMemo(() => {
+    const map = new Map();
+    data.posts.filter((p) => p.status !== 'Closed').forEach((p) => {
+      const key = p.request || `role:${p.role.toLowerCase()}`;
+      if (!map.has(key)) map.set(key, { key, role: p.requestRole || p.role, request: p.request, requestStatus: p.requestStatus, posts: [] });
+      map.get(key).posts.push(p);
+    });
+    return [...map.values()];
+  }, [data.posts]);
+  const sum = (posts, pick) => posts.reduce((total, p) => total + (pick(p) || 0), 0);
   // "Post text": the JD of this role (or of its request's family) as a job post.
   const postText = async (post) => {
     try {
@@ -40,41 +50,51 @@ function PostsTab({ data, meta, reload, setNotice }) {
     { key: 'status', label: 'Status', render: (p) => <PostPill status={p.status} /> },
     { key: 'link', label: 'Link', render: (p) => (p.link ? <a href={p.link} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="inline-flex items-center gap-1 font-semibold text-sage">Open<ExternalLink size={12} /></a> : '') },
   ];
+  // The table keeps one row per channel, with the channels of one job together.
+  const rows = [...data.posts].sort((a, b) => (a.request || a.role).localeCompare(b.request || b.role) || a.channel.localeCompare(b.channel));
   return (
     <div className="space-y-5">
-      <Notice>Post each open role on several channels, record the cost, and see which channel brings candidates who actually join.</Notice>
-      {live.length > 0 && (
-        <Panel title="Live posts and their applicants" hint="Applicants are linked to the post they came from.">
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {live.map((p) => (
-              <article key={p.id} className="flex flex-col gap-2.5 rounded-xl border border-[#F0E8D8] bg-offwhite-100/50 p-3.5">
+      <Notice>Post each open role on several channels at once (choose them all in the form), record the cost of each, and see which channel brings candidates who actually join.</Notice>
+      {jobs.length > 0 && (
+        <Panel title="Live posts and their applicants" hint="One card per job, with every channel it is posted on. Applicants are linked to the channel they came from.">
+          <div className="grid gap-3 lg:grid-cols-2">
+            {jobs.map((job) => (
+              <article key={job.key} className="flex flex-col gap-3 rounded-xl border border-[#F0E8D8] bg-offwhite-100/50 p-3.5">
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0"><p className="font-bold text-charcoal">{p.role}</p>
-                    <p className="text-xs text-charcoal/60">{p.channel} · posted {formatDay(p.postedOn) || '—'}{p.requestStatus ? ` · request ${p.requestStatus}` : ''}</p></div>
-                  <PostPill status={p.status} />
+                  <div className="min-w-0"><p className="font-bold text-charcoal">{job.role}</p>
+                    <p className="text-xs text-charcoal/60">{job.posts.length} {job.posts.length === 1 ? 'channel' : 'channels'}{job.requestStatus ? ` · request ${job.requestStatus}` : ''}</p></div>
+                  <Button size="sm" variant="outline" onClick={() => setForm({ prefill: { request: job.request, role: job.posts[0].role }, adding: true })}><Plus size={13} />Add channel</Button>
                 </div>
                 <div className="flex flex-wrap gap-x-3 gap-y-1">
-                  <Mini label="Applicants" value={p.linked.applicants} />
-                  <Mini label="Interviewed" value={p.linked.interviewed} />
-                  <Mini label="Joined" value={p.linked.joined} />
-                  <Mini label="Cost" value={money(p.cost)} />
+                  <Mini label="Applicants" value={sum(job.posts, (p) => p.linked.applicants)} />
+                  <Mini label="Interviewed" value={sum(job.posts, (p) => p.linked.interviewed)} />
+                  <Mini label="Joined" value={sum(job.posts, (p) => p.linked.joined)} />
+                  <Mini label="Total cost" value={money(sum(job.posts, (p) => p.cost))} />
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  <Link to={`${HR_PAGES.candidates}?new=1&post=${p.id}`}><Button size="sm"><UserPlus size={13} />Add applicant</Button></Link>
-                  {p.linked.applicants > 0 && <Link to={`${HR_PAGES.candidates}?tab=all&post=${p.id}`}><Button size="sm" variant="outline"><Users size={13} />View ({p.linked.applicants})</Button></Link>}
-                  <Button size="sm" variant="ghost" onClick={() => postText(p)}><Copy size={13} />Post text</Button>
-                  <Button size="sm" variant="ghost" onClick={() => setForm({ post: p })}><Pencil size={13} />Edit</Button>
-                </div>
+                <ul className="divide-y divide-[#F0E8D8] rounded-lg border border-[#F0E8D8] bg-white">
+                  {job.posts.map((p) => (
+                    <li key={p.id} className="space-y-1.5 px-3 py-2.5">
+                      <p className="flex flex-wrap items-center gap-2"><span className="text-sm font-bold text-charcoal">{p.channel}</span><PostPill status={p.status} /><span className="text-xs text-charcoal/55">posted {formatDay(p.postedOn) || '—'}</span>{p.link && <a href={p.link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-sage hover:underline">Open post<ExternalLink size={11} /></a>}</p>
+                      <p className="flex flex-wrap gap-x-3 gap-y-1"><Mini label="Applicants" value={p.linked.applicants} /><Mini label="Interviewed" value={p.linked.interviewed} /><Mini label="Joined" value={p.linked.joined} /><Mini label="Cost" value={money(p.cost)} /></p>
+                      <p className="flex flex-wrap gap-1.5">
+                        <Link to={`${HR_PAGES.candidates}?new=1&post=${p.id}`}><Button size="sm" variant="outline"><UserPlus size={13} />Add applicant</Button></Link>
+                        {p.linked.applicants > 0 && <Link to={`${HR_PAGES.candidates}?tab=all&post=${p.id}`}><Button size="sm" variant="ghost"><Users size={13} />View ({p.linked.applicants})</Button></Link>}
+                        <Button size="sm" variant="ghost" onClick={() => setForm({ post: p })}><Pencil size={13} />Edit</Button>
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+                <div><Button size="sm" variant="ghost" onClick={() => postText(job.posts[0])}><Copy size={13} />Copy post text</Button></div>
               </article>
             ))}
           </div>
         </Panel>
       )}
       <Panel title="Job posts and sourcing" action={<Button size="sm" onClick={() => setForm({ prefill: {} })}><Plus size={14} />Add job post</Button>}>
-        <DataTable columns={columns} rows={data.posts} onRowClick={(p) => setForm({ post: p })} empty="No job posts yet. Post an approved request." />
+        <DataTable columns={columns} rows={rows} onRowClick={(p) => setForm({ post: p })} empty="No job posts yet. Post an approved request." />
       </Panel>
-      {form && <PostForm post={form.post} prefill={form.prefill} meta={meta} onClose={() => setForm(null)}
-        onSaved={(body) => { setForm(null); setNotice({ tone: 'good', text: form.post ? 'Job post saved.' : `Job posted.${body?.requestOpened ? ' The request is now Open.' : ''} Add applicants as they come in.` }); reload(); }} />}
+      {form && <PostForm post={form.post} prefill={form.prefill} posts={data.posts} meta={meta} onClose={() => setForm(null)}
+        onSaved={(body) => { setForm(null); setNotice({ tone: 'good', text: form.post ? 'Job post saved.' : `Job posted on ${(body?.posts || []).map((p) => p.channel).join(', ') || 'the channel'}.${body?.requestOpened ? ' The request is now Open.' : ''} Add applicants as they come in.` }); reload(); }} />}
       {jdText && <Panel title="Job post text" hint="Copying did not work in this browser: select the text and copy it." action={<Button size="sm" variant="ghost" onClick={() => setJdText(null)}>Close</Button>}><pre className="whitespace-pre-wrap rounded-lg bg-offwhite-100 p-3 text-[13px] leading-relaxed text-charcoal">{jdText}</pre></Panel>}
     </div>
   );

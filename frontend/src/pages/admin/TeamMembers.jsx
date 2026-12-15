@@ -13,6 +13,7 @@ import Toast from '../../components/ui/Toast.jsx';
 import { useToast } from '../../components/useToast.js';
 import { CREATABLE_ROLES, RETIRED_ROLES, ROLE_LABELS, ROLES } from '../../constants/roles.js';
 import { Users as PageTitleIcon } from 'lucide-react';
+import LoginRequests from '../../hr/components/LoginRequests.jsx';
 
 const emptyForm = { name: '', email: '', password: '', role: '', phone: '' };
 
@@ -221,6 +222,9 @@ const TeamMembers = () => {
           <Plus size={16} /> Add Team Member
         </Button>
       </div>
+
+      {/* People HR hired who still need a login (HR system). */}
+      <LoginRequests system="operation" onCreated={fetchUsers} className="mt-6" />
 
       <Card className="mt-6">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">

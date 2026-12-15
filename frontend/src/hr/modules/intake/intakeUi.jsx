@@ -177,7 +177,11 @@ export function JdForm({ jd, onClose, onSaved }) {
 }
 
 // ---------- job post ----------
-export function PostForm({ post, meta, prefill = {}, onClose, onSaved }) {
+// What one channel of a job post keeps for itself.
+const CHANNEL_START = { cost: '', link: '', applicants: '', shortlisted: '', hired: '' };
+// A new job post goes on one or several channels at once (one post is saved per channel, so each channel keeps its
+// own cost, link, numbers and applicants). An existing post is one channel: it is edited alone.
+export function PostForm({ post, meta, posts = [], prefill = {}, onClose, onSaved }) {
   const editing = Boolean(post?.id);
   const start = {
     request: post?.request || prefill.request || '', role: post?.role || prefill.role || '', channel: post?.channel || prefill.channel || 'Naukri', postedOn: post?.postedOn || todayDay(),
@@ -185,6 +189,10 @@ export function PostForm({ post, meta, prefill = {}, onClose, onSaved }) {
     status: post?.status || 'Live', link: post?.link || '',
   };
   const [form, setForm] = useState(start);
+  // New post: the chosen channels, each with its own details. { Naukri: { cost, link, ... }, LinkedIn: { ... } }
+  const [picked, setPicked] = useState({});
+  const [touched, setTouched] = useState(false);
+  const [localError, setLocalError] = useState('');
   const { busy, error, send } = useSend(onSaved);
   const set = (key) => (event) => setForm((prev) => ({ ...prev, [key]: event.target.value }));
   const requests = (meta?.requests || []).filter((r) => ['Approved', 'Open'].includes(r.status) || r.id === form.request);
@@ -192,23 +200,73 @@ export function PostForm({ post, meta, prefill = {}, onClose, onSaved }) {
     const r = requests.find((x) => x.id === event.target.value);
     setForm((prev) => ({ ...prev, request: event.target.value, role: prev.role || r?.role || '' }));
   };
-  const submit = () => send(() => (editing ? api.patch(`/hr/intake/posts/${post.id}`, changedOnly(form, start)) : api.post('/hr/intake/posts', form)));
+  const channels = meta?.channels || [];
+  // Channels this job is already running on (its request's posts, or the posts of the same role with no request).
+  const role = form.role.trim().toLowerCase();
+  const used = editing ? [] : posts.filter((p) => p.status !== 'Closed' && (form.request ? p.request === form.request : !p.request && role && p.role.toLowerCase() === role)).map((p) => p.channel);
+  const chosen = channels.filter((c) => picked[c] && !used.includes(c));
+  const toggle = (channel) => { setTouched(true); setLocalError(''); setPicked((prev) => { const next = { ...prev }; if (next[channel]) delete next[channel]; else next[channel] = { ...CHANNEL_START }; return next; }); };
+  const setOf = (channel, key) => (event) => setPicked((prev) => ({ ...prev, [channel]: { ...prev[channel], [key]: event.target.value } }));
+  const submit = () => {
+    if (editing) return send(() => api.patch(`/hr/intake/posts/${post.id}`, changedOnly(form, start)));
+    if (!chosen.length) { setLocalError('Choose at least one channel.'); return null; }
+    return send(() => api.post('/hr/intake/posts', { request: form.request, role: form.role, postedOn: form.postedOn, status: form.status, channels: chosen.map((channel) => ({ channel, ...picked[channel] })) }));
+  };
   return (
-    <FormModal open title={editing ? `Edit post: ${post.role} on ${post.channel}` : 'Post a job'} onClose={onClose} onSubmit={submit} busy={busy} error={error} submitLabel={editing ? 'Save changes' : 'Save post'} wide>
+    <FormModal open title={editing ? `Edit post: ${post.role} on ${post.channel}` : 'Post a job'} onClose={onClose} onSubmit={submit} busy={busy} error={localError || error} submitLabel={editing ? 'Save changes' : chosen.length > 1 ? `Save ${chosen.length} posts` : 'Save post'} wide>
       <div className={grid}>
         <Field label="Manpower request" hint="A live post opens an approved request." className="sm:col-span-2">
           <select className={inputClass} value={form.request} onChange={setRequest}><option value="">Not linked to a request</option>{requests.map((r) => <option key={r.id} value={r.id}>{r.role} × {r.positions} ({r.status})</option>)}</select>
         </Field>
-        <Field label="Role" required><input className={inputClass} required maxLength={80} value={form.role} onChange={set('role')} list="intake-roles-post" /></Field>
-        <Field label="Channel" required><select className={inputClass} value={form.channel} onChange={set('channel')}>{(meta?.channels || []).map((c) => <option key={c}>{c}</option>)}</select></Field>
+        <Field label="Role" required className={editing ? '' : 'sm:col-span-2'}><input className={inputClass} required maxLength={80} value={form.role} onChange={set('role')} list="intake-roles-post" /></Field>
+        {editing && <Field label="Channel" required hint="To post this job on another channel too, use Add channel on its card."><select className={inputClass} value={form.channel} onChange={set('channel')}>{channels.map((c) => <option key={c}>{c}</option>)}</select></Field>}
         <Field label="Posted on"><input className={inputClass} type="date" value={form.postedOn} onChange={set('postedOn')} /></Field>
         <Field label="Status"><select className={inputClass} value={form.status} onChange={set('status')}>{(meta?.postStatuses || ['Draft', 'Live', 'Paused', 'Closed']).map((s) => <option key={s}>{s}</option>)}</select></Field>
-        <Field label="Cost ₹"><input className={inputClass} type="number" min={0} value={form.cost} onChange={set('cost')} /></Field>
-        <Field label="Link" hint="The post on the job site."><input className={inputClass} type="url" maxLength={500} value={form.link} onChange={set('link')} placeholder="https://" /></Field>
-        <Field label="Applicants (as the site shows)"><input className={inputClass} type="number" min={0} value={form.applicants} onChange={set('applicants')} /></Field>
-        <Field label="Shortlisted"><input className={inputClass} type="number" min={0} value={form.shortlisted} onChange={set('shortlisted')} /></Field>
-        <Field label="Hired"><input className={inputClass} type="number" min={0} value={form.hired} onChange={set('hired')} /></Field>
+        {editing && <>
+          <Field label="Cost ₹"><input className={inputClass} type="number" min={0} value={form.cost} onChange={set('cost')} /></Field>
+          <Field label="Link" hint="The post on the job site."><input className={inputClass} type="url" maxLength={500} value={form.link} onChange={set('link')} placeholder="https://" /></Field>
+          <Field label="Applicants (as the site shows)"><input className={inputClass} type="number" min={0} value={form.applicants} onChange={set('applicants')} /></Field>
+          <Field label="Shortlisted"><input className={inputClass} type="number" min={0} value={form.shortlisted} onChange={set('shortlisted')} /></Field>
+          <Field label="Hired"><input className={inputClass} type="number" min={0} value={form.hired} onChange={set('hired')} /></Field>
+        </>}
       </div>
+
+      {!editing && (
+        <fieldset className="space-y-3">
+          <legend className="text-[13px] font-bold text-charcoal">Channels <span className="text-[#B42318]" aria-hidden="true">*</span><span className="ml-2 font-normal text-charcoal/55">Choose every channel this job is posted on. {chosen.length > 0 ? `${chosen.length} chosen.` : ''}</span></legend>
+          <div className="flex flex-wrap gap-2">
+            {channels.map((c) => {
+              const taken = used.includes(c);
+              const on = Boolean(picked[c]) && !taken;
+              return (
+                <label key={c} className={`inline-flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-[13px] font-semibold transition focus-within:ring-2 focus-within:ring-sage/40 ${taken ? 'cursor-not-allowed border-cardline bg-offwhite-100 text-charcoal/40' : on ? 'border-sage bg-[#E9EFE9] text-sage' : 'border-cardline bg-white text-charcoal/75 hover:border-sage/50'}`}>
+                  <input type="checkbox" className="h-3.5 w-3.5 accent-[#5F7466]" checked={on} disabled={taken} onChange={() => toggle(c)} />
+                  {c}{taken && <span className="text-[11px] font-normal">already posted</span>}
+                </label>
+              );
+            })}
+          </div>
+          {touched && !chosen.length && <p className="text-xs text-[#B42318]">Choose at least one channel.</p>}
+          {chosen.length > 0 && (
+            <ul className="space-y-2.5">
+              {chosen.map((c) => (
+                <li key={c} className="rounded-xl border border-[#E8DFCB] bg-white p-3">
+                  <p className="mb-2 flex items-center justify-between gap-2 text-[13px] font-bold text-charcoal">{c}<button type="button" onClick={() => toggle(c)} className="rounded text-xs font-semibold text-charcoal/55 hover:text-[#B42318] focus-visible:outline focus-visible:outline-2 focus-visible:outline-sage">Remove</button></p>
+                  <div className="grid gap-3 sm:grid-cols-[1fr_2fr]">
+                    <Field label="Cost ₹"><input className={inputClass} type="number" min={0} value={picked[c].cost} onChange={setOf(c, 'cost')} /></Field>
+                    <Field label="Link" hint={`The post on ${c}.`}><input className={inputClass} type="url" maxLength={500} value={picked[c].link} onChange={setOf(c, 'link')} placeholder="https://" /></Field>
+                  </div>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                    <Field label="Applicants (as the site shows)"><input className={inputClass} type="number" min={0} value={picked[c].applicants} onChange={setOf(c, 'applicants')} /></Field>
+                    <Field label="Shortlisted"><input className={inputClass} type="number" min={0} value={picked[c].shortlisted} onChange={setOf(c, 'shortlisted')} /></Field>
+                    <Field label="Hired"><input className={inputClass} type="number" min={0} value={picked[c].hired} onChange={setOf(c, 'hired')} /></Field>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </fieldset>
+      )}
       <datalist id="intake-roles-post">{(meta?.roles || []).map((r) => <option key={r} value={r} />)}</datalist>
     </FormModal>
   );

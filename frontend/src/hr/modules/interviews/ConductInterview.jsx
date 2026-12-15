@@ -9,7 +9,8 @@ import { HR_PAGES } from '../../nav.js';
 import { errorText } from '../../useHr.js';
 import { Avatar, Loading, Notice, inputClass } from '../../components/HrUi.jsx';
 import { DecisionBadge, ReportModal, SCALE, ScoreChip, ScorecardModal } from './ivShared.jsx';
-import { scoreInterview, stageAfter } from './scoring.js';
+import { scoreInterview } from './scoring.js';
+import { CandidateSteps } from '../intake/HiringSteps.jsx';
 
 const FILTERS = [['all', 'All questions'], ['must', 'Must ask'], ['new', 'Not asked yet'], ['rated', 'Rated now']];
 
@@ -94,7 +95,7 @@ export default function ConductInterview() {
     return (
       <div className="mx-auto max-w-3xl space-y-5">
         <Link to={`${HR_PAGES.interviews}?tab=schedule`} className="inline-flex items-center gap-1.5 text-sm font-semibold text-sage hover:text-charcoal"><ArrowLeft size={15} />Interviews</Link>
-        {saved && <Notice tone="good">Scorecard saved.{saved.scorecard.applied ? ` ${c.name} moved to ${saved.candidateStage}.` : ' The candidate\'s stage was not changed.'}</Notice>}
+        {saved && <Notice tone="good">Interview saved. Now choose what happens with {c.name} in the Next step box below.</Notice>}
         {!card && <Notice>This interview is {iv.status}. It has no scorecard.</Notice>}
         {card && (
           <section className="rounded-[14px] border border-[#E8DFCB] bg-white p-5 shadow-card">
@@ -112,10 +113,11 @@ export default function ConductInterview() {
               <Button onClick={() => setReport(true)}><FileText size={14} />Interview report</Button>
               <Button variant="outline" onClick={() => setCardId(card.id)}>Every answer</Button>
               <Link to={`${HR_PAGES.candidates}/${c.id}`}><Button variant="outline">Open {c.name}</Button></Link>
-              {(saved?.candidateStage || c.stage) === 'Offer' && <Link to={`${HR_PAGES.offers}?candidate=${c.id}&new=1`}><Button variant="orange">Create offer</Button></Link>}
             </div>
           </section>
         )}
+        {/* After the interview: the one next step (selected, hold, rejected, backed out) and then the offer. */}
+        {card && <CandidateSteps id={c.id} />}
         {report && <ReportModal candidateId={c.id} rules={rules} onClose={() => setReport(false)} />}
         {cardId && <ScorecardModal id={cardId} rules={rules} onClose={() => setCardId('')} />}
       </div>
@@ -140,7 +142,6 @@ export default function ConductInterview() {
     if (!next[qid].rating && !next[qid].note) delete next[qid];
     return next;
   });
-  const target = stageAfter(score.decision, iv.round);
   const ratedNow = Object.values(answers).filter((a) => a.rating).length;
 
   const save = async (apply) => {
@@ -174,12 +175,10 @@ export default function ConductInterview() {
       </label>
       {saveError && <Notice tone="error">{saveError}</Notice>}
       <div className="flex flex-col gap-2">
-        <Button disabled={busy || !target} onClick={() => save(true)} title={target ? '' : score.decision.reason}>
-          <Save size={14} />{busy ? 'Saving...' : target ? `Save and ${target === 'Hold' ? 'put on Hold' : target === 'Rejected' ? 'reject' : `move to ${target}`}` : 'Save and apply decision'}
-        </Button>
-        <Button variant="outline" disabled={busy || !ratedNow} onClick={() => save(false)}>Save only</Button>
+        <Button disabled={busy || !ratedNow} onClick={() => save(false)} title={ratedNow ? '' : 'Rate at least one answer'}><Save size={14} />{busy ? 'Saving...' : 'Save the interview'}</Button>
         <Button variant="ghost" disabled={busy} onClick={leave}>Back without saving</Button>
       </div>
+      <p className="rounded-lg bg-[#EFF4F0] px-3 py-2 text-[12.5px] leading-snug text-charcoal/80">After saving you choose the result in one step: selected for the next round, hold, rejected by us, or the candidate backed out.</p>
       <p className="text-[11.5px] leading-snug text-charcoal/50">Overall = common {rules.ivCommonWeight}% + position {rules.ivRoleWeight}%. Advance at {rules.ivAdvance}%, hold from {rules.ivHold}%. A must-ask answer rated 1 or 2 stops Advance.</p>
     </div>
   );
@@ -196,6 +195,7 @@ export default function ConductInterview() {
           </div>
           <Badge tone="teal">{kit.common.length + kit.role.length} questions</Badge>
         </div>
+        {data.plannedFor && <p className="mt-2 rounded-lg bg-[#FDF4E3] px-3 py-2 text-[12.5px] text-[#6B4E16]">This {iv.round} was planned for {data.plannedFor}. Holding it today is fine: it is saved in this same interview with today's date, not as a second one.</p>}
         {previous.rounds > 0 && <p className="mt-2 text-[12.5px] text-charcoal/60">{previous.rounds} earlier round{previous.rounds === 1 ? '' : 's'}: questions already rated show their last rating, and count in the total.</p>}
         {c.preForm.length > 0 ? (
           <details className="mt-3 text-[13px]">

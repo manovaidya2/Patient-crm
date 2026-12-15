@@ -87,6 +87,15 @@ const hrEmployeeSchema = new mongoose.Schema(
     // Earlier spells of work (a rehire keeps the old joining and exit dates here).
     pastSpells: [{ _id: false, joiningDate: String, exitDate: String, exitReason: String, code: String }],
 
+    // A login asked for this person from the system they work in (Operation > Team Members, HR > Roles & Access).
+    // '' = never asked by hand (a hire from a candidate with no login still counts as waiting); 'done' = the login was
+    // made there; 'dismissed' = they work without a login.
+    loginRequest: {
+      state: { type: String, enum: ['', 'pending', 'done', 'dismissed'], default: '' },
+      at: { type: Date, default: null }, byName: { type: String, trim: true, default: '' }, note: { type: String, trim: true, maxlength: 200, default: '' },
+      doneAt: { type: Date, default: null }, doneByName: { type: String, trim: true, default: '' },
+    },
+
     excluded: { type: Boolean, default: false },
     excludedReason: { type: String, trim: true, maxlength: 200, default: '' },
 
