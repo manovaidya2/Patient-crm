@@ -36,6 +36,12 @@ const admin = require('./controllers/adminController');
 router.get('/admin/approvals', hrAdminOnly, admin.approvals);
 router.get('/admin/team-work', hrAdminOnly, admin.teamWork);
 router.get('/admin/hiring', hrAdminOnly, admin.hiring);
+// Deleting records (HR Admin / Super Admin): a copy is kept and can be put back.
+const deleter = require('./controllers/deleteController');
+router.get('/admin/records/:kind/:id/check', hrAdminOnly, deleter.checkRecord);
+router.delete('/admin/records/:kind/:id', hrAdminOnly, deleter.deleteRecord);
+router.get('/admin/deleted', hrAdminOnly, deleter.listDeleted);
+router.post('/admin/deleted/:id/restore', hrAdminOnly, deleter.restoreRecord);
 
 // Employees: the logins of every connected system (fetched live) + staff without a login.
 router.route('/employees').get(listEmployees).post(createEmployee);

@@ -11,6 +11,7 @@ import { errorText } from '../../useHr.js';
 import JourneyBar from '../../components/JourneyBar.jsx';
 import { DataTable, Empty, Loading, Notice, PageHeader, Panel, StatTile, Tabs } from '../../components/HrUi.jsx';
 import { JdForm, RequestForm, RequestPill, copyText, useIntakeMeta, useLoad } from './intakeUi.jsx';
+import DeleteRecord from '../../components/DeleteRecord.jsx';
 
 const ORDER = { Planned: 0, Approved: 1, Open: 2, Filled: 3, Cancelled: 4 };
 const salaryText = (r) => (r.salaryMin || r.salaryMax ? `${r.salaryMin ? formatMoney(r.salaryMin) : ''}${r.salaryMin && r.salaryMax ? ' to ' : ''}${r.salaryMax ? formatMoney(r.salaryMax) : ''} a month` : '');
@@ -20,7 +21,7 @@ function Mini({ label, value }) {
 }
 
 // One manpower request: where it stands from approval to joining, and what to do next.
-function RequestCard({ request: r, can, busy, onApprove, onCancel, onEdit, onResend, highlight }) {
+function RequestCard({ request: r, can, busy, onApprove, onCancel, onEdit, onResend, onDeleted, highlight }) {
   const p = r.pipeline || {};
   // The HR Admin sent it back with a note: it waits for HR (edit, then send again), not for the HR Admin.
   const back = r.status === 'Planned' && r.review?.state === 'changes';
@@ -70,6 +71,7 @@ function RequestCard({ request: r, can, busy, onApprove, onCancel, onEdit, onRes
         </>}
         {p.applicants > 0 && <Link to={`${HR_PAGES.candidates}?tab=all&request=${r.id}`}><Button size="sm" variant="outline"><Users size={13} />Applicants ({p.applicants})</Button></Link>}
         {r.status !== 'Cancelled' && !(back && !can.approve) && <Button size="sm" variant="ghost" onClick={() => onEdit(r)}><Pencil size={13} />Edit</Button>}
+        <DeleteRecord kind="request" id={r.id} name={r.role} onDeleted={onDeleted} />
       </div>
     </article>
   );
@@ -159,7 +161,7 @@ function RequestsTab() {
             onApprove={(x) => act(`/hr/intake/requests/${x.id}/approve`, `${x.role} approved. Post the job next.`)}
             onCancel={(x) => act(`/hr/intake/requests/${x.id}/cancel`, `${x.role} rejected.`)}
             onResend={(x) => act(`/hr/intake/requests/${x.id}/resubmit`, `${x.role} sent again. It waits for the HR Admin's approval.`)}
-            onEdit={(x) => setForm({ request: x })} />
+            onEdit={(x) => setForm({ request: x })} onDeleted={(message) => { setNotice(message); reload(); }} />
         ))}</div> : <Empty>No requests yet. Raise one when a position is needed.</Empty>}
       </Panel>
 
@@ -209,6 +211,7 @@ function JdsTab() {
                 <Badge tone="teal">{jd.roleFamilyName}</Badge>
                 {jd.archived && <Badge tone="inactive">Archived</Badge>}
                 <Button size="sm" variant="ghost" onClick={() => setForm({ jd })}><Pencil size={13} />Edit</Button>
+                <DeleteRecord kind="jd" id={jd.id} name={jd.title} onDeleted={(message) => { setNotice(message); reload(); }} />
               </div>
             </div>
             {jd.purpose && <p className="text-sm text-charcoal/80">{jd.purpose}</p>}

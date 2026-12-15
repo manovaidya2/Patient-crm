@@ -1,5 +1,5 @@
 import {
-  Activity, CheckSquare, UsersRound as TeamIcon, BriefcaseBusiness, BookOpen, Briefcase, CalendarDays, ClipboardCheck, ClipboardList, Crown, FileText, Footprints,
+  Activity, Trash2, CheckSquare, UsersRound as TeamIcon, BriefcaseBusiness, BookOpen, Briefcase, CalendarDays, ClipboardCheck, ClipboardList, Crown, FileText, Footprints,
   Gauge, Inbox, IndianRupee, KeyRound, LayoutDashboard, LineChart, LogOut, Megaphone, MessageSquareWarning,
   Scale, Settings2, ShieldCheck, Sparkles, Target, UserCheck, UsersRound,
 } from 'lucide-react';
@@ -14,7 +14,7 @@ const p = (path) => `${HR_HOME}/${path}`;
 
 export const HR_PAGES = {
   controlRoom: p('control-room'), approvals: p('approvals'), teamWork: p('team-work'), hiringControl: p('hiring-control'), policyAdmin: p('policies-admin'), reports: p('reports'), scorecard: p('scorecard'), verify: p('verify'), settings: p('settings'),
-  activity: p('activity'), access: p('access'),
+  activity: p('activity'), deleted: p('deleted'), access: p('access'),
   dashboard: HR_HOME, myDay: p('my-day'), myRequests: p('my-requests'), rounds: p('rounds'),
   manpower: p('manpower'), posts: p('posts'), candidates: p('candidates'), interviews: p('interviews'), offers: p('offers'),
   onboarding: p('onboarding'), training: p('training'),
@@ -43,6 +43,7 @@ export const HR_MODULE = {
     { to: HR_PAGES.policyAdmin, icon: Scale, label: 'Policies & Grievances', visible: admin },
     { to: HR_PAGES.reports, icon: LineChart, label: 'HR Analytics & Reports', visible: admin },
     { to: HR_PAGES.activity, icon: Activity, label: 'Activity Log', visible: admin },
+    { to: HR_PAGES.deleted, icon: Trash2, label: 'Deleted records', visible: admin },
     { to: HR_PAGES.settings, icon: Settings2, label: 'HR Settings', visible: admin },
     { to: HR_PAGES.access, icon: ShieldCheck, label: 'Roles & Access', visible: admin },
 

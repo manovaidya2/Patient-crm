@@ -15,6 +15,7 @@ const L = {
   HrScorecard: lazy(() => import('./modules/ops/HrScorecard.jsx')),
   HrSettings: lazy(() => import('./modules/ops/HrSettings.jsx')),
   ActivityLog: lazy(() => import('./modules/ops/ActivityLog.jsx')),
+  DeletedRecords: lazy(() => import('./modules/admin/DeletedRecords.jsx')),
   RolesAccess: lazy(() => import('./modules/ops/RolesAccess.jsx')),
   // HR panel.
   HrDashboard: lazy(() => import('./modules/core/HrDashboard.jsx')),
@@ -67,6 +68,7 @@ export const hrRoutes = (
     <Route path="hr/verify" element={<Navigate to="/admin/hr/team-work" replace />} />
     <Route path="hr/settings" element={page(L.HrSettings, true)} />
     <Route path="hr/activity" element={page(L.ActivityLog, true)} />
+    <Route path="hr/deleted" element={page(L.DeletedRecords, true)} />
     <Route path="hr/access" element={page(L.RolesAccess, true)} />
     <Route path="hr/team" element={<Navigate to="/admin/hr/access" replace />} />
 

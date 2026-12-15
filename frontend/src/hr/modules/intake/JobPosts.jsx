@@ -8,6 +8,7 @@ import { HR_PAGES } from '../../nav.js';
 import JourneyBar from '../../components/JourneyBar.jsx';
 import { DataTable, Empty, Loading, Notice, PageHeader, Panel, Tabs } from '../../components/HrUi.jsx';
 import ChannelPerformance from './ChannelPerformance.jsx';
+import DeleteRecord from '../../components/DeleteRecord.jsx';
 import { AdForm, PostForm, PostPill, copyText, useIntakeMeta, useLoad } from './intakeUi.jsx';
 
 const money = (value) => (value == null ? '—' : formatMoney(value));
@@ -99,7 +100,7 @@ function PostsTab({ data, meta, reload, setNotice }) {
     { key: 'interviewed', label: 'Interviewed', align: 'right', render: (p) => p.linked.interviewed },
     { key: 'joined', label: 'Joined', align: 'right', render: (p) => p.linked.joined },
     { key: 'said', label: 'Channel says', render: (p) => (p.applicants || p.shortlisted || p.hired ? `${p.applicants} applied · ${p.shortlisted} shortlisted · ${p.hired} hired` : '') },
-    { key: 'act', label: '', render: (p) => <span className="flex flex-wrap justify-end gap-1">{moveButtons(p)}</span> },
+    { key: 'act', label: '', render: (p) => <span className="flex flex-wrap justify-end gap-1">{moveButtons(p)}<DeleteRecord kind="post" id={p.id} name={`${p.role} on ${p.channel}`} onDeleted={(text) => { setNotice({ tone: 'good', text }); reload(); }} /></span> },
   ];
   const rows = [...shown].sort((a, b) => (a.request || a.role).localeCompare(b.request || b.role) || a.channel.localeCompare(b.channel));
 
@@ -165,6 +166,7 @@ function PostsTab({ data, meta, reload, setNotice }) {
                       {p.status !== 'Closed' && <Link to={`${HR_PAGES.candidates}?new=1&post=${p.id}`}><Button size="sm" variant="outline"><UserPlus size={13} />Add applicant</Button></Link>}
                       {p.linked.applicants > 0 && <Link to={`${HR_PAGES.candidates}?tab=all&post=${p.id}`}><Button size="sm" variant="ghost"><Users size={13} />View ({p.linked.applicants})</Button></Link>}
                       <Button size="sm" variant="ghost" onClick={() => setForm({ post: p })}><Pencil size={13} />Edit</Button>
+                      <DeleteRecord kind="post" id={p.id} name={`${p.role} on ${p.channel}`} onDeleted={(text) => { setNotice({ tone: 'good', text }); reload(); }} />
                       <span className="ml-auto flex flex-wrap gap-1.5">{moveButtons(p)}</span>
                     </div>
                   </li>
@@ -196,6 +198,7 @@ function AdsTab({ data, meta, reload, setNotice }) {
     { key: 'spend', label: 'Spend', align: 'right', render: (a) => money(a.spend) },
     { key: 'costPer', label: 'Cost per applicant', align: 'right', render: (a) => (a.applicants && a.spend ? money(Math.round(a.spend / a.applicants)) : '—') },
     { key: 'status', label: 'Status', render: (a) => <PostPill status={a.status} /> },
+    { key: 'del', label: '', render: (a) => <DeleteRecord kind="ad" id={a.id} name={`Meta hiring ad: ${a.role}`} onDeleted={(text) => { setNotice({ tone: 'good', text }); reload(); }} /> },
     { key: 'notes', label: 'Message and targeting notes' },
   ];
   return (

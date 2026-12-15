@@ -11,6 +11,7 @@ import { Detail, Empty, Loading, Notice, Panel, inputClass } from '../../compone
 import { CallForm, CandidateForm, FollowUpPill, PreFormModal, StagePill, useIntakeMeta } from './intakeUi.jsx';
 import StageDialog, { DoNotHireDialog } from './StageDialog.jsx';
 import HiringSteps from './HiringSteps.jsx';
+import DeleteRecord from '../../components/DeleteRecord.jsx';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import { isHrAdminUser } from '../../constants.js';
 
@@ -125,6 +126,7 @@ export default function CandidateDetail() {
           <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-xl px-3 py-2 text-[12.5px] font-bold text-charcoal/65 outline-none hover:text-charcoal focus-visible:ring-2 focus-visible:ring-sage/50 [&::-webkit-details-marker]:hidden"><ChevronDown size={14} aria-hidden="true" className="transition group-open:rotate-180" />Other actions (corrections)</summary>
           <div className="space-y-3 border-t border-[#F0E8D8] px-3 py-3">
             <p className="text-xs text-charcoal/55">Normally use the Next step box at the top. These are for a correction, or when that box does not fit.</p>
+            <DeleteRecord kind="candidate" id={c.id} name={c.name} label="Delete this candidate" onDeleted={() => navigate(HR_PAGES.candidates)} />
             <div className="flex flex-wrap items-center gap-2">
               <label className="text-xs font-semibold text-charcoal/70" htmlFor="cand-stage">Move the stage by hand</label>
               <select id="cand-stage" className={`${inputClass} w-auto`} value={c.stage} disabled={busy || c.stage === 'Joined (TRP)'} onChange={(e) => setStage(e.target.value)}>
