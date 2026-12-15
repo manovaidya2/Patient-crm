@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Check, ChevronRight, CircleDashed, History, KeyRound, Link2, Mail, Pencil, Phone, UserRoundCheck, UserRoundX } from 'lucide-react';
 import api from '../../../api/axios.js';
 import Button from '../../../components/ui/Button.jsx';
@@ -12,6 +12,7 @@ import EmployeeForm from '../../components/EmployeeForm.jsx';
 import { ActionBar, DocumentsPanel, EmployeeJourney, LeavingPanel, LifecycleActions, ModuleSections, PayPanel } from './Employee360Parts.jsx';
 import { roleFamilyName } from '../../constants.js';
 import { Avatar, Detail, Field, Loading, Notice, Panel, Progress, StatusPill, SystemChip, inputClass } from '../../components/HrUi.jsx';
+import DeleteRecord from '../../components/DeleteRecord.jsx';
 
 const CHECKS = ['Department', 'Designation', 'Phone', 'Joining date', 'Date of birth', 'Address', 'Emergency contact'];
 const yearsSince = (day) => {
@@ -30,6 +31,7 @@ function ReportsTo({ id }) {
 // One person, everything HR keeps about them, and every change made to it.
 export default function EmployeeProfile() {
   const { id } = useParams();
+  const navigate = useNavigate();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -100,6 +102,7 @@ export default function EmployeeProfile() {
           <div className="flex flex-wrap gap-2 lg:justify-end">
             {can.editEmployees && <Button onClick={() => { setNotice(''); setEditing(true); }}><Pencil size={14} />Edit details</Button>}
             {can.setAside && person.hasLogin && !person.excluded && <Button variant="outline" onClick={() => { setAsideError(''); setAside({ reason: '' }); }}><UserRoundX size={14} />Not an employee</Button>}
+            {!person.hasLogin && <DeleteRecord kind="employee" id={person.id} name={person.name} label="Delete employee" size="md" onDeleted={() => navigate(`${HR_HOME}/employees`)} />}
           </div>
         </div>
         {!person.excluded && <div className="mt-4 flex flex-wrap items-center justify-between gap-2"><ActionBar person={person} /><LifecycleActions person={person} isAdmin={can.setAside} onSaved={(next, message) => { setData((prev) => ({ ...prev, person: next })); setNotice(message); }} /></div>}

@@ -10,7 +10,7 @@ import { Field, Loading, Notice, inputClass } from './HrUi.jsx';
 
 // The Delete button of an HR record. Only the HR Admin and the Super Admin see it. It first reads what the delete would
 // do (what goes with it, or what stops it), then asks for the reason. A copy is kept in Admin panel > Deleted records.
-//   kind: 'request' | 'jd' | 'post' | 'ad' | 'candidate' ...   onDeleted(message): the page reads its list again.
+//   kind: a key of backend services/deleteKinds.js.   label="": only the bin icon (table rows).   onDeleted(message): the page reads its list again.
 export default function DeleteRecord({ kind, id, name, onDeleted, label = 'Delete', size = 'sm', className = '' }) {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
@@ -37,10 +37,11 @@ export default function DeleteRecord({ kind, id, name, onDeleted, label = 'Delet
   const blocked = check?.blockers?.length > 0;
 
   return (
-    <>
-      <Button size={size} variant="ghost" className={`!text-[#9F1D1D] hover:!bg-[#FDE2E1] ${className}`} onClick={start}><Trash2 size={13} />{label}</Button>
+    // Clicks stay inside: on a table row that opens on click, Delete must not also open the row.
+    <span className="inline-flex" onClick={(e) => e.stopPropagation()}>
+      <Button size={size} variant="ghost" aria-label={label ? undefined : `Delete ${name || 'this record'}`} title={label ? undefined : 'Delete'} className={`!text-[#9F1D1D] hover:!bg-[#FDE2E1] ${className}`} onClick={start}><Trash2 size={13} />{label}</Button>
       <Modal open={open} onClose={() => !busy && setOpen(false)} title={`Delete: ${check?.title || name || ''}`}>
-        <form onSubmit={submit} className="space-y-4" onClick={(e) => e.stopPropagation()}>
+        <form onSubmit={submit} className="space-y-4">
           {!check && !error && <Loading>Checking what this would delete...</Loading>}
           {check && blocked && (
             <Notice tone="warn"><b>This {check.kindLabel.toLowerCase()} cannot be deleted yet.</b><ul className="mt-1 list-disc pl-5">{check.blockers.map((line) => <li key={line}>{line}</li>)}</ul></Notice>
@@ -58,6 +59,6 @@ export default function DeleteRecord({ kind, id, name, onDeleted, label = 'Delet
           </div>
         </form>
       </Modal>
-    </>
+    </span>
   );
 }

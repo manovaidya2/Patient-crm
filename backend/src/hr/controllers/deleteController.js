@@ -12,13 +12,14 @@ const raw = (name) => mongoose.connection.db.collection(name);
 const find = async (kindKey, id) => {
   const kind = KINDS[kindKey];
   if (!kind || !mongoose.isValidObjectId(id)) return {};
-  return { kind, doc: await raw(kind.model.collection.name).findOne({ _id: new mongoose.Types.ObjectId(id) }) };
+  const oid = new mongoose.Types.ObjectId(id);
+  return { kind, doc: await raw(kind.model.collection.name).findOne(kind.locate ? kind.locate(oid) : { _id: oid }) };
 };
-const childrenOf = async (kind, doc) => Promise.all((kind.children ? kind.children(doc) : []).map(async (c) => ({ collectionName: c.model.collection.name, label: c.label, docs: await raw(c.model.collection.name).find(c.filter).toArray() })));
+const childrenOf = async (kind, doc) => Promise.all((kind.children ? kind.children(doc) : []).map(async (c) => ({ collectionName: c.model.collection.name, label: c.label, more: c.more, docs: await raw(c.model.collection.name).find(c.filter).toArray() })));
 const checkOf = async (kind, doc) => {
   const blockers = (kind.blockers ? await kind.blockers(doc) : []).filter(Boolean);
   const children = (await childrenOf(kind, doc)).filter((c) => c.docs.length);
-  return { blockers, children, also: children.map((c) => many(c.docs.length, c.label)) };
+  return { blockers, children, also: children.map((c) => many(c.docs.length, c.label, c.more)) };
 };
 
 // @route GET /api/hr/admin/records/:kind/:id/check   What deleting this would do (read before the admin confirms).

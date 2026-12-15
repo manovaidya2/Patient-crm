@@ -8,6 +8,7 @@ import { formatDay, formatMoney, todayDay } from '../../constants.js';
 import { errorText } from '../../useHr.js';
 import PersonSelect from '../../components/PersonSelect.jsx';
 import { DataTable, Field, Loading, Notice, StatTile, inputClass } from '../../components/HrUi.jsx';
+import DeleteRecord from '../../components/DeleteRecord.jsx';
 
 // Salary advances: recovered month by month in payroll (each approved payroll records what it took), closing by
 // themselves when nothing is owed.
@@ -60,7 +61,7 @@ export default function Advances({ personId = '' }) {
         { key: 'balance', label: 'Owed', align: 'right', render: (a) => <span className={a.balance ? 'font-bold' : 'text-charcoal/45'}>{formatMoney(a.balance)}</span> },
         { key: 'reason', label: 'Reason', render: (a) => <span className="text-charcoal/65">{a.reason}</span> },
         { key: 'status', label: 'Status', render: (a) => <Badge tone={a.status === 'Active' ? 'amber' : 'inactive'}>{a.status}</Badge> },
-        { key: 'edit', label: '', render: (a) => <Button size="sm" variant="outline" aria-label="Edit advance" onClick={() => { setFormError(''); setForm({ id: a.id, name: a.name, amount: a.amount, canAmount: a.recovered === 0, recoveryPerMonth: a.recoveryPerMonth, reason: a.reason, status: a.status, was: a.status, balance: a.balance }); }}><Pencil size={13} /></Button> },
+        { key: 'edit', label: '', render: (a) => <span className="flex justify-end gap-1"><Button size="sm" variant="outline" aria-label="Edit advance" onClick={() => { setFormError(''); setForm({ id: a.id, name: a.name, amount: a.amount, canAmount: a.recovered === 0, recoveryPerMonth: a.recoveryPerMonth, reason: a.reason, status: a.status, was: a.status, balance: a.balance }); }}><Pencil size={13} /></Button><DeleteRecord kind="advance" id={a.id} name={`Advance of ${a.name}`} label="" onDeleted={(message) => { setNotice(message); load(); }} /></span> },
       ]} />
 
       <Modal open={Boolean(form)} onClose={() => !busy && setForm(null)} title={form?.id ? `Advance: ${form.name}` : 'Add advance'}>

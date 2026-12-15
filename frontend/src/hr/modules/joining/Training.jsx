@@ -10,6 +10,7 @@ import { HR_PAGES } from '../../nav.js';
 import JourneyBar from '../../components/JourneyBar.jsx';
 import usePeople, { personLabel } from '../../usePeople.js';
 import { DataTable, Empty, Field, Loading, Notice, PageHeader, Panel, StatTile, Tabs, inputClass } from '../../components/HrUi.jsx';
+import DeleteRecord from '../../components/DeleteRecord.jsx';
 import { useAction, useLoad, useTab } from './joiningUi.jsx';
 import LinesEditor from './LinesEditor.jsx';
 
@@ -84,6 +85,7 @@ function CalendarTab({ data, reload, setNotice }) {
           { key: 'status', label: 'Status', render: (s) => <Badge tone={STATUS_TONE[s.status]}>{s.status}</Badge> },
           { key: 'attended', label: 'Attended', align: 'right', render: (s) => s.attendedCount },
           { key: 'score', label: 'Avg score', align: 'right', render: (s) => (s.avgScore === null || s.avgScore === undefined ? '' : `${s.avgScore}%`) },
+          { key: 'del', label: '', render: (s) => <DeleteRecord kind="training" id={s.id} name={s.topic} label="" onDeleted={(message) => { setNotice(message); reload(); }} /> },
         ]} />
       </Panel>
       <Modal open={Boolean(form)} onClose={() => !busy && setForm(null)} title={form?.id ? 'Edit training' : 'Add training'} className="max-w-2xl">

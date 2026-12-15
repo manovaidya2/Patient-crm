@@ -6,6 +6,7 @@ import Badge from '../../../components/ui/Badge.jsx';
 import Modal from '../../../components/ui/Modal.jsx';
 import { formatDay, todayDay } from '../../constants.js';
 import { Empty, Field, Loading, Notice, PageHeader, Progress, Tabs, inputClass } from '../../components/HrUi.jsx';
+import DeleteRecord from '../../components/DeleteRecord.jsx';
 import { useLoad, useSaver, useTabParam } from './policyUi.js';
 
 function PolicyForm({ form, setForm, categories, onClose, onSaved }) {
@@ -75,6 +76,7 @@ function PolicyList({ data, reload }) {
                     <Button size="sm" variant="outline" onClick={() => setForm({ mode: 'edit', ...p })}><Pencil size={13} />Edit text</Button>
                     <Button size="sm" variant="outline" onClick={() => setForm({ mode: 'version', ...p, newVersion: bump(p.version), effectiveFrom: todayDay() })}><FilePlus2 size={13} />New version</Button>
                     <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => api.patch(`/hr/policy/policies/${p.id}`, { isActive: !p.isActive }), reload)}>{p.isActive ? <><Archive size={13} />Archive</> : <><ArchiveRestore size={13} />Use again</>}</Button>
+                    <DeleteRecord kind="policy" id={p.id} name={p.title} onDeleted={reload} />
                   </div>
                 )}
               </div>

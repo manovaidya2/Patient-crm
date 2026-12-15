@@ -8,6 +8,7 @@ import { formatDay, todayDay } from '../../constants.js';
 import PersonSelect from '../../components/PersonSelect.jsx';
 import usePeople from '../../usePeople.js';
 import { DataTable, Empty, Field, Loading, Notice, PageHeader, Panel, Tabs, TodayTile, inputClass } from '../../components/HrUi.jsx';
+import DeleteRecord from '../../components/DeleteRecord.jsx';
 import { useLoad, useSaver, useTabParam } from './policyUi.js';
 
 const addDaysTo = (day, n) => { const d = new Date(`${day}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + Number(n || 0)); return d.toISOString().slice(0, 10); };
@@ -60,7 +61,7 @@ function KudosForm({ data, initialTo, onClose, onSaved }) {
   );
 }
 
-function KudosTab({ data, onGive }) {
+function KudosTab({ data, onGive, reload }) {
   return (
     <div className="space-y-4">
       <div className="grid gap-4 lg:grid-cols-2">
@@ -82,6 +83,7 @@ function KudosTab({ data, onGive }) {
             { key: 'fromName', label: 'From' },
             { key: 'what', label: 'What they did' },
             { key: 'value', label: 'Value', render: (k) => (k.value ? <Badge tone="teal">{k.value}</Badge> : '') },
+            { key: 'del', label: '', render: (k) => <DeleteRecord kind="kudos" id={k.id} name={`Kudos to ${k.toName}`} label="" onDeleted={reload} /> },
           ]} />
       </Panel>
     </div>
@@ -116,6 +118,7 @@ function PulseTab({ data, reload }) {
           { key: 'support', label: 'Support', align: 'right' },
           { key: 'recommend', label: 'Recommend', align: 'right' },
           { key: 'comment', label: 'Comment', render: (p) => <span className="text-xs text-charcoal/75">{p.comment}</span> },
+          { key: 'del', label: '', render: (p) => <DeleteRecord kind="pulse" id={p.id} name={'Pulse answer'} label="" onDeleted={reload} /> },
         ]} />
       <Modal open={Boolean(form)} onClose={() => setForm(null)} title="Add a pulse response">
         {form && (
@@ -164,6 +167,7 @@ function EventsTab({ data, reload }) {
               <span className="w-24 shrink-0 text-xs tabular-nums text-charcoal/65">{formatDay(e.date)}</span>
               <span className="min-w-0 flex-1"><b>{e.title}</b> <Badge tone="default">{e.type}</Badge>{e.note && <span className="block text-xs text-charcoal/60">{e.note}</span>}</span>
               <button type="button" className="rounded-md p-1 text-charcoal/45 hover:bg-offwhite-100 hover:text-charcoal" aria-label={`Edit ${e.title}`} onClick={() => setForm({ ...e })}><Pencil size={13} /></button>
+              <DeleteRecord kind="event" id={e.id} name={e.title} label="" onDeleted={reload} />
             </li>
           ))}
         </ul>
@@ -200,7 +204,7 @@ export default function Culture() {
       <PageHeader title="Culture & Engagement" icon={Sparkles} actions={<Button onClick={() => setGiving('')}><Plus size={14} />Give kudos</Button>}>Values, rituals, recognition and how the team feels, week by week.</PageHeader>
       <Tabs value={tab} onChange={setTab} tabs={[{ key: 'culture', label: 'Values and rituals' }, { key: 'kudos', label: 'Recognition', count: data.kudos.length }, { key: 'pulse', label: 'Pulse and eNPS' }, { key: 'cel', label: 'Celebrations and events', count: data.celebrations.filter((c) => c.today).length, alert: data.celebrations.some((c) => c.today) }]} />
       {tab === 'culture' && <ListsTab data={data} reload={reload} />}
-      {tab === 'kudos' && <KudosTab data={data} onGive={setGiving} />}
+      {tab === 'kudos' && <KudosTab data={data} reload={reload} onGive={setGiving} />}
       {tab === 'pulse' && <PulseTab data={data} reload={reload} />}
       {tab === 'cel' && <EventsTab data={data} reload={reload} />}
       <Modal open={giving !== null} onClose={() => setGiving(null)} title="Give kudos">

@@ -11,6 +11,7 @@ import JourneyBar from '../../components/JourneyBar.jsx';
 import PersonSelect from '../../components/PersonSelect.jsx';
 import usePeople from '../../usePeople.js';
 import { DataTable, Empty, Field, Loading, Notice, PageHeader, Panel, Tabs, inputClass } from '../../components/HrUi.jsx';
+import DeleteRecord from '../../components/DeleteRecord.jsx';
 import { Rating, ScorePill, TONE_BADGE, useAction, useLoad, useTab } from './joiningUi.jsx';
 import LinesEditor from './LinesEditor.jsx';
 
@@ -171,6 +172,7 @@ function FeedbackTab({ personParam, setNotice }) {
         { key: 'keepDoing', label: 'Keep doing' },
         { key: 'improve', label: 'Improve' },
         { key: 'action', label: 'Agreed action' },
+        { key: 'del', label: '', render: (f) => <DeleteRecord kind="feedback" id={f.id} name={`Feedback to ${f.to}`} label="" onDeleted={(message) => { setNotice(message); reload(); }} /> },
       ]} />
       <Dialog open={Boolean(form)} title="Give feedback" onClose={() => setForm(null)} busy={action.busy} error={action.error} onSubmit={submit} submitLabel="Save feedback" wide>
         {form && <>
@@ -219,7 +221,7 @@ function PipTab({ setNotice }) {
       <div className="grid gap-4 lg:grid-cols-2">
         {openPips.map((pip) => (
           <Panel key={pip.id} title={pip.person.name} hint={`${formatDay(pip.start)} to ${formatDay(pip.ends)} · ${pip.daysLeft >= 0 ? `${pip.daysLeft} days left` : `ended ${-pip.daysLeft} days ago`}${pip.supervisor ? ` · supervisor ${pip.supervisor}` : ''}`}
-            action={<Badge tone={PIP_TONE[pip.status]}>{pip.status}</Badge>}>
+            action={<span className="flex items-center gap-1.5"><Badge tone={PIP_TONE[pip.status]}>{pip.status}</Badge><DeleteRecord kind="pip" id={pip.id} name={`PIP of ${pip.person.name}`} label="" onDeleted={(message) => { setNotice(message); reload(); }} /></span>}>
             <p className="text-[13px] text-charcoal/75">{pip.reason}</p>
             <ol className="mt-2 list-decimal space-y-1 pl-5 text-[13px] text-charcoal">{pip.goals.map((g) => <li key={g}>{g}</li>)}</ol>
             {pip.checkinDue && <div className="mt-3"><Notice tone="warn">A weekly check-in is due{pip.lastCheckin ? ` (last on ${formatDay(pip.lastCheckin)})` : ''}.</Notice></div>}
@@ -242,6 +244,7 @@ function PipTab({ setNotice }) {
             { key: 'start', label: 'Period', render: (p) => `${formatDay(p.start)} to ${formatDay(p.ends)}` },
             { key: 'status', label: 'Result', render: (p) => <Badge tone={PIP_TONE[p.status]}>{p.status}</Badge> },
             { key: 'outcome', label: 'Outcome and decision' },
+            { key: 'del', label: '', render: (p) => <DeleteRecord kind="pip" id={p.id} name={`PIP of ${p.person.name}`} label="" onDeleted={(message) => { setNotice(message); reload(); }} /> },
           ]} />
         </Panel>
       )}
@@ -320,6 +323,7 @@ function IncrementsTab({ setNotice }) {
             { key: 'status', label: 'Status', render: (i) => <Badge tone={i.status === 'Approved' ? 'green' : i.status === 'Rejected' ? 'danger' : 'amber'}>{i.status}</Badge> },
             { key: 'by', label: 'By', render: (i) => [i.proposedByName, i.decidedByName].filter(Boolean).join(' → ') },
             { key: 'reason', label: 'Reason', render: (i) => [i.reason, i.decisionNote].filter(Boolean).join(' · ') },
+            { key: 'del', label: '', render: (i) => <DeleteRecord kind="increment" id={i.id} name={`Salary change of ${i.person}`} label="" onDeleted={(message) => { setNotice(message); reload(); }} /> },
           ]} />
         </Panel>
       )}

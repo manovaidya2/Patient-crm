@@ -9,6 +9,7 @@ import { formatDay, formatStamp, todayDay } from '../../constants.js';
 import PersonSelect from '../../components/PersonSelect.jsx';
 import usePeople from '../../usePeople.js';
 import { DataTable, Field, Loading, Notice, PageHeader, Panel, TodayTile, inputClass } from '../../components/HrUi.jsx';
+import DeleteRecord from '../../components/DeleteRecord.jsx';
 import { useLoad, useSaver } from './policyUi.js';
 
 const SEVERITY_TONE = { Low: 'default', Medium: 'amber', High: 'orange', Critical: 'danger' };
@@ -116,6 +117,7 @@ export default function Grievances() {
           { key: 'assignedToName', label: 'Assigned to' },
           { key: 'resolveBy', label: 'Resolve by', render: (g) => <span className={g.pastSla ? 'font-bold text-[#C2410C]' : ''}>{formatDay(g.resolveBy)}</span> },
           { key: 'status', label: 'Status', render: (g) => <Badge tone={STATUS_TONE[g.status]}>{g.status}</Badge> },
+          { key: 'del', label: '', render: (g) => <DeleteRecord kind="grievance" id={g.id} name={`${g.type} case`} label="" onDeleted={reload} /> },
         ]} />
       <Panel title="How cases are handled">
         <ol className="list-decimal space-y-1 pl-5 text-[13px] text-charcoal">

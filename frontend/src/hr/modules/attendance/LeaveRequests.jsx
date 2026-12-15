@@ -9,6 +9,7 @@ import { formatDay, formatStamp, todayDay } from '../../constants.js';
 import { errorText } from '../../useHr.js';
 import PersonSelect from '../../components/PersonSelect.jsx';
 import { DataTable, Empty, Field, Loading, Notice, Panel, inputClass } from '../../components/HrUi.jsx';
+import DeleteRecord from '../../components/DeleteRecord.jsx';
 import { days } from './shared.js';
 
 const STATUS_TONE = { Pending: 'orange', Approved: 'green', Rejected: 'danger', Cancelled: 'inactive' };
@@ -112,7 +113,7 @@ export default function LeaveRequests({ personId = '' }) {
           { key: 'reason', label: 'Reason', render: (l) => <span className="text-charcoal/70">{l.reason}</span> },
           { key: 'status', label: 'Status', render: (l) => <span className="flex flex-wrap items-center gap-1"><Badge tone={STATUS_TONE[l.status]}>{l.status}</Badge>{l.onCareSchedule && l.status === 'Approved' && <Badge tone="teal">On Care Schedule</Badge>}</span> },
           { key: 'by', label: 'Decided by', render: (l) => <span className="text-xs text-charcoal/60">{l.decidedByName ? `${l.decidedByName}, ${formatStamp(l.decidedAt)}` : l.cancelledByName ? `Cancelled by ${l.cancelledByName}` : ''}{l.decisionNote ? ` · ${l.decisionNote}` : ''}</span> },
-          { key: 'act', label: '', render: (l) => (['Pending', 'Approved'].includes(l.status) ? <Button size="sm" variant="outline" onClick={() => ask(l, 'cancel')}>Cancel</Button> : null) },
+          { key: 'act', label: '', render: (l) => <span className="flex justify-end gap-1">{['Pending', 'Approved'].includes(l.status) && <Button size="sm" variant="outline" onClick={() => ask(l, 'cancel')}>Cancel</Button>}<DeleteRecord kind="leave" id={l.id} name={`Leave of ${l.employeeName}`} label="" onDeleted={(message) => { setNotice(message); load(); }} /></span> },
         ]} />
       </Panel>
 

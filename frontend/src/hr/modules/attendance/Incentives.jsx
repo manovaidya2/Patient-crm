@@ -8,6 +8,7 @@ import { ROLE_FAMILIES, formatMoney, todayDay } from '../../constants.js';
 import { errorText } from '../../useHr.js';
 import PersonSelect from '../../components/PersonSelect.jsx';
 import { DataTable, Empty, Field, Loading, Notice, Panel, inputClass } from '../../components/HrUi.jsx';
+import DeleteRecord from '../../components/DeleteRecord.jsx';
 
 const PAYOUTS = ['Per unit', 'Fixed amount', 'Percent of value'];
 const blankRule = { roleFamily: 'counsellor', metric: '', from: 1, to: 999, payout: 'Per unit', value: '' };
@@ -60,7 +61,7 @@ export default function Incentives({ month: wanted, onMonth, personId = '' }) {
                 { key: 'metric', label: 'Metric', render: (r) => <span className="font-semibold">{r.metric}</span> },
                 { key: 'range', label: 'Units', render: (r) => `${r.from} to ${r.to >= 999999 ? 'any' : r.to}` },
                 { key: 'pays', label: 'Pays', render: (r) => (r.payout === 'Percent of value' ? `${r.value}% of value` : `${formatMoney(r.value)} ${r.payout === 'Per unit' ? 'a unit' : 'fixed'}`) },
-                { key: 'on', label: '', render: (r) => <span className="flex justify-end gap-1.5">{!r.active && <Badge tone="inactive">Off</Badge>}<Button size="sm" variant="outline" onClick={() => toggle(r)}>{r.active ? 'Switch off' : 'Switch on'}</Button><Button size="sm" variant="outline" aria-label="Edit rule" onClick={() => { setFormError(''); setRule({ ...r }); }}><Pencil size={13} /></Button></span> },
+                { key: 'on', label: '', render: (r) => <span className="flex justify-end gap-1.5">{!r.active && <Badge tone="inactive">Off</Badge>}<Button size="sm" variant="outline" onClick={() => toggle(r)}>{r.active ? 'Switch off' : 'Switch on'}</Button><Button size="sm" variant="outline" aria-label="Edit rule" onClick={() => { setFormError(''); setRule({ ...r }); }}><Pencil size={13} /></Button><DeleteRecord kind="incentiveRule" id={r.id} name={r.metric} label="" onDeleted={(message) => { setNotice(message); load(); }} /></span> },
               ]} />
             </Panel>
             <Panel title={`Entries for ${data.label}`} action={!data.frozen && <Button size="sm" onClick={() => { setFormError(''); setEntry({ person: personId || '', metric: data.metrics[0] || '', achieved: '', note: '' }); }}><Plus size={13} />Add entry</Button>}>
@@ -69,7 +70,7 @@ export default function Incentives({ month: wanted, onMonth, personId = '' }) {
                 { key: 'metric', label: 'Metric' },
                 { key: 'achieved', label: 'Achieved', align: 'right' },
                 { key: 'note', label: 'Note', render: (x) => <span className="text-charcoal/65">{x.note}</span> },
-                { key: 'edit', label: '', render: (x) => (data.frozen ? null : <Button size="sm" variant="outline" aria-label="Edit entry" onClick={() => { setFormError(''); setEntry({ id: x.id, metric: x.metric, achieved: x.achieved, note: x.note, name: x.name }); }}><Pencil size={13} /></Button>) },
+                { key: 'edit', label: '', render: (x) => (data.frozen ? null : <span className="flex justify-end gap-1"><Button size="sm" variant="outline" aria-label="Edit entry" onClick={() => { setFormError(''); setEntry({ id: x.id, metric: x.metric, achieved: x.achieved, note: x.note, name: x.name }); }}><Pencil size={13} /></Button><DeleteRecord kind="incentiveEntry" id={x.id} name={`${x.metric} of ${x.name}`} label="" onDeleted={(message) => { setNotice(message); load(); }} /></span>) },
               ]} />
             </Panel>
           </div>

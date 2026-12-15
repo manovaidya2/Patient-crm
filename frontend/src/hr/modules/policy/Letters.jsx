@@ -8,6 +8,7 @@ import { formatDay } from '../../constants.js';
 import { errorText } from '../../useHr.js';
 import PersonSelect from '../../components/PersonSelect.jsx';
 import { DataTable, Empty, Field, Loading, Notice, PageHeader, Panel, Tabs, inputClass } from '../../components/HrUi.jsx';
+import DeleteRecord from '../../components/DeleteRecord.jsx';
 import { copyText, downloadFile, printLetter, useLoad, useSaver, useTabParam } from './policyUi.js';
 
 const fill = (text, values) => String(text || '').replace(/\{\{\s*([a-zA-Z][a-zA-Z0-9_]*)\s*\}\}/g, (match, field) => (values[field] ? values[field] : `[${field}]`));
@@ -163,6 +164,7 @@ function Library({ data, reload, onUse }) {
                   {t.isActive && <Button size="sm" variant="outline" onClick={() => onUse(t)}><FileText size={13} />Use</Button>}
                   {data.canEdit && <Button size="sm" variant="outline" onClick={() => setForm({ ...t })}><Pencil size={13} />Edit</Button>}
                   {data.canEdit && <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => api.patch(`/hr/policy/templates/${t.id}`, { isActive: !t.isActive }), reload)}>{t.isActive ? <><Archive size={13} />Archive</> : <><ArchiveRestore size={13} />Use again</>}</Button>}
+                  <DeleteRecord kind="letterTemplate" id={t.id} name={t.name} onDeleted={reload} />
                 </div>
               </li>
             ))}
@@ -197,6 +199,7 @@ function Issued() {
           { key: 'sentBy', label: 'Sent by' },
           { key: 'byName', label: 'Issued by' },
           { key: 'signed', label: 'Signed copy', render: (l) => (l.hasSigned ? <Badge tone="green">Kept</Badge> : <span className="text-charcoal/40">None</span>) },
+          { key: 'del', label: '', render: (l) => <DeleteRecord kind="letter" id={l.id} name={`${l.templateName}: ${l.personName}`} label="" onDeleted={reload} /> },
         ]} />
       <Modal open={Boolean(open)} onClose={() => setOpen(null)} title={open ? `${open.templateName}: ${open.personName}` : ''} className="max-w-2xl">
         {open && (
