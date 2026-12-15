@@ -45,7 +45,7 @@ const approvals = async ({ settings } = {}) => {
     out.push({
       kind: 'payroll', id: run.month, title: `Payroll ${R.monthLabel(run.month)}`,
       detail: `Net ₹${Number(totals.net || 0).toLocaleString('en-IN')} for ${totals.people} people${verified ? `, verified by ${verified.byName}` : ''}`,
-      link: `/admin/hr/payroll?month=${run.month}`, approvePath: `/hr/attendance/payroll/${run.month}/approve`, rejectPath: `/hr/attendance/payroll/${run.month}/reject`,
+      link: `/admin/hr/payroll?month=${run.month}`, approvePath: `/hr/attendance/payroll/${run.month}/approve`, rejectPath: `/hr/attendance/payroll/${run.month}/reject`, rejectLabel: 'Send back for changes',
     });
   }
   return out;
@@ -115,4 +115,14 @@ const forEmployee = async (profileId) => {
   return { sections };
 };
 
-module.exports = { dayRegister, journey, approvals, inbox, forEmployee, today, analytics };
+// Sidebar counts of the HR login: leave requests waiting for a decision.
+const navCounts = async () => ({ attendance: await HrLeave.countDocuments({ status: 'Pending' }) });
+
+// What came back to HR from the HR Admin: a verified payroll sent back to draft (until HR verifies it again).
+const returned = async () => {
+  const drafts = await HrPayRun.find({ status: 'Draft', 'history.0': { $exists: true } }).select('month history').lean();
+  return drafts.map((run) => ({ run, last: run.history[run.history.length - 1] })).filter(({ last }) => last?.from === 'Verified' && last?.to === 'Draft')
+    .map(({ run, last }) => ({ kind: 'payroll', id: run.month, state: 'changes', title: `Payroll ${R.monthLabel(run.month)}`, note: last.note || '', byName: last.byName || '', at: last.at || null, link: `/admin/hr/payroll?month=${run.month}` }));
+};
+
+module.exports = { navCounts, returned, dayRegister, journey, approvals, inbox, forEmployee, today, analytics };

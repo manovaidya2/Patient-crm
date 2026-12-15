@@ -10,6 +10,7 @@ import { errorText } from '../../useHr.js';
 import { Avatar, Empty, Loading, Notice, PageHeader, Panel, StatTile, inputClass } from '../../components/HrUi.jsx';
 import AssignedTasks from '../ops/AssignedTasks.jsx';
 import DayReport from '../ops/DayReport.jsx';
+import { useHrLive } from '../../useHrLive.js';
 
 const shift = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 const clock = (at) => (at ? new Date(at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '');
@@ -88,6 +89,8 @@ export default function TeamWork() {
     api.get('/hr/admin/team-work', { params: { date: day }, skipCache: true }).then(({ data: body }) => { if (live) setData(body); }).catch((err) => { if (live) setError(errorText(err, 'Team work could not be loaded.')); });
     return () => { live = false; };
   }, [day, again]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Live: a tick, a progress update or a report sent by HR shows here without a page refresh.
+  useHrLive(() => setAgain((n) => n + 1));
   const go = (next) => { setAgain(0); setParams(next === today ? {} : { date: next }, { replace: true }); };
 
   const picker = (

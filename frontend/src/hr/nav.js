@@ -1,9 +1,10 @@
 import {
   Activity, CheckSquare, UsersRound as TeamIcon, BriefcaseBusiness, BookOpen, Briefcase, CalendarDays, ClipboardCheck, ClipboardList, Crown, FileText, Footprints,
-  Gauge, IndianRupee, KeyRound, LayoutDashboard, LineChart, LogOut, Megaphone, MessageSquareWarning,
+  Gauge, Inbox, IndianRupee, KeyRound, LayoutDashboard, LineChart, LogOut, Megaphone, MessageSquareWarning,
   Scale, Settings2, ShieldCheck, Sparkles, Target, UserCheck, UsersRound,
 } from 'lucide-react';
 import { HR_HOME, isHrAdminUser } from './constants.js';
+import NavBadge from './components/NavBadge.jsx';
 
 // The HR system's menu (src/systems/registry.js), the same order as the sample: the Admin panel (HR Admin and Super
 // Admin only), then the HR panel - Today, 1 Hiring, 2 Joining, 3 People, 4 Policy & exit, 5 Culture.
@@ -14,7 +15,7 @@ const p = (path) => `${HR_HOME}/${path}`;
 export const HR_PAGES = {
   controlRoom: p('control-room'), approvals: p('approvals'), teamWork: p('team-work'), hiringControl: p('hiring-control'), policyAdmin: p('policies-admin'), reports: p('reports'), scorecard: p('scorecard'), verify: p('verify'), settings: p('settings'),
   activity: p('activity'), access: p('access'),
-  dashboard: HR_HOME, myDay: p('my-day'), rounds: p('rounds'),
+  dashboard: HR_HOME, myDay: p('my-day'), myRequests: p('my-requests'), rounds: p('rounds'),
   manpower: p('manpower'), posts: p('posts'), candidates: p('candidates'), interviews: p('interviews'), offers: p('offers'),
   onboarding: p('onboarding'), training: p('training'),
   employees: p('employees'), attendance: p('attendance'), payroll: p('payroll'), performance: p('performance'),
@@ -30,6 +31,8 @@ export const HR_MODULE = {
   // The tab opens the Admin Home: only the HR Admin and the Super Admin open HR from a tab; an HR login lands on the
   // HR Dashboard (constants/roles.js getDefaultRoute).
   home: p('control-room'),
+  // The orange counts of the menu (what waits for this login on a page), drawn beside each item.
+  NavBadge,
   navItems: [
     { heading: 'Admin panel', visible: admin },
     { to: HR_PAGES.controlRoom, icon: Crown, label: 'Admin Home', visible: admin },
@@ -47,6 +50,8 @@ export const HR_MODULE = {
     { to: HR_PAGES.dashboard, icon: LayoutDashboard, label: 'HR Dashboard', end: true },
     // The HR role's own day (checklist and end-of-day report). The HR Admin and the Super Admin read it in HR Team Work.
     { to: HR_PAGES.myDay, icon: ClipboardCheck, label: 'My Day', visible: (user) => !admin(user) },
+    // What the HR Admin sent back for changes or rejected, and what still waits for approval (the HR Admin has Approvals).
+    { to: HR_PAGES.myRequests, icon: Inbox, label: 'My Requests', visible: (user) => !admin(user) },
     { to: HR_PAGES.rounds, icon: Footprints, label: 'Floor Rounds' },
 
     { heading: '1 · Hiring' },

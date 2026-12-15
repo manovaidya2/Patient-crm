@@ -19,6 +19,8 @@ router.get('/overview', overview);
 router.get('/journey/:kind', shared.journey);
 router.get('/approvals', shared.approvals);
 router.get('/inbox', shared.inbox);
+router.get('/nav-counts', shared.navCounts);
+router.get('/my-requests', shared.myRequests);
 router.get('/dashboard', core.dashboard);
 router.get('/control-room', hrAdminOnly, core.controlRoom);
 router.get('/reports', hrAdminOnly, core.reports);

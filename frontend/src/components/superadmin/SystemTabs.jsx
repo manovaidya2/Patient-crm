@@ -81,6 +81,8 @@ export function SystemNav({ systemKey, collapsed, onNavigate }) {
   // The list of systems is the Super Admin's; here it only names a system whose pages are not built yet.
   const { systems } = useBusinessSystems(!module);
   const system = systems.find((s) => s.key === systemKey);
+  // A system may give its own count badge for its menu items (module.NavBadge, e.g. HR: requests waiting).
+  const Count = module?.NavBadge;
   // A built system's menu: links, section headings ({ heading }) and links only some people see ({ visible }).
   const items = module?.navItems?.length ? module.navItems.filter((item) => !item.visible || item.visible(user)) : [{ to: systemHomePath(systemKey), icon: LayoutDashboard, label: `${system?.name || 'System'} home`, end: true }];
   return (
@@ -89,9 +91,10 @@ export function SystemNav({ systemKey, collapsed, onNavigate }) {
         ? (collapsed
           ? (index > 0 && <div key={`h-${heading}`} className="my-2 border-t border-offwhite-100/10" />)
           : <p key={`h-${heading}`} className={`px-3 pb-1 text-[10.5px] font-bold uppercase tracking-[0.12em] text-teal-100/45 ${index > 0 ? 'pt-4' : 'pt-1'}`}>{heading}</p>)
-        : <NavLink key={to} to={to} end={end} onClick={onNavigate} title={collapsed ? label : undefined} className={itemClass(collapsed)}>
+        : <NavLink key={to} to={to} end={end} onClick={onNavigate} title={collapsed ? label : undefined} className={(state) => `relative ${itemClass(collapsed)(state)}`}>
           <Icon size={16} strokeWidth={2} className="shrink-0" />
           {!collapsed && <span className="min-w-0 flex-1 break-words">{label}</span>}
+          {Count && <Count to={to} collapsed={collapsed} />}
         </NavLink>
       ))}
       {!module && !collapsed && <p className="px-3 py-3 text-[11.5px] leading-snug text-teal-100/50">The pages of this system are not built yet. They will show here once built.</p>}

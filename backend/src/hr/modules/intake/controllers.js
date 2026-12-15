@@ -49,7 +49,8 @@ const formatRequest = (r, pipeline, jdTitle = '') => ({
   id: String(r._id), role: r.role, roleFamily: r.roleFamily, roleFamilyName: roleFamilyOf(r.roleFamily).name, department: r.department, system: r.system,
   positions: r.positions, filled: r.filled || 0, reason: r.reason, priority: r.priority, status: r.status, jd: r.jd ? String(r.jd) : '', jdTitle,
   salaryMin: r.salaryMin || 0, salaryMax: r.salaryMax || 0, raisedOn: r.raisedOn, neededBy: r.neededBy, raisedByName: r.raisedByName,
-  approvedByName: r.approvedByName, approvedAt: r.approvedAt, notes: r.notes, updatedByName: r.updatedByName, createdAt: r.createdAt, pipeline,
+  approvedByName: r.approvedByName, approvedAt: r.approvedAt, notes: r.notes,
+  review: r.review?.state ? { state: r.review.state, note: r.review.note || '', byName: r.review.byName || '', at: r.review.at || null, seen: Boolean(r.review.seenAt) } : null, updatedByName: r.updatedByName, createdAt: r.createdAt, pipeline,
 });
 
 // @route GET /api/hr/intake/requests
@@ -64,7 +65,7 @@ const listRequests = asyncHandler(async (req, res) => {
     requests: requests.map((r) => formatRequest(r, R.requestPipeline(r, posts, candidates), jdTitle(r.jd))),
     stats: {
       positionsOpen: R.openPositionsOf(requests),
-      waitingApproval: requests.filter((r) => r.status === 'Planned').length,
+      waitingApproval: requests.filter((r) => r.status === 'Planned' && r.review?.state !== 'changes').length,
       filledThisYear: requests.filter((r) => r.status === 'Filled' && String(new Date(r.updatedAt || r.createdAt).getFullYear()) === year).length,
       applicantsInProcess: candidates.filter((c) => R.ACTIVE_STAGES.includes(c.stage)).length,
     },
@@ -98,12 +99,55 @@ const updateRequest = asyncHandler(async (req, res) => {
   res.json({ success: true, request: formatRequest(doc.toObject(), null) });
 });
 
+// ---- sent back for changes / rejected (requests and paid ads) ----
+// The HR Admin does not approve it as it is: either sends it back to HR with what to change (it waits for HR, who
+// edits it and sends it again), or rejects it with the reason. HR sees both on "My Requests".
+const NO_REVIEW = { state: '', note: '', byName: '', at: null, seenAt: null };
+const reviewOf = (req, state, note) => ({ state, note, byName: by(req), at: new Date(), seenAt: null });
+const REVIEWED = {
+  request: { Model: HrRequest, area: 'manpower', name: 'request', label: (d) => `${d.role} × ${d.positions}`, missing: 'This request was not found' },
+  ad: { Model: null, area: 'posts', name: 'ad', label: (d) => `Hiring ad ${d.role}`, missing: 'This hiring ad was not found' },
+};
+const reviewed = async (kind, id) => { const k = REVIEWED[kind]; const Model = k.Model || HrHiringAd; return { k, doc: valid(id) ? await Model.findById(id) : null }; };
+// @route POST /api/hr/intake/requests/:id/send-back | /ads/:id/send-back   { note }   (HR Admin / Super Admin)
+const sendBack = (kind) => asyncHandler(async (req, res) => {
+  const { k, doc } = await reviewed(kind, req.params.id);
+  if (!doc) return fail(res, 404, k.missing);
+  if (doc.status !== 'Planned') return fail(res, 400, `This ${k.name} is already ${doc.status}`);
+  const note = input.text(req.body?.note, 500);
+  if (note.length < 3) return fail(res, 400, 'Write what HR should change');
+  doc.set({ review: reviewOf(req, 'changes', note), updatedByName: by(req) });
+  await doc.save();
+  logActivity(req, { area: k.area, action: kind === 'ad' ? 'Ad sent back' : 'Request sent back', text: `Sent back for changes: ${k.label(doc)} - ${note}`, refType: kind, refId: doc._id });
+  res.json({ success: true });
+});
+// @route POST /api/hr/intake/requests/:id/resubmit | /ads/:id/resubmit   HR has made the changes: it waits for approval again.
+const resubmit = (kind) => asyncHandler(async (req, res) => {
+  const { k, doc } = await reviewed(kind, req.params.id);
+  if (!doc) return fail(res, 404, k.missing);
+  if (doc.status !== 'Planned' || doc.review?.state !== 'changes') return fail(res, 400, `This ${k.name} was not sent back for changes`);
+  doc.set({ review: NO_REVIEW, updatedByName: by(req) });
+  await doc.save();
+  logActivity(req, { area: k.area, action: kind === 'ad' ? 'Ad sent again' : 'Request sent again', text: `Sent again for approval after changes: ${k.label(doc)}`, refType: kind, refId: doc._id });
+  res.json({ success: true });
+});
+// @route POST /api/hr/intake/requests/:id/seen | /ads/:id/seen   HR has read a rejection: it leaves "My Requests".
+const markSeen = (kind) => asyncHandler(async (req, res) => {
+  const { k, doc } = await reviewed(kind, req.params.id);
+  if (!doc) return fail(res, 404, k.missing);
+  if (doc.review?.state !== 'rejected') return fail(res, 400, `This ${k.name} was not rejected`);
+  doc.review.seenAt = new Date();
+  await doc.save();
+  logActivity(req, { area: k.area, action: 'Rejection read', text: `Read the rejection of ${k.label(doc)}`, refType: kind, refId: doc._id });
+  res.json({ success: true });
+});
+
 // @route POST /api/hr/intake/requests/:id/approve   (HR Admin / Super Admin)
 const approveRequest = asyncHandler(async (req, res) => {
   const doc = valid(req.params.id) ? await HrRequest.findById(req.params.id) : null;
   if (!doc) return fail(res, 404, 'This request was not found');
   if (doc.status !== 'Planned') return fail(res, 400, `This request is already ${doc.status}`);
-  doc.set({ status: 'Approved', approvedByName: by(req), approvedAt: new Date(), updatedByName: by(req) });
+  doc.set({ status: 'Approved', approvedByName: by(req), approvedAt: new Date(), updatedByName: by(req), review: NO_REVIEW });
   await doc.save();
   logActivity(req, { area: 'manpower', action: 'Request approved', text: `Approved: ${doc.role} × ${doc.positions}`, refType: 'request', refId: doc._id });
   res.json({ success: true, request: formatRequest(doc.toObject(), null) });
@@ -115,9 +159,10 @@ const cancelRequest = asyncHandler(async (req, res) => {
   if (!doc) return fail(res, 404, 'This request was not found');
   if (['Filled', 'Cancelled'].includes(doc.status)) return fail(res, 400, `This request is already ${doc.status}`);
   const was = doc.status;
-  doc.set({ status: 'Cancelled', updatedByName: by(req) });
+  const why = input.text(req.body?.note || req.body?.reason, 500);
+  doc.set({ status: 'Cancelled', updatedByName: by(req), ...(was === 'Planned' ? { review: reviewOf(req, 'rejected', why) } : {}) });
   await doc.save();
-  logActivity(req, { area: 'manpower', action: was === 'Planned' ? 'Request rejected' : 'Request cancelled', text: `${was === 'Planned' ? 'Rejected' : 'Cancelled'}: ${doc.role}`, refType: 'request', refId: doc._id });
+  logActivity(req, { area: 'manpower', action: was === 'Planned' ? 'Request rejected' : 'Request cancelled', text: `${was === 'Planned' ? 'Rejected' : 'Cancelled'}: ${doc.role}${why ? ` - ${why}` : ''}`, refType: 'request', refId: doc._id });
   res.json({ success: true, request: formatRequest(doc.toObject(), null) });
 });
 
@@ -492,7 +537,7 @@ const decideAd = (approve) => asyncHandler(async (req, res) => {
   if (!doc) return fail(res, 404, 'This hiring ad was not found');
   if (doc.status !== 'Planned') return fail(res, 400, `This ad is already ${doc.status}`);
   const note = input.text(req.body?.note, 300);
-  doc.set({ status: approve ? 'Live' : 'Done', notes: note ? `${doc.notes ? `${doc.notes}\n` : ''}${approve ? 'Approved' : 'Not approved'}: ${note}` : doc.notes, updatedByName: by(req) });
+  doc.set({ review: approve ? NO_REVIEW : reviewOf(req, 'rejected', note), status: approve ? 'Live' : 'Done', notes: note ? `${doc.notes ? `${doc.notes}\n` : ''}${approve ? 'Approved' : 'Not approved'}: ${note}` : doc.notes, updatedByName: by(req) });
   await doc.save();
   logActivity(req, { area: 'posts', action: approve ? 'Ad approved' : 'Ad rejected', text: `Hiring ad ${doc.role} (₹${doc.dailyBudget || 0} a day): ${approve ? 'approved, now Live' : 'not approved'}${note ? ` - ${note}` : ''}`, refType: 'ad', refId: doc._id });
   res.json({ success: true });
@@ -500,6 +545,8 @@ const decideAd = (approve) => asyncHandler(async (req, res) => {
 
 module.exports = {
   approveAd: decideAd(true), rejectAd: decideAd(false),
+  sendBackRequest: sendBack('request'), resubmitRequest: resubmit('request'), seenRequest: markSeen('request'),
+  sendBackAd: sendBack('ad'), resubmitAd: resubmit('ad'), seenAd: markSeen('ad'),
   changeStage, setDoNotHire,
   meta, listRequests, createRequest, updateRequest, approveRequest, cancelRequest, listJds, createJd, updateJd,
   listPosts, createPost, updatePost, createAd, updateAd,

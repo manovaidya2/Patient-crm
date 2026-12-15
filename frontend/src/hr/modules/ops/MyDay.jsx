@@ -10,6 +10,7 @@ import { HR_PAGES } from '../../nav.js';
 import { errorText } from '../../useHr.js';
 import { Field, Loading, Notice, PageHeader, Panel, TodayTile, inputClass } from '../../components/HrUi.jsx';
 import { useLoad, when } from './opsUi.jsx';
+import { refreshHrNavCounts, useHrLive } from '../../useHrLive.js';
 import AssignedTasks from './AssignedTasks.jsx';
 import DayReport from './DayReport.jsx';
 import TaskLibrary from './TaskLibrary.jsx';
@@ -141,6 +142,8 @@ export default function MyDay() {
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState('');
   const [notice, setNotice] = useState('');
+  // Live: a task the HR Admin assigns (or anything else changed by someone else) shows without a page refresh.
+  useHrLive(() => { reload(); });
 
   // The system's count of the day, read fresh each time the report form opens.
   const eodOpen = Boolean(eod);
@@ -154,7 +157,7 @@ export default function MyDay() {
 
   const run = async (request, message) => {
     setBusy(true); setFormError('');
-    try { await request(); setNotice(message); await reload(); return true; } catch (err) { setFormError(errorText(err)); return false; } finally { setBusy(false); }
+    try { await request(); setNotice(message); await reload(); refreshHrNavCounts(); return true; } catch (err) { setFormError(errorText(err)); return false; } finally { setBusy(false); }
   };
   const tick = async (event) => {
     event.preventDefault();

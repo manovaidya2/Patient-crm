@@ -3,6 +3,7 @@ const { journeyCounts, stepsOf, collect } = require('../services/journey');
 const { loadSettings, workingPeople } = require('../services/people');
 const { isHrAdminLevel } = require('../utils/access');
 const { today } = require('../utils/dates');
+const live = require('../services/live');
 
 // @route GET /api/hr/journey/:kind   kind = hire | people
 const journey = asyncHandler(async (req, res) => {
@@ -27,4 +28,37 @@ const inbox = asyncHandler(async (req, res) => {
   res.json({ success: true, items: lists.flat().sort((a, b) => (order[a.tone] ?? 3) - (order[b.tone] ?? 3)) });
 });
 
-module.exports = { journey, approvals, inbox };
+// @route GET /api/hr/nav-counts   The orange counts of the HR menu: what waits for THIS login, by page.
+//   HR Admin / Super Admin: { approvals } = everything waiting for their approval (every module).
+//   HR login: { 'my-requests': sent back or rejected by the HR Admin, 'my-day': open assigned tasks, attendance: leave requests waiting,
+//               exits: resignations to acknowledge, grievances: open cases }.
+// The admin count needs every module's approval list, so it is kept until something in HR changes (live.stamp),
+// at most 30 seconds.
+let kept = { stamp: -1, at: 0, value: 0 };
+const navCounts = asyncHandler(async (req, res) => {
+  const admin = isHrAdminLevel(req.hr.level);
+  const args = { today: today(), settings: await loadSettings(), level: req.hr.level, userId: String(req.user._id) };
+  let counts = {};
+  if (admin) {
+    if (kept.stamp !== live.stamp() || Date.now() - kept.at > 30000) kept = { stamp: live.stamp(), at: Date.now(), value: (await collect('approvals', args, [])).flat().length };
+    counts = { approvals: kept.value };
+  } else {
+    const [byPage, back] = await Promise.all([collect('navCounts', args, {}), collect('returned', args, [])]);
+    // My Requests: what the HR Admin sent back for changes or rejected.
+    counts = Object.assign({ 'my-requests': back.flat().length }, ...byPage);
+  }
+  res.json({ success: true, side: admin ? 'admin' : 'hr', counts: Object.fromEntries(Object.entries(counts).filter(([, n]) => Number(n) > 0)) });
+});
+
+// @route GET /api/hr/my-requests   HR's side of the approvals: what came back from the HR Admin (changes asked,
+// rejected), what still waits for the HR Admin, and the decisions taken.
+const myRequests = asyncHandler(async (req, res) => {
+  const { decidedList, returnedList } = require('./adminController');
+  const args = { today: today(), settings: await loadSettings() };
+  const [waiting, returned, decided] = await Promise.all([collect('approvals', args, []), returnedList(args), decidedList()]);
+  // HR reads the waiting list; only the HR Admin decides (no approve / reject paths here).
+  const open = waiting.flat().map(({ kind, id, title, detail, link }) => ({ kind, id, title, detail, link }));
+  res.json({ success: true, returned, waiting: open, decided: decided.slice(0, 60) });
+});
+
+module.exports = { journey, approvals, inbox, navCounts, myRequests };

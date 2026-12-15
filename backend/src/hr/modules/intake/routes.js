@@ -13,6 +13,9 @@ router.route('/requests').get(c.listRequests).post(c.createRequest);
 router.patch('/requests/:id', c.updateRequest);
 router.post('/requests/:id/approve', hrAdminOnly, c.approveRequest);
 router.post('/requests/:id/cancel', hrAdminOnly, c.cancelRequest);
+router.post('/requests/:id/send-back', hrAdminOnly, c.sendBackRequest);
+router.post('/requests/:id/resubmit', c.resubmitRequest);
+router.post('/requests/:id/seen', c.seenRequest);
 
 router.route('/jds').get(c.listJds).post(c.createJd);
 router.patch('/jds/:id', c.updateJd);
@@ -23,6 +26,9 @@ router.post('/ads', c.createAd);
 router.patch('/ads/:id', c.updateAd);
 router.post('/ads/:id/approve', hrAdminOnly, c.approveAd);
 router.post('/ads/:id/reject', hrAdminOnly, c.rejectAd);
+router.post('/ads/:id/send-back', hrAdminOnly, c.sendBackAd);
+router.post('/ads/:id/resubmit', c.resubmitAd);
+router.post('/ads/:id/seen', c.seenAd);
 
 router.route('/candidates').get(c.listCandidates).post(c.createCandidate);
 router.route('/candidates/:id').get(c.getCandidate).patch(c.updateCandidate);

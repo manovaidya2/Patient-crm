@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Plus, X } from 'lucide-react';
 import api from '../../../api/axios.js';
+import { useHrLive } from '../../useHrLive.js';
 import Button from '../../../components/ui/Button.jsx';
 import Badge from '../../../components/ui/Badge.jsx';
 import Modal from '../../../components/ui/Modal.jsx';
@@ -33,6 +34,8 @@ export default function LeaveRequests({ personId = '' }) {
   ]).then(([l, b]) => { setLeaves(l.data.leaves); setBalances(b.data); setError(''); })
     .catch((err) => setError(errorText(err, 'Leave could not be loaded. Check the connection and reload.'))), []);
   useEffect(() => { load(); }, [load]);
+  // Live: a new leave request, or a decision taken by someone else, shows without a page refresh.
+  useHrLive(() => { load(); }, ['attendance']);
 
   const types = balances?.types || [];
   // ?person: that person's leave only (the leave list knows them by their HR record id).

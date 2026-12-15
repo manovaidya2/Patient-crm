@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Lock, MessageSquareWarning, Plus } from 'lucide-react';
 import api from '../../../api/axios.js';
+import { useHrLive } from '../../useHrLive.js';
 import Button from '../../../components/ui/Button.jsx';
 import Badge from '../../../components/ui/Badge.jsx';
 import Modal from '../../../components/ui/Modal.jsx';
@@ -82,6 +83,7 @@ function CaseDialog({ item, data, onClose, onSaved }) {
 // Grievances: confidential cases, acknowledged within 24 hours and closed within the SLA.
 export default function Grievances() {
   const { data, error, loading, reload } = useLoad('/hr/policy/grievances');
+  useHrLive(() => { reload(); }, ['grievances', 'policy']); // live: a new case shows without a page refresh
   const [raising, setRaising] = useState(false);
   const [openId, setOpenId] = useState(null);
   const [filter, setFilter] = useState('open');

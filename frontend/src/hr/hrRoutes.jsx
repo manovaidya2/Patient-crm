@@ -19,6 +19,7 @@ const L = {
   // HR panel.
   HrDashboard: lazy(() => import('./modules/core/HrDashboard.jsx')),
   MyDay: lazy(() => import('./modules/ops/MyDay.jsx')),
+  MyRequests: lazy(() => import('./modules/core/MyRequests.jsx')),
   FloorRounds: lazy(() => import('./modules/ops/FloorRounds.jsx')),
   ManpowerJds: lazy(() => import('./modules/intake/ManpowerJds.jsx')),
   JobPosts: lazy(() => import('./modules/intake/JobPosts.jsx')),
@@ -71,6 +72,7 @@ export const hrRoutes = (
 
     <Route path="hr" element={page(L.HrDashboard)} />
     <Route path="hr/my-day" element={page(L.MyDay)} />
+    <Route path="hr/my-requests" element={page(L.MyRequests)} />
     <Route path="hr/rounds" element={page(L.FloorRounds)} />
     <Route path="hr/manpower" element={page(L.ManpowerJds)} />
     <Route path="hr/posts" element={page(L.JobPosts)} />

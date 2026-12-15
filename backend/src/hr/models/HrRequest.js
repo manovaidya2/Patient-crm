@@ -24,6 +24,10 @@ const hrRequestSchema = new mongoose.Schema(
     approvedByName: { type: String, trim: true, default: '' },
     approvedAt: { type: Date, default: null },
     notes: { type: String, trim: true, maxlength: 1000, default: '' },
+    // What the HR Admin answered when it was not approved as it is: 'changes' = sent back to HR with a note (it waits
+    // for HR, not for the HR Admin, until HR sends it again); 'rejected' = turned down, with the reason. seenAt: HR
+    // has read a rejection (it then leaves their list).
+    review: { state: { type: String, enum: ['', 'changes', 'rejected'], default: '' }, note: { type: String, trim: true, maxlength: 500, default: '' }, byName: { type: String, trim: true, default: '' }, at: { type: Date, default: null }, seenAt: { type: Date, default: null } },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     updatedByName: { type: String, trim: true, default: '' },
   },

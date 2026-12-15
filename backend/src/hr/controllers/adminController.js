@@ -11,19 +11,23 @@ const { today, addDays } = require('../utils/dates');
 const DECIDED = /(approved|rejected|sent back|not approved|confirmed|not confirmed|probation extended|pip started|request cancelled|payroll (approved|marked paid|reopened)|^ad (approved|rejected))/i;
 const AREA_KIND = { candidates: 'request', manpower: 'request', requests: 'request', posts: 'ad', payroll: 'payroll', exits: 'fnf', onboarding: 'probation', performance: 'increment', attendance: 'leave' };
 
-// @route GET /api/hr/admin/approvals   What waits for a decision, and the decisions taken (newest first).
-const approvals = asyncHandler(async (req, res) => {
-  const args = { today: today(), settings: await loadSettings() };
-  const [pending, log] = await Promise.all([
-    collect('approvals', args, []),
-    HrActivity.find({}).sort({ at: -1 }).limit(600).lean(),
-  ]);
-  const decided = log.filter((a) => DECIDED.test(a.action || '')).slice(0, 150).map((a) => ({
+// The decisions taken, newest first (read from the activity log).
+const decidedList = async () => {
+  const log = await HrActivity.find({}).sort({ at: -1 }).limit(600).lean();
+  return log.filter((a) => DECIDED.test(a.action || '')).slice(0, 150).map((a) => ({
     id: String(a._id), at: a.at, byName: a.byName, action: a.action, text: a.text, area: a.area,
     kind: /ad (approved|rejected)/i.test(a.action) ? 'ad' : /pip/i.test(a.action) ? 'pip' : /salary/i.test(a.action) ? 'increment' : AREA_KIND[a.area] || a.area,
     good: !/rejected|sent back|not approved|not confirmed|cancelled/i.test(a.action),
   }));
-  res.json({ success: true, pending: pending.flat(), decided });
+};
+// What the HR Admin sent back to HR and is still with HR, newest first.
+const returnedList = async (args) => (await collect('returned', args, [])).flat().sort((a, b) => new Date(b.at || 0) - new Date(a.at || 0));
+
+// @route GET /api/hr/admin/approvals   What waits for a decision, what is back with HR, and the decisions taken.
+const approvals = asyncHandler(async (req, res) => {
+  const args = { today: today(), settings: await loadSettings() };
+  const [pending, returned, decided] = await Promise.all([collect('approvals', args, []), returnedList(args), decidedList()]);
+  res.json({ success: true, pending: pending.flat(), returned, decided });
 });
 
 // @route GET /api/hr/admin/team-work   Each HR person's work today.
@@ -67,4 +71,4 @@ const hiring = asyncHandler(async (req, res) => {
   });
 });
 
-module.exports = { approvals, teamWork, hiring };
+module.exports = { approvals, teamWork, hiring, decidedList, returnedList };

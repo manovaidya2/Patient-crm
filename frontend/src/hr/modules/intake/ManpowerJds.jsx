@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Briefcase, CheckCircle2, ClipboardList, Copy, Lightbulb, Pencil, Plus, Send, UserPlus, Users, XCircle } from 'lucide-react';
+import { Briefcase, CheckCircle2, ClipboardList, Copy, Lightbulb, Pencil, Plus, Send, Undo2, UserPlus, Users, XCircle } from 'lucide-react';
 import api from '../../../api/axios.js';
 import Button from '../../../components/ui/Button.jsx';
 import Badge from '../../../components/ui/Badge.jsx';
-import { formatDay, formatMoney } from '../../constants.js';
+import { formatDay, formatMoney, formatStamp } from '../../constants.js';
+import { refreshHrNavCounts, useHrLive } from '../../useHrLive.js';
 import { HR_PAGES } from '../../nav.js';
 import { errorText } from '../../useHr.js';
 import JourneyBar from '../../components/JourneyBar.jsx';
@@ -19,8 +20,10 @@ function Mini({ label, value }) {
 }
 
 // One manpower request: where it stands from approval to joining, and what to do next.
-function RequestCard({ request: r, can, busy, onApprove, onCancel, onEdit, highlight }) {
+function RequestCard({ request: r, can, busy, onApprove, onCancel, onEdit, onResend, highlight }) {
   const p = r.pipeline || {};
+  // The HR Admin sent it back with a note: it waits for HR (edit, then send again), not for the HR Admin.
+  const back = r.status === 'Planned' && r.review?.state === 'changes';
   const open = ['Approved', 'Open'].includes(r.status);
   return (
     <article id={`request-${r.id}`} className={`flex flex-col gap-3 rounded-[14px] border bg-white p-4 shadow-card ${highlight ? 'border-[#D9B66F] ring-2 ring-[#D9B66F]/40' : 'border-[#E8DFCB]'}`}>
@@ -29,8 +32,14 @@ function RequestCard({ request: r, can, busy, onApprove, onCancel, onEdit, highl
           <h3 className="font-display text-[15px] font-bold text-charcoal">{r.role} × {r.positions}</h3>
           <p className="text-xs text-charcoal/60">{[r.department, r.roleFamilyName, r.reason].filter(Boolean).join(' · ')}</p>
         </div>
-        <RequestPill status={r.status} />
+        {back ? <Badge tone="orange">Changes asked</Badge> : <RequestPill status={r.status} />}
       </div>
+      {back && (
+        <div className="rounded-lg bg-[#FDF4E3] px-3 py-2.5 text-[#6B4E16]">
+          <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.1em] opacity-80"><Undo2 size={12} aria-hidden="true" />Sent back by {r.review.byName || 'the HR Admin'}{r.review.at ? ` · ${formatStamp(r.review.at)}` : ''}</p>
+          <p className="mt-0.5 whitespace-pre-line text-[13.5px] leading-relaxed">{r.review.note}</p>
+        </div>
+      )}
       <div className="flex flex-wrap gap-x-4 gap-y-1">
         <Mini label="Posts" value={p.posts || 0} />
         <Mini label="Applicants" value={p.applicants || 0} />
@@ -45,17 +54,22 @@ function RequestCard({ request: r, can, busy, onApprove, onCancel, onEdit, highl
       )}
       {open && !p.livePosts && <p className="text-xs font-semibold text-[#C2410C]">Not posted yet</p>}
       <div className="mt-auto flex flex-wrap gap-2">
-        {r.status === 'Planned' && can.approve && <>
+        {back && !can.approve && <>
+          <Button size="sm" variant="outline" onClick={() => onEdit(r)}><Pencil size={13} />Edit and fix</Button>
+          <Button size="sm" disabled={busy} onClick={() => onResend(r)}><Send size={13} />Changes done, send again</Button>
+        </>}
+        {back && can.approve && <span className="text-xs text-charcoal/55">With HR for changes. It comes back to Approvals when HR sends it again.</span>}
+        {r.status === 'Planned' && !back && can.approve && <>
           <Button size="sm" disabled={busy} onClick={() => onApprove(r)}><CheckCircle2 size={13} />Approve</Button>
           <Button size="sm" variant="outline" disabled={busy} onClick={() => onCancel(r)}><XCircle size={13} />Reject</Button>
         </>}
-        {r.status === 'Planned' && !can.approve && <span className="text-xs text-charcoal/55">Waiting for the HR Admin to approve</span>}
+        {r.status === 'Planned' && !back && !can.approve && <span className="text-xs text-charcoal/55">Waiting for the HR Admin to approve</span>}
         {open && <>
           <Link to={`${HR_PAGES.posts}?new=1&request=${r.id}`}><Button size="sm"><Send size={13} />Post this job</Button></Link>
           <Link to={`${HR_PAGES.candidates}?new=1&request=${r.id}`}><Button size="sm" variant="outline"><UserPlus size={13} />Add applicant</Button></Link>
         </>}
         {p.applicants > 0 && <Link to={`${HR_PAGES.candidates}?tab=all&request=${r.id}`}><Button size="sm" variant="outline"><Users size={13} />Applicants ({p.applicants})</Button></Link>}
-        {r.status !== 'Cancelled' && <Button size="sm" variant="ghost" onClick={() => onEdit(r)}><Pencil size={13} />Edit</Button>}
+        {r.status !== 'Cancelled' && !(back && !can.approve) && <Button size="sm" variant="ghost" onClick={() => onEdit(r)}><Pencil size={13} />Edit</Button>}
       </div>
     </article>
   );
@@ -76,8 +90,12 @@ function RequestsTab() {
 
   const act = async (path, message) => {
     setBusy(true); setActionError(''); setNotice('');
-    try { await api.post(path); setNotice(message); reload(); } catch (err) { setActionError(errorText(err)); } finally { setBusy(false); }
+    try { await api.post(path); setNotice(message); reload(); refreshHrNavCounts(); } catch (err) { setActionError(errorText(err)); } finally { setBusy(false); }
   };
+  // Live: the HR Admin's answer (approved, sent back, rejected) shows here without a page refresh.
+  useHrLive(() => { reload(); }, ['manpower']);
+  // Rejected by the HR Admin and not read yet: shown with the reason until HR marks them as read.
+  const rejected = useMemo(() => (data?.requests || []).filter((r) => r.review?.state === 'rejected' && !r.review.seen), [data]);
   const cards = useMemo(() => (data?.requests || []).filter((r) => r.status !== 'Cancelled').sort((a, b) => (ORDER[a.status] ?? 5) - (ORDER[b.status] ?? 5)), [data]);
 
   if (error) return <Notice tone="error">{error}</Notice>;
@@ -90,7 +108,7 @@ function RequestsTab() {
     { key: 'positions', label: 'Positions', align: 'right' },
     { key: 'reason', label: 'Why needed' },
     { key: 'priority', label: 'Priority' },
-    { key: 'status', label: 'Status', render: (r) => <RequestPill status={r.status} /> },
+    { key: 'status', label: 'Status', render: (r) => (r.review?.state === 'rejected' ? <span className="block"><Badge tone="danger">Rejected</Badge>{r.review.note && <span className="mt-0.5 block max-w-[240px] whitespace-normal text-xs text-charcoal/60">{r.review.note}</span>}</span> : r.status === 'Planned' && r.review?.state === 'changes' ? <Badge tone="orange">Changes asked</Badge> : <RequestPill status={r.status} />) },
     { key: 'raisedOn', label: 'Raised on', render: (r) => formatDay(r.raisedOn) },
     { key: 'neededBy', label: 'Needed by', render: (r) => formatDay(r.neededBy) },
   ];
@@ -121,11 +139,26 @@ function RequestsTab() {
         </Panel>
       )}
 
+      {rejected.length > 0 && (
+        <Panel title={`Rejected by the HR Admin (${rejected.length})`} hint="Read the reason. It leaves this box when you mark it as read; the request stays in the table below.">
+          <ul className="space-y-2">
+            {rejected.map((r) => (
+              <li key={r.id} className="flex flex-col gap-2 rounded-xl border border-[#F0C9C5] bg-[#FDECEA] px-3.5 py-3 sm:flex-row sm:items-center">
+                <XCircle size={16} aria-hidden="true" className="shrink-0 text-[#B42318]" />
+                <span className="min-w-0 flex-1 text-sm text-[#7A1C14]"><b>{r.role} × {r.positions}</b><span className="block whitespace-pre-line text-[13px]">{r.review.note || 'No reason was written.'}</span><span className="block text-xs opacity-75">{r.review.byName || 'HR Admin'}{r.review.at ? ` · ${formatStamp(r.review.at)}` : ''}</span></span>
+                {!can.approve && <Button size="sm" variant="outline" disabled={busy} onClick={() => act(`/hr/intake/requests/${r.id}/seen`, `Marked as read: ${r.role}`)}><CheckCircle2 size={13} />I have read it</Button>}
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
+
       <Panel title="Requests and their pipeline" hint="Each request from approval to joining." action={<Button size="sm" onClick={() => setForm({ prefill: {} })}><Plus size={14} />New request</Button>}>
         {cards.length ? <div className="grid gap-3 md:grid-cols-2">{cards.map((r) => (
           <RequestCard key={r.id} request={r} can={can} busy={busy} highlight={r.id === highlight}
             onApprove={(x) => act(`/hr/intake/requests/${x.id}/approve`, `${x.role} approved. Post the job next.`)}
             onCancel={(x) => act(`/hr/intake/requests/${x.id}/cancel`, `${x.role} rejected.`)}
+            onResend={(x) => act(`/hr/intake/requests/${x.id}/resubmit`, `${x.role} sent again. It waits for the HR Admin's approval.`)}
             onEdit={(x) => setForm({ request: x })} />
         ))}</div> : <Empty>No requests yet. Raise one when a position is needed.</Empty>}
       </Panel>
@@ -137,14 +170,14 @@ function RequestsTab() {
       <Panel title="How hiring needs are decided">
         <ol className="list-decimal space-y-1.5 pl-5 text-sm text-charcoal/80">
           <li>A manager raises a request with the reason: growth, replacement or new service.</li>
-          <li>HR checks the budget and current team capacity, then the HR Admin (or the owner) approves.</li>
+          <li>HR checks the budget and current team capacity, then the HR Admin (or the owner) approves, sends it back with what to change, or rejects it with the reason.</li>
           <li>HR picks or writes the JD, opens the request and posts the job.</li>
           <li>When the offer is accepted and the person joins, the request is marked Filled.</li>
         </ol>
       </Panel>
 
       {form && <RequestForm request={form.request} prefill={form.prefill} meta={meta} onClose={() => setForm(null)}
-        onSaved={() => { setForm(null); setNotice(form.request ? 'Request saved.' : 'Request raised. It now waits for the HR Admin\'s approval.'); reload(); }} />}
+        onSaved={() => { setForm(null); setNotice(form.request ? (form.request.review?.state === 'changes' && form.request.status === 'Planned' ? 'Request saved. When the changes are done, press "Changes done, send again" on its card.' : 'Request saved.') : 'Request raised. It now waits for the HR Admin\'s approval.'); reload(); }} />}
     </div>
   );
 }

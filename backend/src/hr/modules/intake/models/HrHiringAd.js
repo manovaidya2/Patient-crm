@@ -11,6 +11,10 @@ const hrHiringAdSchema = new mongoose.Schema(
     spend: { type: Number, min: 0, default: 0 },
     status: { type: String, enum: ['Planned', 'Live', 'Paused', 'Done'], default: 'Planned' },
     notes: { type: String, trim: true, maxlength: 1000, default: '' },
+    // What the HR Admin answered when it was not approved as it is: 'changes' = sent back to HR with a note (it waits
+    // for HR, not for the HR Admin, until HR sends it again); 'rejected' = turned down, with the reason. seenAt: HR
+    // has read a rejection (it then leaves their list).
+    review: { state: { type: String, enum: ['', 'changes', 'rejected'], default: '' }, note: { type: String, trim: true, maxlength: 500, default: '' }, byName: { type: String, trim: true, default: '' }, at: { type: Date, default: null }, seenAt: { type: Date, default: null } },
     createdByName: { type: String, trim: true, default: '' },
     updatedByName: { type: String, trim: true, default: '' },
   },

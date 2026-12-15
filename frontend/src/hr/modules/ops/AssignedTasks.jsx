@@ -8,6 +8,7 @@ import { formatDay, todayDay } from '../../constants.js';
 import { errorText } from '../../useHr.js';
 import { Empty, Field, Notice, Panel, inputClass } from '../../components/HrUi.jsx';
 import { when } from './opsUi.jsx';
+import { refreshHrNavCounts } from '../../useHrLive.js';
 
 const STATE = {
   not_started: { label: 'Not started', tone: 'default', icon: CircleDashed, bar: 'bg-[#C9BFAD]' },
@@ -88,7 +89,7 @@ export default function AssignedTasks({ todos, logins = [], meId = '', canAssign
 
   const run = async (request, close) => {
     setBusy(true); setError('');
-    try { await request(); close?.(); await onChanged?.(); } catch (err) { setError(errorText(err)); } finally { setBusy(false); }
+    try { await request(); close?.(); refreshHrNavCounts(); await onChanged?.(); } catch (err) { setError(errorText(err)); } finally { setBusy(false); }
   };
   const cancel = (task) => { if (window.confirm(`Cancel this task?\n\n${task.text.slice(0, 120)}`)) run(() => api.patch(`/hr/ops/todos/${task.id}`, { status: 'cancelled' })); };
   const card = (task) => (

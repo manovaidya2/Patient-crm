@@ -128,4 +128,10 @@ const teamWork = async ({ today: day = todayOf(), settings } = {}) => {
   return { day, working, people, todos, logins: logins.map((l) => ({ id: l.id, name: l.name, level: l.level })), roundsPercent: team.roundsPercent, rounds: team.rounds ? { done: team.rounds.done, missed: team.rounds.missed, total: team.rounds.total, target: team.rounds.target } : null };
 };
 
-module.exports = { teamWork, journey, approvals, inbox, forEmployee, today, discipline };
+// Sidebar counts of the HR login: the open tasks assigned to them (My Day).
+const navCounts = async ({ userId } = {}) => {
+  const { HrOpsTodo } = require('./models/tasks');
+  return { 'my-day': userId ? await HrOpsTodo.countDocuments({ assignee: userId, status: 'open' }) : 0 };
+};
+
+module.exports = { navCounts, teamWork, journey, approvals, inbox, forEmployee, today, discipline };

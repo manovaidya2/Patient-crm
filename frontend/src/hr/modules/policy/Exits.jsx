@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, LogOut, Mail, Pencil, Plus, Power, Send, Undo2, XCircle } from 'lucide-react';
 import api from '../../../api/axios.js';
+import { useHrLive } from '../../useHrLive.js';
 import Button from '../../../components/ui/Button.jsx';
 import Badge from '../../../components/ui/Badge.jsx';
 import Modal from '../../../components/ui/Modal.jsx';
@@ -381,6 +382,7 @@ function WhyLeave({ data }) {
 // Exit Management: cases from resignation to full and final, the scenario playbook and why people leave.
 export default function Exits() {
   const { data, error, loading, reload } = useLoad('/hr/policy/exits');
+  useHrLive(() => { reload(); }, ['exits', 'policy']); // live: a new resignation shows without a page refresh
   const [tab, setTab, params, setParams] = useTabParam(new URLSearchParams(window.location.search).get('exit') ? 'chk' : 'cases');
   const [start, setStart] = useState(null); // person id ('' = choose) while starting a case
   const caseId = params.get('exit') || '';

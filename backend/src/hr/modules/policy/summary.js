@@ -120,4 +120,16 @@ const analytics = async () => {
   return { policiesAcknowledged, openGrievances };
 };
 
-module.exports = { journey, approvals, inbox, forEmployee, today: todayCounts, analytics };
+// What came back to HR from the HR Admin: a full and final not approved (until HR corrects it and sends it again).
+const returned = async () => {
+  const back = await HrExit.find({ 'fnf.status': 'rejected', status: { $ne: 'Closed' } }).select('personName fnf').lean();
+  return back.map((x) => ({ kind: 'fnf', id: String(x._id), state: 'changes', title: `Full and final: ${x.personName}`, note: x.fnf?.decisionNote || '', byName: x.fnf?.decidedByName || '', at: x.fnf?.decidedAt || null, link: `${page('exits')}?exit=${x._id}` }));
+};
+
+// Sidebar counts of the HR login: resignations to acknowledge, and grievance cases still open.
+const navCounts = async () => {
+  const [exits, grievances] = await Promise.all([HrExit.countDocuments({ status: 'Received' }), HrGrievance.countDocuments({ status: 'Open' })]);
+  return { exits, grievances };
+};
+
+module.exports = { navCounts, returned, journey, approvals, inbox, forEmployee, today: todayCounts, analytics };
