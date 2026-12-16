@@ -10,10 +10,11 @@ const MedicineJob = require('../models/MedicineJob');
 const CareSession = require('../models/CareSession');
 const { ROLE_LABELS } = require('../constants/roles');
 const { cached } = require('../utils/readCache');
-const { DailyReport, DailyTask, DailyLeave } = require('./models');
+const { DailyReport, DailyTask, DailyLeave, DailyFlag } = require('./models');
 const { STAGE_LABEL, CALL_KEYS, patientLabel, kindOf } = require('./metrics');
 const { atIst, dayOf, addDays, DAY_MS } = require('./time');
 const { eodState, summaryOf, flagOf } = require('./rules');
+const F = require('./flags');
 const S = require('./service');
 const Q = require('./queries');
 
@@ -76,10 +77,10 @@ const lateNow = async (now) => {
 const wrongIn = (r) => (r.marks || []).filter((m) => flagOf(m) === 'red' && !m.back);
 
 // ---- 3. Mistakes: work that was sent back or marked wrong, by whom and why ----
-const mistakesOf = async (from, to, reports) => {
+const mistakesOf = async (from, to, reports, fromDay, toDay) => {
   const range = { $gte: from, $lt: to };
   const inRange = (at) => at && new Date(at) >= from && new Date(at) < to;
-  const [pos, jobs, payments, tasks] = await Promise.all([
+  const [pos, jobs, payments, tasks, flags] = await Promise.all([
     safe('rejected po', PurchaseOrder.find({ rejectedAt: range }).select('patientName patientCode poNumber rejectedAt rejectedByName rejectReason createdByName').lean()),
     safe('held jobs', MedicineJob.find({ $or: [{ events: { $elemMatch: { at: range, action: 'Final verification hold' } } }, { returns: { $elemMatch: { at: range } } }] }).select('patientName patientCode poNumber events returns requestedByName stages.key stages.doneByName').lean()),
     safe('cancelled payments', Patient.aggregate([
@@ -87,7 +88,10 @@ const mistakesOf = async (from, to, reports) => {
       { $match: { 'stages.payments.cancelledAt': range } }, { $project: { patientName: 1, patientCode: 1, p: '$stages.payments' } },
     ])),
     safe('returned tasks', DailyTask.find({ returns: { $elemMatch: { at: range } } }).select('title assigneeName returns').lean()),
+    safe('red flags', DailyFlag.find({ kind: 'red', state: { $in: F.COUNTS }, day: { $gte: fromDay, $lte: toDay } }).select('person personName title who day decision source').lean()),
   ]);
+  // An entry of a report that became a confirmed Red Flag is listed once, as the Red Flag.
+  const flagged = new Set((flags || []).filter((f) => f.source?.report).map((f) => `${f.source.report}|${f.source.key}`));
   const list = [
     ...(pos || []).map((p) => ({ at: p.rejectedAt, who: p.createdByName, what: 'PO sent back', title: patientLabel(p), reason: p.rejectReason, foundBy: p.rejectedByName, href: `/admin/purchase-orders/${p._id}` })),
     ...(jobs || []).flatMap((j) => [
@@ -96,15 +100,16 @@ const mistakesOf = async (from, to, reports) => {
     ]),
     ...(payments || []).map(({ _id, patientName, patientCode, p }) => ({ at: p.cancelledAt, who: p.recordedByName, what: 'Payment cancelled', title: patientLabel({ patientName, patientCode }), reason: p.cancellationReason, foundBy: p.cancelledByName, href: `/admin/patients/${_id}` })),
     ...(tasks || []).flatMap((t) => (t.returns || []).filter((r) => inRange(r.at)).map((r) => ({ at: r.at, who: t.assigneeName, what: 'Task sent back', title: t.title, reason: r.note, foundBy: r.byName, href: '' }))),
+    ...(flags || []).map((f) => ({ at: f.decision?.at, who: f.personName, what: 'Red Flag, confirmed', title: [f.title, f.who].filter(Boolean).join(', '), reason: f.decision?.note, foundBy: f.decision?.byName, person: String(f.person), day: f.day, href: '' })),
     ...reports.flatMap((r) => [
-      ...wrongIn(r).map((m) => ({ at: m.at, who: r.userName, what: 'Marked wrong in the report', title: m.label, reason: m.note, foundBy: m.byName, person: String(r.user), day: r.day, href: '' })),
+      ...wrongIn(r).filter((m) => !flagged.has(`${r._id}|${m.key}`)).map((m) => ({ at: m.at, who: r.userName, what: 'Marked wrong in the report', title: m.label, reason: m.note, foundBy: m.byName, person: String(r.user), day: r.day, href: '' })),
       // Entries sent back stay here after they are corrected; a given task is already listed above.
       ...(r.returns || []).flatMap((x) => (x.entries || []).filter((e) => !String(e.key).startsWith('task:')).map((e) => ({ at: x.at, who: r.userName, what: 'Sent back in the report', title: e.label, reason: e.note, foundBy: x.byName, person: String(r.user), day: r.day, href: '' }))),
       ...(r.returns || []).filter((x) => x.whole !== false).map((x) => ({ at: x.at, who: r.userName, what: 'Daily report sent back', title: r.day, reason: x.note, foundBy: x.byName, person: String(r.user), day: r.day, href: '' })),
     ]),
   ].sort((a, b) => new Date(b.at) - new Date(a.at));
   const perName = {}; for (const m of list) { const name = String(m.who || '').trim().toLowerCase(); perName[name] = (perName[name] || 0) + 1; }
-  return { total: list.length, list: list.slice(0, 80), perName, incomplete: [pos, jobs, payments, tasks].some((x) => x === null) };
+  return { total: list.length, list: list.slice(0, 80), perName, incomplete: [pos, jobs, payments, tasks, flags].some((x) => x === null) };
 };
 
 // ---- 4. People and 5. the checking ----
@@ -159,7 +164,8 @@ const build = async (fromDay, toDay, now) => {
   });
 
   const eods = reports.filter((r) => r.slot === 'eod');
-  const mistakes = await mistakesOf(from, to, eods);
+  const [mistakes, flagCounts] = await Promise.all([mistakesOf(from, to, eods, fromDay, toDay), safe('flag counts', F.countsOf(fromDay, toDay))]);
+  for (const row of rows) row.flags = flagCounts ? flagCounts.get(row.id) || { green: 0, red: 0, checking: 0 } : null;
   for (const row of rows) row.mistakes = mistakes.perName[String(row.name).trim().toLowerCase()] || 0;
   delete mistakes.perName;
 

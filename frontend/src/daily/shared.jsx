@@ -156,6 +156,13 @@ export function MarkLine({ mark }) {
   if (!flag || flag === 'green') return null;
   return <p className={`mt-1 text-[12.5px] font-semibold ${flag === 'again' ? 'text-[#C2410C]' : 'text-[#9F1D1D]'}`}>{mark.back ? 'Sent back' : 'Red flag'} by {mark.byName}{mark.note ? `: ${mark.note}` : ''}{flag === 'again' ? ' (sent again, waiting for a new check)' : ''}</p>;
 }
+// For the checker, on an entry with a red flag: turn it into a Red Flag (a mistake on the person's record), once.
+export function RaiseRed({ id, label, check }) {
+  if (!check?.raise) return null;
+  const raised = check.raisedFor(id);
+  if (raised) return <p className="mt-1 text-[12px] font-semibold text-[#9F1D1D] print:hidden">Red Flag raised: {raised}</p>;
+  return <button type="button" onClick={() => check.raise(id, label)} className="mt-1 text-[12px] font-semibold text-[#9F1D1D] underline decoration-[#FCA5A5] underline-offset-2 hover:decoration-[#9F1D1D] print:hidden">Make it a Red Flag (a mistake on the record)</button>;
+}
 export const SelectBox = ({ name, checked, onChange }) => <label className="-my-1 flex shrink-0 cursor-pointer p-1 print:hidden"><input type="checkbox" aria-label={name} checked={checked} onChange={(e) => onChange(e.target.checked)} className="h-4 w-4 cursor-pointer accent-[#657B6C]" /></label>;
 export function SelectAll({ ids, check }) {
   const all = ids.every((id) => check.selected.has(id));
@@ -240,7 +247,7 @@ function LogRow({ row, mark, role, check, onEdit }) {
   const hasLong = row.took || row.wait || row.due;
   return (
     <li className={`flex gap-2 px-2 py-2.5 ${FLAG_ROW[flagOf(mark)] || (selected ? 'bg-[#FBF7ED]' : '')}`}>
-      {check && <SelectBox name={`Select: ${name}`} checked={selected} onChange={(on) => check.toggle([row.id], on)} />}
+      {check?.edit && <SelectBox name={`Select: ${name}`} checked={selected} onChange={(on) => check.toggle([row.id], on)} />}
       <div className="relative min-w-0 flex-1">
         <div className={COLUMNS}>
           <span className="block text-[12.5px] tabular-nums"><span className={`${NARROW_LABEL} text-charcoal/60`}>Done </span><span className="font-bold text-charcoal">{timeOf(row.at) || '–'}</span> <span className={`text-[11.5px] text-charcoal/60 [@container(min-width:700px)]:block`}>{dateOf(row.at)}</span></span>
@@ -260,12 +267,13 @@ function LogRow({ row, mark, role, check, onEdit }) {
             <span className="min-w-0">{hasLong ? <HowLong row={row} /> : <span className={`hidden text-charcoal/35 [@container(min-width:700px)]:inline`}>–</span>}</span>
             <span className="absolute -top-1 right-0 flex shrink-0 gap-1 [@container(min-width:700px)]:static [@container(min-width:700px)]:-mt-1">
               {onEdit && row.key === 'self.work' && <button type="button" aria-label={`Change: ${row.what}`} onClick={() => onEdit(row.id.slice(5))} className="rounded-md p-1.5 text-charcoal/50 hover:bg-[#F3EEE2] hover:text-charcoal print:hidden"><Pencil size={14} /></button>}
-              <FlagButton name={name} mark={mark} check={check} open={asking} onToggle={() => setAsking((v) => !v)} />
+              <FlagButton name={name} mark={mark} check={check?.edit ? check : undefined} open={asking} onToggle={() => setAsking((v) => !v)} />
             </span>
           </span>
         </div>
         <MarkLine mark={mark} />
-        {asking && check && <FlagChoice id={row.id} mark={mark} check={check} onClose={() => setAsking(false)} />}
+        {['red', 'again'].includes(flagOf(mark)) && <RaiseRed id={row.id} label={[row.what, row.title].filter(Boolean).join(': ')} check={check} />}
+        {asking && check?.edit && <FlagChoice id={row.id} mark={mark} check={check} onClose={() => setAsking(false)} />}
       </div>
     </li>
   );
@@ -275,8 +283,8 @@ function Rows({ rows, marks, ...rest }) {
   const { check } = rest;
   return (
     <div className="[container-type:inline-size]">
-      {check && rows.length > 1 && <SelectAll ids={[...new Set(rows.map((r) => r.id))]} check={check} />}
-      <div className={check ? 'pl-8' : ''}><div className={`hidden px-2 pb-1 text-[11.5px] font-semibold text-charcoal/55 ${COLUMNS}`}><span>Done at</span><span>Work</span><span>For whom, details</span><span>When it came</span><span>How long</span></div></div>
+      {check?.edit && rows.length > 1 && <SelectAll ids={[...new Set(rows.map((r) => r.id))]} check={check} />}
+      <div className={check?.edit ? 'pl-8' : ''}><div className={`hidden px-2 pb-1 text-[11.5px] font-semibold text-charcoal/55 ${COLUMNS}`}><span>Done at</span><span>Work</span><span>For whom, details</span><span>When it came</span><span>How long</span></div></div>
       <ol className="divide-y divide-[#F1E9D8] border-t border-[#F1E9D8]">
         {rows.map((row, index) => <LogRow key={`${row.id}-${index}`} row={row} mark={marks.find((m) => m.key === row.id)} {...rest} />)}
       </ol>

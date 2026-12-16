@@ -166,4 +166,42 @@ const leaveSchema = new Schema({
 leaveSchema.index({ user: 1, day: 1 }, { unique: true });
 const DailyLeave = model('DailyLeave', leaveSchema);
 
-module.exports = { DailySettings, DailyItem, DailyEntry, DailyReport, DailyWork, DailyTask, DailyLeave };
+// Green and Red Flags (the blueprint's quality events). A Green Flag is a record of good work, given by the Admin, the
+// Manager or the Doctor. A Red Flag is a mistake: it is checked first and counts against the person only once it is
+// confirmed with proof; then it is fixed and closed. A flag never changes any score by itself.
+//   state  green: given | removed
+//          red:   checking -> confirmed (fix to do) -> fixed (fix done, waiting for the close) -> closed;  or not_confirmed;  removed
+const flagStep = { _id: false, at: Date, byName: String, note: String, proof: [{ _id: false, url: String, name: String, mime: String }] };
+const flagSchema = new Schema({
+  kind: { type: String, enum: ['green', 'red'], required: true },
+  person: ref('User', { required: true }),
+  personName: text(100),
+  personRole: text(40),
+  category: text(40), // green: initiative | safe_catch | good_service | improvement
+  title: text(200, { required: true }), // what happened
+  details: text(2000),
+  who: text(120), // the patient or matter it is about
+  day: { type: String, required: true }, // the day it happened
+  proof: proofFiles(),
+  // Raised from an entry of a daily report.
+  source: { report: ref('DailyReport'), key: text(200), label: text(300) },
+  // The Green Flag given with this Red Flag to whoever caught the mistake, and the Red Flag a safe-catch Green Flag is for.
+  linked: ref('DailyFlag'),
+  raisedBy: ref('User', { required: true }),
+  raisedByName: text(100),
+  raisedByRole: text(40),
+  state: { type: String, enum: ['given', 'checking', 'confirmed', 'fixed', 'closed', 'not_confirmed', 'removed'], required: true },
+  reply: { text: text(2000), at: { type: Date, default: null } }, // the person's side, before the decision
+  decision: { type: flagStep, default: null }, // confirmed or not, with the reason and the proof
+  fix: { what: text(1000), dueAt: { type: Date, default: null } }, // what has to be done so it does not happen again
+  fixed: { type: flagStep, default: null }, // the person: the fix is done
+  closed: { type: flagStep, default: null },
+  removed: { type: flagStep, default: null },
+  log: { type: [{ _id: false, at: Date, byName: String, text: String }], default: [] },
+}, { timestamps: true, collection: 'daily_flags' });
+flagSchema.index({ person: 1, day: -1 });
+flagSchema.index({ kind: 1, state: 1, day: -1 });
+flagSchema.index({ 'source.report': 1 });
+const DailyFlag = model('DailyFlag', flagSchema);
+
+module.exports = { DailySettings, DailyItem, DailyEntry, DailyReport, DailyWork, DailyTask, DailyLeave, DailyFlag };

@@ -3,6 +3,7 @@ const express = require('express');
 const { protect } = require('../middleware/auth');
 const c = require('./controller');
 const t = require('./tasks');
+const f = require('./flags');
 const { proofFiles } = require('./upload');
 
 const router = express.Router();
@@ -26,6 +27,11 @@ router.get('/tasks/mine', t.mine);
 router.get('/tasks', t.list);
 router.post('/tasks', t.give);
 router.post('/tasks/:id/:step', proofFiles, t.step);
+
+// Green and Red Flags (each request checks who may do it)
+router.get('/flags', f.list);
+router.post('/flags', proofFiles, f.give);
+router.post('/flags/:id/:step', proofFiles, f.step);
 
 // Everyone's day, and the checks
 router.get('/team', readers, c.team);

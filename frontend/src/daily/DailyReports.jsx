@@ -12,10 +12,11 @@ import { PageHeader, Section, StatRow, StatTile } from '../components/ui/Layout.
 import { useToast } from '../components/useToast.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { ROLES, isAdminLike } from '../constants/roles.js';
-import { Chip, DayNumbers, DayParts, DayPicker, FLAG_ROW, FlagButton, FlagChoice, MarkLine, SelectAll, SelectBox, StatePill, Tabs, alertBox, clockLabel, dayLabel, field, fieldLabel, flagOf, lateText, messageOf, noteBox, printPart, timeOf, whenOf } from './shared.jsx';
+import { Chip, DayNumbers, DayParts, DayPicker, FLAG_ROW, FlagButton, FlagChoice, MarkLine, RaiseRed, SelectAll, SelectBox, StatePill, Tabs, alertBox, clockLabel, dayLabel, field, fieldLabel, flagOf, lateText, messageOf, noteBox, printPart, timeOf, whenOf } from './shared.jsx';
 import Overview from './Overview.jsx';
 import TasksTab from './Tasks.jsx';
 import Setup from './Setup.jsx';
+import FlagsTab, { FlagForm, useFlags } from './Flags.jsx';
 
 // The checklist of the day: every item with when it was done, or that it was not. Done items can be checked like any entry.
 const isDone = (r) => (r.kind === 'count' ? r.count > 0 : Boolean(r.done));
@@ -24,16 +25,17 @@ function ChecklistItem({ line, mark, check }) {
   const id = `routine:${line.item}`; const done = isDone(line);
   return (
     <li className={`flex gap-2 border-t border-[#F1E9D8] px-2 py-1.5 text-[12.5px] ${FLAG_ROW[flagOf(mark)]}`}>
-      {check && (done ? <SelectBox name={`Select: ${line.label}`} checked={check.selected.has(id)} onChange={(on) => check.toggle([id], on)} /> : <span className="w-6 shrink-0" />)}
+      {check?.edit && (done ? <SelectBox name={`Select: ${line.label}`} checked={check.selected.has(id)} onChange={(on) => check.toggle([id], on)} /> : <span className="w-6 shrink-0" />)}
       <div className="min-w-0 flex-1">
         <span className="flex items-center justify-between gap-3">
           <span className="min-w-0 text-charcoal">{line.label}{line.kind === 'count' && done ? <b> {line.count}</b> : ''}{line.note && <span className="block text-charcoal/60">{line.note}</span>}</span>
           <span className="flex shrink-0 items-center gap-1"><span className={`font-semibold ${done ? 'text-[#1F6B41]' : 'text-[#9F1D1D]'}`}>{done ? `done ${timeOf(line.at)}` : 'not done'}</span>
-            <FlagButton name={line.label} mark={mark} check={done ? check : undefined} open={asking} onToggle={() => setAsking((v) => !v)} />
+            <FlagButton name={line.label} mark={mark} check={done && check?.edit ? check : undefined} open={asking} onToggle={() => setAsking((v) => !v)} />
           </span>
         </span>
         <MarkLine mark={mark} />
-        {asking && check && <FlagChoice id={id} mark={mark} check={check} onClose={() => setAsking(false)} />}
+        {['red', 'again'].includes(flagOf(mark)) && <RaiseRed id={id} label={line.label} check={check} />}
+        {asking && check?.edit && <FlagChoice id={id} mark={mark} check={check} onClose={() => setAsking(false)} />}
       </div>
     </li>
   );
@@ -42,7 +44,7 @@ function Checklist({ lines, marks = [], check }) {
   const done = lines.filter(isDone);
   return (
     <Section title={`Daily checklist · ${done.length} of ${lines.length} done`}>
-      {check && done.length > 1 && <SelectAll ids={done.map((r) => `routine:${r.item}`)} check={check} />}
+      {check?.edit && done.length > 1 && <SelectAll ids={done.map((r) => `routine:${r.item}`)} check={check} />}
       <ul className="grid items-start gap-x-8 sm:grid-cols-2">{lines.map((r) => <ChecklistItem key={r.item} line={r} check={check} mark={marks.find((m) => m.key === `routine:${r.item}`)} />)}</ul>
     </Section>
   );
@@ -167,6 +169,8 @@ function PersonDay({ personId, day, setDay, user, onBack, onChanged, showToast }
   const [selected, setSelected] = useState(() => new Set());
   const [toReturn, setToReturn] = useState(false); // the bar opens on the reason for sending back
   const page = useRef(null);
+  const [raising, setRaising] = useState(null); // an entry being turned into a Red Flag
+  const raiseBox = useRef(null);
   const queue = useRef(Promise.resolve()); const flying = useRef(0); // saves of the check go one after another
   const load = useCallback(async () => {
     try {
@@ -176,7 +180,9 @@ function PersonDay({ personId, day, setDay, user, onBack, onChanged, showToast }
     }
     catch (err) { setError(messageOf(err, 'Could not load this person\'s day.')); }
   }, [personId, day]);
-  useEffect(() => { setView(''); setSelected(new Set()); load(); }, [load]);
+  useEffect(() => { setView(''); setSelected(new Set()); setRaising(null); load(); }, [load]);
+  const flagsOfDay = useFlags({ person: personId, ...(day ? { day } : {}) });
+  useEffect(() => { if (raising) raiseBox.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }); }, [raising]);
   useLiveEvent('daily:changed', (payload) => { if (!payload?.user || payload.user === personId) load(); });
 
   const eod = data?.eod.report || null;
@@ -235,7 +241,10 @@ function PersonDay({ personId, day, setDay, user, onBack, onChanged, showToast }
   const mayCheck = data.can.check;
   const ids = eod ? [...new Set(eod.log.map((r) => r.id))] : [];
   const picked = ids.filter((id) => selected.has(id)); // an entry that is gone since is not selected any more
-  const check = current === 'eod' && mayCheck && eod.reviewState !== 'verified' ? { selected, toggle, flag } : undefined;
+  // Red Flags already raised from this report's entries, by entry.
+  const raised = new Map((flagsOfDay.data?.flags || []).filter((f) => f.kind === 'red' && f.source?.report === eod?.id && f.state !== 'removed').map((f) => [f.source.key, f.state === 'checking' ? 'being checked' : f.state === 'not_confirmed' ? 'not confirmed' : 'confirmed']));
+  const raiseFlag = { raise: (key, label) => setRaising({ person: personId, personName: data.person.name, report: eod.id, key, label, day: data.day, note: eod.marks.find((m) => m.key === key)?.note || '' }), raisedFor: (key) => raised.get(key) || '' };
+  const check = current === 'eod' && mayCheck ? { ...(eod.reviewState !== 'verified' ? { edit: true, selected, toggle, flag } : { selected }), ...raiseFlag } : undefined;
   const select = (list, back = false) => { setToReturn(back); setSelected(new Set(list)); };
   const clear = () => select([]);
   const views = [
@@ -262,6 +271,7 @@ function PersonDay({ personId, day, setDay, user, onBack, onChanged, showToast }
       </div>
       {error && <p role="alert" className={alertBox}>{error}</p>}
       <div className="flex flex-wrap gap-1.5">{views.map(([key, label]) => <Chip key={key} on={current === key} onClick={() => setView(key)}>{label}</Chip>)}</div>
+      {raising && <div ref={raiseBox}><FlagForm kind="red" people={[]} categories={{}} preset={raising} showToast={showToast} onClose={() => setRaising(null)} onDone={() => { setRaising(null); flagsOfDay.load(); }} /></div>}
       {current === 'eod' && mayCheck && <ReviewBox report={eod} ids={ids} send={send} onSelect={select} />}
 
       <div ref={page} className="space-y-4">
@@ -288,7 +298,7 @@ function PersonDay({ personId, day, setDay, user, onBack, onChanged, showToast }
           </Section>
         )}
       </div>
-      {check && picked.length > 0 && (
+      {check?.edit && picked.length > 0 && (
         <SelectionBar key={String(toReturn)} keys={picked} report={eod} toReturn={toReturn} onClear={clear} onVerify={() => { flag(picked, 'green'); clear(); }}
           onReturn={async (note) => { const ok = await send(`/daily/reports/${eod.id}/review`, { action: 'return', keys: picked, note }, true); if (ok) clear(); return ok; }} />
       )}
@@ -349,11 +359,12 @@ export default function DailyReports() {
     <div className="space-y-4">
       <PageHeader icon={FileCheck2} title="Daily reports" subtitle={boss ? 'Who did what, when and for whom. Open a person to check their report.' : 'Who did what, when and for whom.'}
         actions={tab === 'people' && data && !person ? <DayPicker day={data.day} today={data.today} onChange={(d) => { setDay(d === data.today ? '' : d); setFilter(''); }} /> : null} />
-      <Tabs label="Daily reports" value={tab} onChange={(t) => { setTab(t); setPerson(null); }} tabs={[...(senior ? [['overview', 'Overview', 0]] : []), ['people', 'People', boss ? s?.waiting || 0 : 0], ['tasks', 'Tasks', 0], ...(boss ? [['setup', 'Setup', 0]] : [])]} />
+      <Tabs label="Daily reports" value={tab} onChange={(t) => { setTab(t); setPerson(null); }} tabs={[...(senior ? [['overview', 'Overview', 0]] : []), ['people', 'People', boss ? s?.waiting || 0 : 0], ['tasks', 'Tasks', 0], ['flags', 'Flags', 0], ...(boss ? [['setup', 'Setup', 0]] : [])]} />
 
       {person && <PersonDay personId={person.id} day={person.day} setDay={(d) => setPerson({ id: person.id, day: d })} user={user} onBack={() => setPerson(null)} onChanged={load} showToast={showToast} />}
       {!person && tab === 'overview' && <Overview role={user?.role} onPerson={open} showToast={showToast} />}
       {!person && tab === 'tasks' && <TasksTab showToast={showToast} />}
+      {!person && tab === 'flags' && <FlagsTab showToast={showToast} />}
       {!person && tab === 'setup' && <Setup showToast={showToast} />}
 
       {!person && tab === 'people' && (

@@ -15,6 +15,7 @@ import ProofPicker from '../components/ui/ProofPicker.jsx';
 import { ROLES, isAdminLike } from '../constants/roles.js';
 import TodoList from './TodoList.jsx';
 import { MyTasks } from './Tasks.jsx';
+import { MyFlags } from './Flags.jsx';
 import { DAY_TONE, DAY_WORD, PROOF_HELP, Chip, DayNumbers, DayParts, DayPicker, MarkLine, More, Proof, StatePill, Tabs, addDays, alertBox, clockLabel, clockOf, dayLabel, field, fieldLabel, flagOf, hasProof, lateText, messageOf, noteBox, shortDay, timeOf, todayIst } from './shared.jsx';
 
 // Work outside the CRM: what, for whom, when, how long, and the proof. The same form adds and changes.
@@ -248,6 +249,7 @@ export default function MyWork() {
         </div>
         <aside id="my-tasks" className="space-y-4">
           <MyTasks showToast={showToast} onCount={setTaskCount} />
+          <MyFlags showToast={showToast} />
           {data?.canEdit && !form && (
             <Section title={`Extra work${live.work.length ? ` · ${live.work.length}` : ''}`}>
               <p className="text-[12.5px] text-charcoal/65">Work you did outside the CRM: a bank visit, a file, a call from your own phone.</p>

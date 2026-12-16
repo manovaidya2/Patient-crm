@@ -119,6 +119,7 @@ function PersonRow({ p, days, onOpen }) {
       </td>
       <td className="px-2 py-2">{p.tasks.done} done{taskNotes && <span className={red}>{taskNotes}</span>}</td>
       <td className="px-2 py-2">{p.mistakes ? <Badge tone="danger">{p.mistakes}</Badge> : <span className="text-charcoal/40">0</span>}</td>
+      <td className="whitespace-nowrap px-2 py-2">{p.flags ? <><span className={p.flags.green ? 'font-bold text-[#1F6B41]' : 'text-charcoal/40'}>{p.flags.green} green</span> · <span className={p.flags.red ? 'font-bold text-[#B42318]' : 'text-charcoal/40'}>{p.flags.red} red</span>{p.flags.checking ? <span className="block text-[11.5px] text-[#C2410C]">{p.flags.checking} being checked</span> : null}</> : '–'}</td>
     </tr>
   );
 }
@@ -187,7 +188,7 @@ export default function Overview({ role, onPerson, showToast }) {
           <Section title="Who did what">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[860px] text-left text-[12.5px]">
-                <thead><tr className="text-[11.5px] text-charcoal/55">{['Person', 'Work done', 'Still pending', 'Calls', 'Time recorded', 'Reports', 'Tasks', 'Mistakes'].map((h) => <th key={h} className="px-2 py-1.5 font-semibold">{h}</th>)}</tr></thead>
+                <thead><tr className="text-[11.5px] text-charcoal/55">{['Person', 'Work done', 'Still pending', 'Calls', 'Time recorded', 'Reports', 'Tasks', 'Mistakes', 'Flags'].map((h) => <th key={h} className="px-2 py-1.5 font-semibold">{h}</th>)}</tr></thead>
                 <tbody>{data.people.map((p) => <PersonRow key={p.id} p={p} days={data.days} onOpen={() => onPerson(p.id, to)} />)}</tbody>
               </table>
             </div>
@@ -195,7 +196,7 @@ export default function Overview({ role, onPerson, showToast }) {
           </Section>
 
           <Section title={`Mistakes found · ${data.mistakes.total}`}>
-            <p className="-mt-2 mb-2 text-[12px] text-charcoal/55">Only work that someone sent back, cancelled or marked wrong, with their reason.{data.mistakes.incomplete ? ' Some records could not be read just now, so the list may be incomplete.' : ''}</p>
+            <p className="-mt-2 mb-2 text-[12px] text-charcoal/55">Only work that someone sent back, cancelled or marked wrong, and confirmed Red Flags, with their reason.{data.mistakes.incomplete ? ' Some records could not be read just now, so the list may be incomplete.' : ''}</p>
             {data.mistakes.list.length === 0 ? <p className="rounded-lg bg-[#FBF7ED] px-3 py-4 text-center text-[13px] text-charcoal/60">Nothing was sent back or marked wrong.</p> : (
               <ul className="divide-y divide-[#F1E9D8]">
                 {data.mistakes.list.map((m, index) => (
