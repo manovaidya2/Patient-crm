@@ -64,17 +64,19 @@ export const ADMIN_LAYOUT_ROLES = [...PATIENT_ACCESS_ROLES, ROLES.MEDICINE_DEPAR
 // Who may change a patient's PCC: the Admin, the Manager, the Doctor and In Transit (a new patient gets one automatically).
 export const ASSIGN_DOCTOR_ROLES = [ROLES.ADMIN, ROLES.MANAGER, ROLES.DOCTOR, ROLES.IN_TRANSIT];
 
+// Teams that keep a day's log and send daily reports: "My work today" (src/daily) is their page in place of "My day".
+export const DAILY_WORK_ROLES = [ROLES.SALES_TEAM, ROLES.RECEPTIONIST, ROLES.POST_COUNSELOR, ROLES.IN_TRANSIT, ROLES.MEDICINE_DEPARTMENT, ROLES.ASSISTANT_DOCTOR];
+export const myWorkPage = (role) => (DAILY_WORK_ROLES.includes(role) ? '/admin/daily-work' : '/admin/my-day');
+
 // Where a user lands right after logging in
 export const getDefaultRoute = (role) => {
   if (role === ROLES.SALES_TEAM) return '/admin/appointment-management';
   if (role === ROLES.RECEPTIONIST) return '/admin';
   if (role === ROLES.ADMIN) return '/admin';
   if (role === ROLES.DOCTOR) return '/admin';
-  if ([ROLES.MANAGER, ROLES.ASSISTANT_DOCTOR].includes(role)) return '/admin';
+  if (role === ROLES.MANAGER) return '/admin';
   // Roles without a dashboard land on their open work.
-  if (role === ROLES.MEDICINE_DEPARTMENT) return '/admin/my-day';
-  if (role === ROLES.IN_TRANSIT) return '/admin/my-day';
-  if (role === ROLES.POST_COUNSELOR) return '/admin/my-day';
+  if ([ROLES.MEDICINE_DEPARTMENT, ROLES.IN_TRANSIT, ROLES.POST_COUNSELOR, ROLES.ASSISTANT_DOCTOR].includes(role)) return myWorkPage(role);
   if (role === ROLES.DIGITAL_MARKETING) return '/admin/digital-marketing';
   if (PATIENT_ACCESS_ROLES.includes(role)) return '/admin/patients';
   return '/dashboard';

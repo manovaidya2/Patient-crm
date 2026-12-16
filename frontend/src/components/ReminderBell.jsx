@@ -157,7 +157,7 @@ export default function ReminderBell({ dark = false }) {
               </div>
             ))}
           </div>
-          <footer className="border-t border-cardline px-3 py-2 text-right"><Link to="/admin/my-day" onClick={() => setOpen(false)} className="inline-flex items-center gap-1 text-xs font-semibold text-sage hover:underline"><ExternalLink size={12} />Open My day</Link></footer>
+          <footer className="border-t border-cardline px-3 py-2 text-right"><Link to="/admin/my-day" onClick={() => setOpen(false)} className="inline-flex items-center gap-1 text-xs font-semibold text-sage hover:underline"><ExternalLink size={12} />Open my work</Link></footer>
         </section>
       )}
     </div>

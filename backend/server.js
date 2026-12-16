@@ -133,6 +133,8 @@ app.use('/api/medicine-jobs', require('./src/routes/medicineJobRoutes'));
 app.use('/api/treatment-papers', require('./src/routes/treatmentPaperRoutes'));
 app.use('/api/formulation-master', require('./src/routes/formulationMasterRoutes'));
 app.use('/api/tasks', require('./src/routes/taskRoutes'));
+// Daily Work & Reports (each team's day, the reports to the manager). All of its code is in src/daily.
+app.use('/api/daily', require('./src/daily/routes'));
 app.use('/api/reception', require('./src/routes/receptionDeskRoutes'));
 app.use('/api/accounts', accountRoutes);
 app.use('/api/invoices', require('./src/routes/invoiceRoutes'));
@@ -169,4 +171,5 @@ app.use(errorHandler);
 const PORT = process.env.PORT || 5000;
 server.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
+  require('./src/daily/scheduler').start(); // takes the day's reports at their times
 });

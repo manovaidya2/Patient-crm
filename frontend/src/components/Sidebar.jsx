@@ -11,6 +11,7 @@ import {
   IndianRupee,
   CreditCard,
   BadgeCheck,
+  FileCheck2,
   Table2,
   ShieldCheck,
   Megaphone,
@@ -75,14 +76,14 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { STAGES, STAGE_LABELS } from '../constants/treatmentStages.js';
-import { ROLES, isAdminLike, roleAllowed } from '../constants/roles.js';
+import { DAILY_WORK_ROLES, ROLES, isAdminLike, myWorkPage, roleAllowed } from '../constants/roles.js';
 import api from '../api/axios.js';
 import BrandLogo from './BrandLogo.jsx';
 
 // Pages shown at the very top of a role's menu, in this order.
 const ROLE_FIRST_PAGES = {
   [ROLES.DOCTOR]: ['/admin/my-day', '/admin/exception-payments'],
-  [ROLES.POST_COUNSELOR]: ['/admin/my-day', '/admin/post-counseling-patients', '/admin/patients', '/admin/package-not-bought', '/admin/treatment-not-given', '/admin/post-counseling-done', '/admin/digital-po'],
+  [ROLES.POST_COUNSELOR]: ['/admin/daily-work', '/admin/post-counseling-patients', '/admin/patients', '/admin/package-not-bought', '/admin/treatment-not-given', '/admin/post-counseling-done', '/admin/digital-po'],
 };
 
 // The Manager sees every page the Admin sees.
@@ -90,8 +91,11 @@ const ROLE_FIRST_PAGES = {
 export const canSeeNavItem = (item, role) => (!item.adminOnly || role === ROLES.ADMIN) && (!item.roles || roleAllowed(item.roles, role)) && !item.hiddenFor?.includes(role);
 
 export const navItems = [
-  // Every role's open work in one list (the orange counts, item by item).
-  { to: '/admin/my-day', icon: Sun, label: 'My day', roles: Object.values(ROLES) },
+  // The role's open work in one list (the orange counts, item by item). The reporting teams have it inside "My work today".
+  { to: '/admin/my-day', icon: Sun, label: 'My day', roles: Object.values(ROLES), hiddenFor: DAILY_WORK_ROLES },
+  // Daily Work & Reports: staff see their work, log and send their day; the Admin / Manager check it, the Doctor reads it.
+  { to: '/admin/daily-work', icon: Sun, label: 'My work today', roles: DAILY_WORK_ROLES, hiddenFor: [ROLES.MANAGER] },
+  { to: '/admin/daily-reports', icon: FileCheck2, label: 'Daily reports', roles: [ROLES.ADMIN, ROLES.MANAGER, ROLES.DOCTOR] },
   // Every appointment of a day and how the visit went - for everyone.
   { to: '/admin/appointments', icon: CalendarCheck, label: 'OPD Sheets', roles: Object.values(ROLES) },
   // Expenses & vouchers: Admin / Doctor see both kinds together; each department has its own page in its group.
@@ -99,7 +103,7 @@ export const navItems = [
   { to: '/admin/clinic-expenses', icon: Receipt, label: 'Clinic Expenses', roles: [ROLES.ADMIN, ROLES.DOCTOR, ROLES.RECEPTIONIST], group: 'reception' },
   { to: '/admin/medicine-purchases', icon: Receipt, label: 'Medicine Purchases', roles: [ROLES.ADMIN, ROLES.DOCTOR, ROLES.MEDICINE_DEPARTMENT], group: 'medicine' },
   { to: '/admin/team-pending', icon: Users, label: 'Team pending', roles: [ROLES.ADMIN, ROLES.MANAGER] },
-  { to: '/admin', icon: LayoutDashboard, label: 'Control Room', end: true, roles: [ROLES.ADMIN, ROLES.DOCTOR, ROLES.MANAGER, ROLES.ASSISTANT_DOCTOR] },
+  { to: '/admin', icon: LayoutDashboard, label: 'Control Room', end: true, roles: [ROLES.ADMIN, ROLES.DOCTOR, ROLES.MANAGER] }, // not for the staff (asked 2026-12-16)
   { to: '/admin', icon: LayoutDashboard, label: 'Dashboard', end: true, roles: [ROLES.RECEPTIONIST], hiddenFor: [ROLES.MANAGER] }, // the Manager has Control Room on the same page
   { to: '/admin/appointment-management', icon: CalendarCheck, label: 'Appointment Management', roles: [ROLES.ADMIN, ROLES.RECEPTIONIST, ROLES.SALES_TEAM], group: 'reception' },
   { to: '/admin/receptionist-checklist', icon: ListChecks, label: 'Reception Checklist', roles: [ROLES.ADMIN, ROLES.DOCTOR, ROLES.RECEPTIONIST], group: 'reception' },
@@ -417,7 +421,7 @@ const Sidebar = ({ mobile = false, onClose }) => {
             return <InvoiceMenu key="invoices" collapsed={isCollapsed} onNavigate={onClose} />;
           }
           const { to, icon: Icon, label, end } = item;
-          const taskCount = to === '/admin/my-day' ? Object.values(taskCounts).reduce((sum, n) => sum + Number(n || 0), 0) : Number(taskCounts[to] || 0);
+          const taskCount = to === myWorkPage(user?.role) ?Object.values(taskCounts).reduce((sum, n) => sum + Number(n || 0), 0) : Number(taskCounts[to] || 0);
           const showEmergencyAlert = to === '/admin/request-for-advice' && urgentAdviceCount > 0;
           // Waiting queries show as the orange count (like every pending page); "! n" marks the emergencies.
           const showAdviceBadge = to === '/admin/request-for-advice' && (showEmergencyAlert || (adviceUnreadCount > 0 && !taskCount));
@@ -462,7 +466,7 @@ const Sidebar = ({ mobile = false, onClose }) => {
         };
         const countOf = (item) => (item.to === '/admin/my-day' ? 0 : Number(taskCounts[item.to] || 0));
         // Order inside the menu: home pages, the role's own work, patient pages, then reference pages at the bottom.
-        const TOP = ['/admin/my-day', ...(user?.role === ROLES.DOCTOR ? ['/admin/exception-payments'] : []), '/admin/team-pending', '/admin'];
+        const TOP = ['/admin/my-day', '/admin/daily-work', '/admin/daily-reports', ...(user?.role === ROLES.DOCTOR ? ['/admin/exception-payments'] : []), '/admin/team-pending', '/admin'];
         const REFERENCE = ['/admin/knowledge-library', '/admin/enquiries'];
         const top = visibleNavItems.filter((item) => TOP.includes(item.to));
         const reference = visibleNavItems.filter((item) => REFERENCE.includes(item.to));

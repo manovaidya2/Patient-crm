@@ -3,7 +3,7 @@ import { Home, Menu, Sun } from 'lucide-react';
 import { canSeeNavItem, navItems } from './Sidebar.jsx';
 import useTaskCounts from '../hooks/useTaskCounts.js';
 import { useAuth } from '../context/AuthContext.jsx';
-import { ROLES, getDefaultRoute } from '../constants/roles.js';
+import { ROLES, getDefaultRoute, myWorkPage } from '../constants/roles.js';
 
 // The pages each role opens most on a phone; anything the role cannot open is skipped.
 const PREFERRED = {
@@ -39,12 +39,14 @@ export default function MobileTabBar({ onMenu }) {
   const allowed = navItems.filter((item) => item.to && item.icon && canSeeNavItem(item, role));
   const byPath = new Map(allowed.map((item) => [item.to, item]));
   const home = getDefaultRoute(role);
+  const work = myWorkPage(role); // the middle button: "My work today" for the reporting teams, "My day" for the rest
+  const workLabel = work === '/admin/my-day' ? 'My day' : 'My work';
   const picks = [];
   const add = (to, label, icon) => { if (to && !picks.some((p) => p.to === to) && picks.length < 3) picks.push({ to, label, icon }); };
-  if (home && home !== '/admin/my-day') add(home, 'Home', Home);
+  if (home && home !== work) add(home, 'Home', Home);
   (PREFERRED[role] || []).forEach((to) => byPath.has(to) && add(to, SHORT[to] || byPath.get(to).label, byPath.get(to).icon));
   // Fill any gap with the role's busiest other page.
-  [...allowed].sort((x, y) => Number(counts[y.to] || 0) - Number(counts[x.to] || 0)).forEach((item) => item.to !== '/admin/my-day' && add(item.to, SHORT[item.to] || item.label, item.icon));
+  [...allowed].sort((x, y) => Number(counts[y.to] || 0) - Number(counts[x.to] || 0)).forEach((item) => item.to !== work && add(item.to, SHORT[item.to] || item.label, item.icon));
   const total = Object.values(counts).reduce((sum, n) => sum + Number(n || 0), 0);
   const [a, b, c] = picks;
 
@@ -65,9 +67,9 @@ export default function MobileTabBar({ onMenu }) {
     <nav aria-label="Quick navigation" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 items-end rounded-t-[22px] border-t border-[#E8DFCB] bg-white px-1.5 pb-[max(10px,env(safe-area-inset-bottom))] pt-2 shadow-[0_-6px_24px_rgba(39,50,56,0.08)] md:hidden">
       <Tab item={a} />
       <Tab item={b} />
-      <NavLink to="/admin/my-day" aria-label={`My day${total ? `, ${total} waiting` : ''}`} className="flex min-h-[52px] flex-col items-center gap-[3px] text-[10.5px] font-extrabold text-[#C2410C]">
+      <NavLink to={work} aria-label={`${workLabel}${total ? `, ${total} waiting` : ''}`} className="flex min-h-[52px] flex-col items-center gap-[3px] text-[10.5px] font-extrabold text-[#C2410C]">
         <span className="relative -mt-6 flex h-[52px] w-[52px] items-center justify-center rounded-[18px] bg-[#F97316] text-white shadow-[0_8px_18px_rgba(249,115,22,0.35)]"><Sun size={24} strokeWidth={2.3} />{total > 0 && <span className="absolute -right-1.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-white bg-[#062B29] px-1 text-[10px] font-extrabold leading-none text-white">{total > 99 ? '99+' : total}</span>}</span>
-        My day
+        {workLabel}
       </NavLink>
       <Tab item={c} />
       <button type="button" onClick={onMenu} className="flex min-h-[52px] flex-col items-center gap-[3px] text-[10.5px] font-semibold text-[#7A8286]">

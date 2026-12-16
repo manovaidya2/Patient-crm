@@ -6,13 +6,12 @@ import EnquiryNotifications from './components/EnquiryNotifications.jsx';
 import { superAdminRoutes } from './pages/superadmin/superAdminRoutes.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import { useAuth } from './context/AuthContext.jsx';
-import { ADMIN_LAYOUT_ROLES, PATIENT_ACCESS_ROLES, ROLES, getDefaultRoute, isAdminLike } from './constants/roles.js';
+import { ADMIN_LAYOUT_ROLES, DAILY_WORK_ROLES, PATIENT_ACCESS_ROLES, ROLES, getDefaultRoute, isAdminLike } from './constants/roles.js';
 
 const GenericDashboard = lazy(() => import('./pages/GenericDashboard.jsx'));
 // The parent's digital purchase order link (no login).
 const PublicPurchaseOrder = lazy(() => import('./pages/PublicPurchaseOrder.jsx'));
 const Dashboard = lazy(() => import('./pages/admin/Dashboard.jsx'));
-const StaffDashboard = lazy(() => import('./pages/admin/StaffDashboard.jsx'));
 const TeamMembers = lazy(() => import('./pages/admin/TeamMembers.jsx'));
 const AllPatients = lazy(() => import('./pages/admin/AllPatients.jsx'));
 const InactivePatients = lazy(() => import('./pages/admin/InactivePatients.jsx'));
@@ -50,6 +49,9 @@ const MedicineUse = lazy(() => import('./pages/admin/MedicineUse.jsx'));
 const FormulationMasterPage = lazy(() => import('./pages/admin/FormulationMaster.jsx'));
 const MyDay = lazy(() => import('./pages/admin/MyDay.jsx'));
 const TeamPendingPage = lazy(() => import('./pages/admin/TeamPendingPage.jsx'));
+// Daily Work & Reports (its own folder: src/daily)
+const DailyMyWork = lazy(() => import('./daily/MyWork.jsx'));
+const DailyReports = lazy(() => import('./daily/DailyReports.jsx'));
 const MEDICINE_JOB_ROLES = [ROLES.ADMIN, ROLES.DOCTOR, ROLES.MEDICINE_DEPARTMENT, ROLES.IN_TRANSIT, ROLES.ASSISTANT_DOCTOR];
 const FORMULATION_ROLES = [ROLES.ADMIN, ROLES.DOCTOR];
 const STOCK_ROLES = [ROLES.ADMIN, ROLES.DOCTOR, ROLES.MEDICINE_DEPARTMENT];
@@ -90,7 +92,7 @@ const ReceptionRegister = lazy(() => import('./pages/admin/ReceptionRegister.jsx
 const CrmHistory = lazy(() => import('./pages/admin/CrmHistory.jsx'));
 
 const WORKSHEET_ACCESS_ROLES = [ROLES.ADMIN, ROLES.DOCTOR, ROLES.MANAGER, ROLES.ASSISTANT_DOCTOR];
-const DASHBOARD_ACCESS_ROLES = [ROLES.ADMIN, ROLES.DOCTOR, ROLES.MANAGER, ROLES.ASSISTANT_DOCTOR, ROLES.RECEPTIONIST];
+const DASHBOARD_ACCESS_ROLES = [ROLES.ADMIN, ROLES.DOCTOR, ROLES.MANAGER, ROLES.RECEPTIONIST];
 const DIGITAL_MARKETING_ACCESS_ROLES = [ROLES.ADMIN, ROLES.DOCTOR, ROLES.ASSISTANT_DOCTOR, ROLES.DIGITAL_MARKETING];
 const PATIENT_APPROVAL_ROLES = [ROLES.ADMIN, ROLES.DOCTOR, ROLES.IN_TRANSIT];
 const INACTIVE_PATIENTS_ROLES = [ROLES.ADMIN, ROLES.DOCTOR, ROLES.POST_COUNSELOR];
@@ -126,6 +128,8 @@ function App() {
       >
         {/* Super Admin: Business Systems settings and each system's pages. */}
         {superAdminRoutes}
+        {/* Control Room: the Admin, Doctor and Manager only. Reception has its own dashboard here; everyone else goes to
+            their own first page. */}
         <Route
           index
           element={
@@ -134,7 +138,7 @@ function App() {
                 ? <Dashboard />
                 : user?.role === ROLES.RECEPTIONIST
                   ? <ReceptionistHomeDashboard />
-                  : <StaffDashboard />}
+                  : <Navigate to={getDefaultRoute(user?.role)} replace />}
             </ProtectedRoute>
           }
         />
@@ -161,8 +165,10 @@ function App() {
         <Route path="medicine-jobs/:id" element={<ProtectedRoute roles={MEDICINE_JOB_ROLES}><MedicineJobPage /></ProtectedRoute>} />
         <Route path="stocks" element={<ProtectedRoute roles={STOCK_ROLES}><Stocks /></ProtectedRoute>} />
         <Route path="medicine-use" element={<ProtectedRoute roles={STOCK_ROLES}><MedicineUse /></ProtectedRoute>} />
-        <Route path="my-day" element={<ProtectedRoute roles={ADMIN_LAYOUT_ROLES}><MyDay /></ProtectedRoute>} />
+        <Route path="my-day" element={<ProtectedRoute roles={ADMIN_LAYOUT_ROLES}>{DAILY_WORK_ROLES.includes(user?.role) ? <Navigate to="/admin/daily-work" replace /> : <MyDay />}</ProtectedRoute>} />
         <Route path="team-pending" element={<ProtectedRoute roles={[ROLES.ADMIN, ROLES.MANAGER]}><TeamPendingPage /></ProtectedRoute>} />
+        <Route path="daily-work" element={<ProtectedRoute roles={DAILY_WORK_ROLES}><DailyMyWork /></ProtectedRoute>} />
+        <Route path="daily-reports" element={<ProtectedRoute roles={[ROLES.ADMIN, ROLES.MANAGER, ROLES.DOCTOR]}><DailyReports /></ProtectedRoute>} />
         <Route path="formulation-master" element={<ProtectedRoute roles={FORMULATION_ROLES}><FormulationMasterPage /></ProtectedRoute>} />
         <Route path="purchase-orders/:id" element={<ProtectedRoute roles={PURCHASE_ORDER_ROLES}><PurchaseOrderDetail /></ProtectedRoute>} />
         <Route path="medicine-explanations" element={<ProtectedRoute roles={[ROLES.ADMIN, ROLES.ASSISTANT_DOCTOR]}><MedicineExplanations /></ProtectedRoute>} />
