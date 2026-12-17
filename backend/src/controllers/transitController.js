@@ -4,7 +4,7 @@ const mongoose = require('mongoose');
 const Patient = require('../models/Patient');
 const PurchaseOrder = require('../models/PurchaseOrder');
 const User = require('../models/User');
-const { ROLES, isAdminLike, ASSIGN_DOCTOR_ROLES } = require('../constants/roles');
+const { ROLES, isAdminLike, PCC_PICK_ROLES } = require('../constants/roles');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { buildTransitCase, isInTransit, pickRequest, paymentSummary, SHIPPED_MODES, MODE_LABEL, refillOpen, roundTransit, beginSupplyRound, ensureSupplyRound, startRequestOf, pendingStart, requestKey } = require('../utils/transitFlow');
 const { parseUtrEntries, resolveUtrs } = require('../utils/utrEntries');
@@ -411,9 +411,9 @@ const ACTIONS = {
     if (body.explanationAt) assertWorkingDay(explanationAt);
     if (!explanationAt) fail('Set the medicine explanation date and time');
     // The PCC (asked 2026-11-27): the patient's own PCC stays; a patient without one (or whose PCC left) gets the PCC
-    // with the fewest patients (an equal count in turn). The Admin, Manager, Doctor and In Transit may pick another
-    // (their dropdown comes filled with that choice); for anyone else a PCC sent is ignored.
-    const canChoose = ASSIGN_DOCTOR_ROLES.includes(req.user.role);
+    // with the fewest patients (an equal count in turn). Only the Admin may pick another (user, 2026-12-17: not In
+    // Transit; the dropdown comes filled with that choice); for anyone else a PCC sent is ignored.
+    const canChoose = PCC_PICK_ROLES.includes(req.user.role);
     let doctor = canChoose && body.assistantDoctorId ? await staffMember(body.assistantDoctorId, ROLES.ASSISTANT_DOCTOR, 'PCC') : null;
     let autoPicked = Boolean(doctor) && (body.autoPicked === true || body.autoPicked === 'true');
     if (!doctor) {

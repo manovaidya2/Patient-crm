@@ -53,6 +53,13 @@ const PATIENT_ACCESS_ROLES = [...PATIENT_FULL_ACCESS_ROLES, ROLES.ASSISTANT_DOCT
 // Who may change a patient's PCC (asked 2026-11-27): the Admin, the Manager, the Doctor and In Transit. A new patient
 // gets one automatically at "Schedule explanation & assign PCC" (fewest patients, utils/pccWorkload.js).
 const ASSIGN_DOCTOR_ROLES = [ROLES.ADMIN, ROLES.MANAGER, ROLES.DOCTOR, ROLES.IN_TRANSIT];
+// Who picks the PCC by hand at "Schedule explanation & assign PCC" in the purchase order flow (user, 2026-12-17): only
+// the Admin (the Super Admin works as one). For everyone else, In Transit too, it is automatic: the patient's own PCC,
+// or for a patient without one the PCC with the fewest patients (utils/pccWorkload.js).
+const PCC_PICK_ROLES = [ROLES.ADMIN];
+// Who gives a patient to another PCC from the patient details page (user, 2026-12-17): those above, and a PCC too (any
+// approved patient). What is still to be done for the patient moves to the new PCC (utils/pccHandover.js).
+const PATIENT_PCC_CHANGE_ROLES = [...ASSIGN_DOCTOR_ROLES, ROLES.ASSISTANT_DOCTOR];
 
 // The Manager works like the Admin everywhere (sees and fills every role's work), except deleting anything and
 // reading other people's private Team Chat - those stay with the Admin only.
@@ -89,6 +96,8 @@ module.exports = {
   PATIENT_FULL_ACCESS_ROLES,
   PATIENT_ACCESS_ROLES,
   ASSIGN_DOCTOR_ROLES,
+  PCC_PICK_ROLES,
+  PATIENT_PCC_CHANGE_ROLES,
   ADMIN_LIKE_ROLES,
   isAdminLike,
   MANAGER_DEPARTMENTS,

@@ -32,7 +32,7 @@ const {
   STAGE_STATUS_LABELS,
 } = require('../constants/treatmentStages');
 const { PAYMENT_MODES, ALL_PAYMENT_MODES, PAYMENT_MODE_LABELS } = require('../constants/paymentModes');
-const { ROLES, ASSIGN_DOCTOR_ROLES, isAdminLike } = require('../constants/roles');
+const { ROLES, PATIENT_PCC_CHANGE_ROLES, isAdminLike } = require('../constants/roles');
 const { ALL_SCHEDULE_STATUSES, DISPLAY_STATUS_LABELS, getDisplayStatus } = require('../constants/scheduleStatuses');
 
 const MEDICINE_STATUSES = {
@@ -2117,7 +2117,10 @@ const updatePatient = asyncHandler(async (req, res) => {
     return res.status(404).json({ success: false, message: 'Patient not found' });
   }
 
-  if (!canAccessPatient(req.user, patient)) {
+  // A PCC may give any approved patient to another PCC (only the PCC is sent then), not only their own.
+  const pccHandover = req.user.role === ROLES.ASSISTANT_DOCTOR && Object.keys(req.body || {}).length === 1 && req.body.assignedDoctor !== undefined
+    && (patient.approvalStatus || 'approved') !== 'pending';
+  if (!pccHandover && !canAccessPatient(req.user, patient)) {
     return res.status(403).json({ success: false, message: 'This patient is not assigned to you' });
   }
   const nameBefore = patient.patientName;
@@ -2219,8 +2222,11 @@ const updatePatient = asyncHandler(async (req, res) => {
   }
 
   if (assignedDoctor !== undefined) {
-    if (!ASSIGN_DOCTOR_ROLES.includes(req.user.role)) {
-      return res.status(403).json({ success: false, message: 'Only the Admin, Manager, Doctor or In Transit can change the PCC' });
+    if (!PATIENT_PCC_CHANGE_ROLES.includes(req.user.role)) {
+      return res.status(403).json({ success: false, message: 'Only the Admin, Manager, Doctor, In Transit or a PCC can change the PCC' });
+    }
+    if (!assignedDoctor && req.user.role === ROLES.ASSISTANT_DOCTOR) {
+      return res.status(400).json({ success: false, message: 'Choose the PCC to give this patient to' });
     }
     if (!assignedDoctor) {
       if (patient.assignedDoctor) {
@@ -2233,7 +2239,12 @@ const updatePatient = asyncHandler(async (req, res) => {
         return res.status(400).json({ success: false, message: 'Select a valid, active PCC (Patient Care Coordinator)' });
       }
       if (!sameValue(patient.assignedDoctor, doctor._id)) {
-        addActivity(patient, req.user, 'PCC assigned', doctor.name);
+        // Everything still to be done for the patient goes to the new PCC; what was done keeps who did it.
+        const from = patient.assignedDoctor ? await User.findById(patient.assignedDoctor).select('name').lean() : null;
+        patient.assignedDoctor = doctor._id;
+        const moved = await require('../utils/pccHandover').handOverPatient({ patient, from, to: doctor, user: req.user });
+        const parts = [moved.sessions ? `${moved.sessions} open Care Schedule session${moved.sessions === 1 ? '' : 's'}` : '', moved.explanations ? `${moved.explanations} medicine explanation${moved.explanations === 1 ? '' : 's'}` : ''].filter(Boolean);
+        addActivity(patient, req.user, 'PCC assigned', `${from?.name ? `From ${from.name} to ` : ''}${doctor.name}${parts.length ? ` · moved to them: ${parts.join(', ')}` : ''}`);
       }
       patient.assignedDoctor = doctor._id;
     }

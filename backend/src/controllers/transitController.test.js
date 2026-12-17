@@ -172,13 +172,16 @@ test('after "ready": calls until connected, then the delivery schedule, then the
   assert.equal(stage.transit.pickupScheduledAt, null);
   assert.ok(stage.transit.dispatchScheduledAt);
   assert.equal(item.steps.some((s) => s.key === 'received'), true);
-  // In Transit (like the Admin / Manager / Doctor) can change the PCC; a role outside them cannot.
+  // Only the Admin picks the PCC by hand (user, 2026-12-17); a PCC sent by In Transit or a post counselor is ignored and
+  // the patient's own PCC stays.
   item = await act(patient, { action: 'assign_pcc', assistantDoctorId: String(other._id) });
-  assert.equal(String(patient.assignedDoctor), String(other._id));
+  assert.equal(String(patient.assignedDoctor), String(doctor._id), 'In Transit cannot pick another PCC');
   const counselorUser = { _id: new mongoose.Types.ObjectId(), name: 'Counselor', role: 'post_counselor' };
-  item = (await invoke(runAction, patient, { action: 'assign_pcc', assistantDoctorId: String(doctor._id) }, counselorUser)).item;
-  assert.equal(String(patient.assignedDoctor), String(other._id), 'a post counselor cannot change the PCC');
-  item = await act(patient, { action: 'assign_pcc', assistantDoctorId: String(doctor._id) });
+  item = (await invoke(runAction, patient, { action: 'assign_pcc', assistantDoctorId: String(other._id) }, counselorUser)).item;
+  assert.equal(String(patient.assignedDoctor), String(doctor._id), 'a post counselor cannot change the PCC');
+  item = (await invoke(runAction, patient, { action: 'assign_pcc', assistantDoctorId: String(other._id) }, { ...user, role: 'admin' })).item;
+  assert.equal(String(patient.assignedDoctor), String(other._id), 'the Admin can');
+  item = (await invoke(runAction, patient, { action: 'assign_pcc', assistantDoctorId: String(doctor._id) }, { ...user, role: 'admin' })).item;
   assert.equal(String(patient.assignedDoctor), String(doctor._id));
   // Handover only after Medicine Department release (the parcel is packed there).
   stage.payments.push({ amount: 500, approvalStatus: 'approved' });
