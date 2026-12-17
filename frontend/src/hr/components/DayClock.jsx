@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Coffee, LogIn, LogOut, Play } from 'lucide-react';
 import api from '../../api/axios.js';
 import { ATTENDANCE_CODES, formatClock } from '../constants.js';
+import MyLeaves from './MyLeaves.jsx';
 
 const hours = (minutes) => { const m = Math.max(0, Math.round(minutes || 0)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`; };
 const TAG = { L: 'bg-[#FBF0DC] text-[#7C5B2E]', H: 'bg-[#FDE2E1] text-[#9F1D1D]', A: 'bg-[#FDE2E1] text-[#9F1D1D]' };
@@ -11,7 +12,17 @@ const TAG = { L: 'bg-[#FBF0DC] text-[#7C5B2E]', H: 'bg-[#FDE2E1] text-[#9F1D1D]'
 // counts as (on time, Short leave, Half day) comes from the attendance rules in HR Settings, and the widget says so
 // before a press is confirmed. HR sees everything in Attendance & Leave. Hidden for the Super Admin, for logins
 // that are not staff, and while the HR system is switched off.
+// "My leaves" sits next to it (asked 2026-12-17), so every staff panel has both.
 export default function DayClock({ dark = false }) {
+  return (
+    <div className="flex max-w-full flex-wrap items-center justify-center gap-2">
+      <DayPill dark={dark} />
+      <MyLeaves dark={dark} />
+    </div>
+  );
+}
+
+function DayPill({ dark = false }) {
   const [data, setData] = useState(null);
   const [loadedAt, setLoadedAt] = useState(0);
   const [, setTick] = useState(0);

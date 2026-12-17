@@ -5,7 +5,7 @@ import Button from '../../../components/ui/Button.jsx';
 import { WEEKDAYS, addMinutes, formatClock, formatDay, formatStamp } from '../../constants.js';
 import { errorText } from '../../useHr.js';
 import { Empty, Field, Loading, Notice, PageHeader, Panel, inputClass } from '../../components/HrUi.jsx';
-import { NUMBER_KEYS, LeaveTypesEditor, MoreSettings } from './SettingsParts.jsx';
+import { NUMBER_KEYS, LeaveTypesEditor, LeaveBlockSettings, MoreSettings } from './SettingsParts.jsx';
 
 const formOf = (settings) => ({
   shiftStart: settings.shiftStart, shiftEnd: settings.shiftEnd, graceMinutes: String(settings.graceMinutes),
@@ -13,7 +13,7 @@ const formOf = (settings) => ({
   departments: [...settings.departments], holidays: settings.holidays.map((holiday) => ({ ...holiday })),
   // Every other rule the HR modules read (numbers kept as text while typing).
   ...Object.fromEntries(NUMBER_KEYS.map((key) => [key, String(settings[key] ?? '')])),
-  pfOn: Boolean(settings.pfOn), esiOn: Boolean(settings.esiOn), unmarkedDay: settings.unmarkedDay || 'paid', halfDayFrom: settings.halfDayFrom || 'salary',
+  pfOn: Boolean(settings.pfOn), esiOn: Boolean(settings.esiOn), unmarkedDay: settings.unmarkedDay || 'paid', absentFrom: settings.absentFrom || '', halfDayFrom: settings.halfDayFrom || 'salary', leaveBlockType: settings.leaveBlockType || 'CL',
   leaveTypes: (settings.leaveTypes || []).map((row) => ({ ...row, daysPerYear: String(row.daysPerYear ?? 0) })),
 });
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -156,6 +156,7 @@ export default function HrSettings() {
 
       <MoreSettings form={form} change={change} locked={locked} />
       <LeaveTypesEditor rows={form.leaveTypes} onChange={(leaveTypes) => change({ leaveTypes })} locked={locked} />
+      <LeaveBlockSettings form={form} change={change} locked={locked} />
 
       {settings.updatedByName && <p className="text-xs text-charcoal/50">Last saved by {settings.updatedByName}{settings.updatedAt ? ` on ${formatStamp(settings.updatedAt)}` : ''}.</p>}
 

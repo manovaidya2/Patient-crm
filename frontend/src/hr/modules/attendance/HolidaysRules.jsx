@@ -41,7 +41,7 @@ export default function HolidaysRules() {
           <li>Lunch: {settings.lunchMinutes} minutes, not counted as working time; a longer lunch is flagged. A full day is {settings.fullDayHours} hours of work; less is flagged as short hours; under {settings.absentBelowHours} hours the day is Absent.</li>
           <li>Leave is marked in the Daily register (Status box) or by a leave request: both make an approved leave that comes off the balance.</li>
           <li>Weekly off: {WEEKDAYS[settings.weeklyOff]} (the clinic is closed). A different weekly off can be set on a person's profile.</li>
-          <li>Days not marked count as {settings.unmarkedDay === 'unpaid' ? 'loss of pay' : 'paid'} in payroll. Mark attendance before payroll is verified.</li>
+          <li>{settings.unmarkedDay === 'absent' ? `From ${settings.absentFrom}, a working day with no Start day and no leave counts as Absent once the day is over.` : `Days not marked count as ${settings.unmarkedDay === 'unpaid' ? 'loss of pay' : 'paid'} in payroll. Mark attendance before payroll is verified.`}</li>
           <li>Leave: {settings.leaveTypes.map((t) => `${t.code} ${t.name}${t.daysPerYear ? ` ${t.daysPerYear} a year` : ''}${t.paid === false ? ' (unpaid)' : ''}`).join('; ')}.</li>
           <li>Once a month's payroll is approved, that month's attendance is locked until the HR Admin reopens the payroll.</li>
           <li>Check festival dates every year before adding them.</li>

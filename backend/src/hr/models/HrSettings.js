@@ -17,7 +17,11 @@ const hrSettingsSchema = new mongoose.Schema(
     // Attendance and leave.
     lateToHalfDay: { type: Number, min: 0, max: 31, default: 3 },
     leaveTypes: [{ _id: false, code: { type: String, trim: true }, name: { type: String, trim: true }, daysPerYear: { type: Number, min: 0, max: 365 }, paid: { type: Boolean, default: true } }],
-    unmarkedDay: { type: String, enum: ['paid', 'unpaid'], default: 'paid' },
+    // A working day with no attendance: paid, loss of pay, or (asked 2026-12-17) Absent once it is over.
+    unmarkedDay: { type: String, enum: ['paid', 'unpaid', 'absent'], default: 'paid' },
+    // With 'absent': the first day it applies (days before it count as 'paid', so months from before the day clock
+    // are not turned into Absent).
+    absentFrom: { type: String, default: '' },
     // Attendance rules (asked 2026-12-14): all in minutes from the person's shift, so they fit any shift.
     // Start after the grace minutes and BEFORE this many minutes after the shift start = Short leave (12:00 itself is
     // already a Half day, asked 2026-12-14); from then and before halfDayUntilMinutes = Half day; later = Absent.
@@ -37,6 +41,10 @@ const hrSettingsSchema = new mongoose.Schema(
     absentBelowHours: { type: Number, min: 0, max: 24, default: 3 },
     // A half day beyond the free ones: cut from the salary, or taken from the paid leave balance first.
     halfDayFrom: { type: String, enum: ['leave', 'salary'], default: 'salary' },
+    // Applying for leave closes for the month once this many days of this leave type (asked or approved) fall in it;
+    // HR can open it again for the person (asked 2026-12-17: "2 casual leave ... block ... hr unblock kare"). 0 = never.
+    leaveBlockAfter: { type: Number, min: 0, max: 31, default: 2 },
+    leaveBlockType: { type: String, trim: true, default: 'CL' },
     // Joining, notice, growth.
     trpDays: { type: Number, min: 0, max: 30, default: 2 },
     trpSelect: { type: Number, min: 0, max: 100, default: 70 },

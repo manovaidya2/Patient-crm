@@ -20,6 +20,10 @@ router.post('/leaves/:id/approve', A.approveLeave);
 router.post('/leaves/:id/reject', A.rejectLeave);
 router.post('/leaves/:id/cancel', A.cancelLeave);
 router.get('/balances', A.getBalances);
+router.get('/leaves/:id/form', A.leaveForm);
+router.get('/leave-blocks', A.leaveBlocks);
+router.post('/leave-blocks/:profileId/unblock', A.unblockLeave);
+router.post('/leave-blocks/:profileId/block', A.reblockLeave);
 
 router.get('/payroll/:month', P.getPayroll);
 router.put('/payroll/:month/adjust/:personId', P.adjustLine);

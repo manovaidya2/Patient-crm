@@ -117,4 +117,4 @@ const act = (kind) => asyncHandler(async (req, res) => {
   res.json({ success: true, ...(await view({ person, settings, mark: doc.toObject(), day, profileId: profile._id })) });
 });
 
-module.exports = { today, start: act('start'), lunchStart: act('lunch-start'), lunchEnd: act('lunch-end'), end: act('end') };
+module.exports = { whoAmI, today, start: act('start'), lunchStart: act('lunch-start'), lunchEnd: act('lunch-end'), end: act('end') };

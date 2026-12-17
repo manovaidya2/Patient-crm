@@ -24,6 +24,15 @@ const hrLeaveSchema = new mongoose.Schema(
     decisionNote: { type: String, trim: true, maxlength: 300, default: '' },
     cancelledByName: { type: String, trim: true, default: '' },
     staffLeave: { type: mongoose.Schema.Types.ObjectId, ref: 'StaffLeave', default: null },
+    // Asked by the person from their own panel (added 2026-12-17), with the photo / PDF of the filled leave form.
+    selfApplied: { type: Boolean, default: false },
+    // 'short' = a short leave asked for ahead (coming late / leaving early by shortTime). It marks nothing: the day
+    // clock and the attendance rules still decide the day; the approval is the permission on record.
+    kind: { type: String, enum: ['leave', 'short'], default: 'leave' },
+    shortWhen: { type: String, enum: ['', 'late', 'early'], default: '' },
+    shortTime: { type: String, default: '' },
+    form: { type: String, default: '' },
+    formName: { type: String, trim: true, default: '' },
   },
   { timestamps: true, collection: 'hr_leaves' }
 );

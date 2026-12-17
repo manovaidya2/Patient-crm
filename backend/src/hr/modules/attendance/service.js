@@ -69,7 +69,7 @@ const attendancePercent = async (profileId, month) => (await monthSummary(profil
 
 // Leave used and waiting per HR record and type in a year: Map(profileId -> { [type]: { used, pending } }).
 const leaveUse = async (profileIds, year, exceptId = null) => {
-  const filter = { status: { $in: ['Approved', 'Pending'] }, from: { $gte: `${year}-01-01`, $lte: `${year}-12-31` } };
+  const filter = { status: { $in: ['Approved', 'Pending'] }, kind: { $ne: 'short' }, from: { $gte: `${year}-01-01`, $lte: `${year}-12-31` } };
   if (profileIds) filter.employee = { $in: profileIds };
   if (exceptId) filter._id = { $nin: [].concat(exceptId).filter(Boolean) };
   const leaves = await HrLeave.find(filter).select('employee type days status').lean();

@@ -1,12 +1,12 @@
 import { Plus, Trash2 } from 'lucide-react';
 import Button from '../../../components/ui/Button.jsx';
 import { Field, Notice, Panel, inputClass } from '../../components/HrUi.jsx';
-import { addMinutes, formatClock } from '../../constants.js';
+import { addMinutes, formatClock, todayDay } from '../../constants.js';
 
 // The settings the HR modules read besides timing, weekly off, departments and holidays (see the server's
 // utils/settings.js for the ranges and the rules across fields).
 export const NUMBER_KEYS = [
-  'shortLeaveUntilMinutes', 'halfDayUntilMinutes', 'halfDayLeaveAfterMinutes', 'earlyShortLeaveMinutes', 'shortLeavesFree', 'halfDaysFree', 'shortLeaveCutDays', 'lunchMinutes', 'fullDayHours', 'absentBelowHours',
+  'shortLeaveUntilMinutes', 'halfDayUntilMinutes', 'halfDayLeaveAfterMinutes', 'earlyShortLeaveMinutes', 'shortLeavesFree', 'halfDaysFree', 'shortLeaveCutDays', 'lunchMinutes', 'fullDayHours', 'absentBelowHours', 'leaveBlockAfter',
   'trpDays', 'trpSelect', 'trpExtend', 'noticeProbationDays', 'noticeConfirmedDays', 'incrementMonths', 'minTenureMonths', 'pipDays',
   'ivAdvance', 'ivHold', 'ivMinRated', 'ivCommonWeight', 'ivRoleWeight', 'wKpi', 'wAttendance', 'wFeedback', 'pfRate', 'esiRate', 'esiCeiling',
 ];
@@ -121,11 +121,17 @@ export function MoreSettings({ form, change, locked }) {
       <Panel title="Payroll days" hint="Read by Payroll.">
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Unmarked days in payroll" hint="A working day with no attendance entry.">
-            <select className={inputClass} disabled={locked} value={form.unmarkedDay} onChange={(event) => change({ unmarkedDay: event.target.value })}>
+            <select className={inputClass} disabled={locked} value={form.unmarkedDay} onChange={(event) => change({ unmarkedDay: event.target.value, ...(event.target.value === 'absent' && !form.absentFrom ? { absentFrom: todayDay() } : {}) })}>
+              <option value="absent">Absent (no Start day and no leave)</option>
               <option value="paid">Count as paid</option>
               <option value="unpaid">Count as loss of pay</option>
             </select>
           </Field>
+          {form.unmarkedDay === 'absent' && (
+            <Field label="Absent from" hint="Days before this are counted as paid, so months from before the day clock are not cut.">
+              <input type="date" className={inputClass} disabled={locked} value={form.absentFrom} onChange={(event) => change({ absentFrom: event.target.value })} />
+            </Field>
+          )}
         </div>
       </Panel>
 
@@ -211,6 +217,26 @@ export function LeaveTypesEditor({ rows, onChange, locked }) {
       </div>
       {duplicate && <div className="mt-3"><Notice tone="error">Leave code {duplicate} is in the list twice.</Notice></div>}
       <p className="mt-2 text-[12px] text-charcoal/55">Removing a leave type here does not change leave already recorded with it.</p>
+    </Panel>
+  );
+}
+
+// Staff ask for leave from their own panel; asking closes for the month after this many days of one leave type
+// (2 casual leave days by default) until HR opens it for the person in Leave requests.
+export function LeaveBlockSettings({ form, change, locked }) {
+  const n = Number(form.leaveBlockAfter) || 0;
+  const typeName = form.leaveTypes.find((t) => t.code === form.leaveBlockType)?.name || form.leaveBlockType;
+  return (
+    <Panel title="Asking for leave from their own panel" hint="Staff see their leave and ask for it with a photo of the filled leave form. HR approves it in Leave requests.">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Num form={form} change={change} locked={locked} k="leaveBlockAfter" label="Close asking after" hint="Days of this leave type in a month. 0 = never close." max={31} suffix="days" />
+        <Field label="Leave type counted">
+          <select className={inputClass} disabled={locked} value={form.leaveBlockType} onChange={(event) => change({ leaveBlockType: event.target.value })}>
+            {form.leaveTypes.filter((t) => t.code).map((t) => <option key={t.code} value={t.code}>{t.code} · {t.name}</option>)}
+          </select>
+        </Field>
+      </div>
+      <p className="mt-3 text-[13px] text-charcoal/65">{n ? `Once a person has ${n} day${n === 1 ? '' : 's'} of ${typeName} in a month (waiting or approved), they cannot ask for any more leave that month. HR can open it for them in Leave requests. The next month starts fresh.` : 'Asking for leave never closes.'}</p>
     </Panel>
   );
 }

@@ -35,11 +35,14 @@ const eligibleWindow = ({ joiningDate, exitDate }, month) => {
   return from <= to ? { from, to } : null;
 };
 
+// The first day a working day with nothing marked counts as Absent ('' = never).
+const absentFromDay = (settings) => (settings.unmarkedDay === 'absent' && settings.absentFrom ? settings.absentFrom : '');
+
 // One person's month. marks: Map(day -> { code, half }). Half-day leave: V half = a full paid day (half worked, half
 // on paid leave); U half = half a day paid.
 const monthAttendance = ({ person, month, marks = new Map(), holidays = new Set(), settings, today }) => {
   const counts = Object.fromEntries(CODES.map((c) => [c, 0]));
-  const result = { month, dim: daysInMonth(month), days: 0, counts, unmarked: 0, future: 0, halfUnpaid: 0, halfOnLeave: 0, halfFree: 0, shortFree: 0, shortCut: 0, lateHalf: 0, paid: 0, lop: 0, attPct: null, punct: null };
+  const result = { month, dim: daysInMonth(month), days: 0, counts, unmarked: 0, autoAbsent: 0, future: 0, halfUnpaid: 0, halfOnLeave: 0, halfFree: 0, shortFree: 0, shortCut: 0, lateHalf: 0, paid: 0, lop: 0, attPct: null, punct: null };
   // Every month the first short leaves and half days are free (HR Settings); after that a short leave cuts a part
   // of a day (a quarter) and a half day cuts half a day. Counted in date order.
   const shortFree = settings.shortLeavesFree === undefined ? Infinity : Number(settings.shortLeavesFree) || 0;
@@ -58,11 +61,14 @@ const monthAttendance = ({ person, month, marks = new Map(), holidays = new Set(
       if (code === 'U' && mark?.half) result.halfUnpaid += 1;
       if (code === 'L') { shorts += 1; if (shorts <= shortFree) result.shortFree += 1; else result.shortCut += shortCutDays; }
       if (code === 'H') { if (mark?.chargedTo) result.halfOnLeave += 1; else { halves += 1; if (halves <= halfFree) result.halfFree += 1; } }
-    } else if (day <= today) result.unmarked += 1; else result.future += 1;
+    // unmarkedDay 'absent' (asked 2026-12-17: "without leave apply kiye absent ho to absent mark ho"): a past working
+    // day with no Start and no leave is Absent. Today stays open until it is over.
+    } else if (absentFromDay(settings) && day >= absentFromDay(settings) && day < today) { counts.A += 1; result.autoAbsent += 1; } else if (day <= today) result.unmarked += 1; else result.future += 1;
   }
   // L = a short-leave day: paid in full inside the monthly allowance, less the short-leave cut after it. H = a half
   // day: paid in full when it is a free one or was taken from a leave balance, else half.
   result.lateHalf = 0;
+  // Unmarked days are paid unless HR chose loss of pay (with 'absent', the days before its start date stay paid).
   const unmarkedPaid = settings.unmarkedDay === 'unpaid' ? 0 : result.unmarked;
   const paid = counts.P + counts.L - result.shortCut + 0.5 * counts.H + counts.V + counts.W + counts.O + 0.5 * result.halfUnpaid + 0.5 * result.halfOnLeave + 0.5 * result.halfFree - result.lateHalf + unmarkedPaid + result.future;
   result.paid = Math.min(Math.max(paid, 0), result.days);
@@ -177,7 +183,7 @@ const canMoveRun = (from, to, isAdmin) => { const who = RUN_MOVES[from]?.[to]; r
 
 module.exports = {
   CODES, MARKABLE, RUN_STATUSES, FROZEN_STATUSES, PAYOUTS,
-  isMonth, monthOf, daysInMonth, monthStart, monthEnd, monthDays, daysFromTo, monthLabel, rupees,
+  absentFromDay, isMonth, monthOf, daysInMonth, monthStart, monthEnd, monthDays, daysFromTo, monthLabel, rupees,
   lateCode, autoCode, codeFor, eligibleWindow, monthAttendance, leaveDays, accruedLeave,
   incentiveFor, advanceBalance, advanceRecovery, earnedFor, payLine, payInForce, RUN_MOVES, canMoveRun,
 };

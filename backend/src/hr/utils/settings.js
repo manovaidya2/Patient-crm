@@ -4,18 +4,17 @@ const { defaultDepartments } = require('../connectors');
 // What applies until HR Settings is saved the first time. Wednesday off: the clinic is closed that day.
 const DEFAULTS = Object.freeze({
   shiftStart: '10:00', shiftEnd: '19:00', graceMinutes: 10, weeklyOff: 3, probationDays: 90,
-  lateToHalfDay: 3, unmarkedDay: 'paid',
-  shortLeaveUntilMinutes: 120, halfDayUntilMinutes: 240, halfDayLeaveAfterMinutes: 210, earlyShortLeaveMinutes: 120, shortLeavesFree: 1, halfDaysFree: 1, shortLeaveCutDays: 0.25, lunchMinutes: 45, fullDayHours: 8, absentBelowHours: 3, halfDayFrom: 'salary',
+  lateToHalfDay: 3, unmarkedDay: 'paid', absentFrom: '',
+  shortLeaveUntilMinutes: 120, halfDayUntilMinutes: 240, halfDayLeaveAfterMinutes: 210, earlyShortLeaveMinutes: 120, shortLeavesFree: 1, halfDaysFree: 1, shortLeaveCutDays: 0.25, lunchMinutes: 45, fullDayHours: 8, absentBelowHours: 3, halfDayFrom: 'salary', leaveBlockAfter: 2, leaveBlockType: 'CL',
   trpDays: 2, trpSelect: 70, trpExtend: 55, noticeProbationDays: 15, noticeConfirmedDays: 30, incrementMonths: 12, minTenureMonths: 6, pipDays: 30,
   ivAdvance: 75, ivHold: 60, ivMinRated: 6, ivCommonWeight: 40, ivRoleWeight: 60,
   wKpi: 60, wAttendance: 20, wFeedback: 20,
   pfOn: false, pfRate: 12, esiOn: false, esiRate: 0.75, esiCeiling: 21000,
 });
 const DEFAULT_LEAVE_TYPES = [
+  // Only casual leave (asked 2026-12-17: "sick leave kuch nhi hain sirf casual leave hain har mahine ek"): one a month,
+  // earned month by month, the year starting again in January.
   { code: 'CL', name: 'Casual leave', daysPerYear: 12, paid: true },
-  { code: 'SL', name: 'Sick leave', daysPerYear: 6, paid: true },
-  { code: 'LOP', name: 'Leave without pay', daysPerYear: 0, paid: false },
-  { code: 'CO', name: 'Comp-off', daysPerYear: 0, paid: true },
 ];
 // A number setting: the saved value when there is one, else the default.
 const numberOr = (doc, key) => (Number.isFinite(doc?.[key]) ? doc[key] : DEFAULTS[key]);
@@ -36,8 +35,10 @@ const viewSettings = (doc) => ({
   holidays: sortHolidays((doc?.holidays || []).map(({ date, name }) => ({ date, name }))),
   leaveTypes: doc?.leaveTypes?.length ? doc.leaveTypes.map(({ code, name, daysPerYear, paid }) => ({ code, name, daysPerYear, paid: paid !== false })) : DEFAULT_LEAVE_TYPES.map((t) => ({ ...t })),
   unmarkedDay: doc?.unmarkedDay || DEFAULTS.unmarkedDay,
+  absentFrom: doc?.absentFrom || DEFAULTS.absentFrom,
   halfDayFrom: doc?.halfDayFrom || DEFAULTS.halfDayFrom,
-  ...Object.fromEntries(['shortLeaveUntilMinutes', 'halfDayUntilMinutes', 'halfDayLeaveAfterMinutes', 'halfDaysFree', 'shortLeaveCutDays', 'earlyShortLeaveMinutes', 'shortLeavesFree', 'lunchMinutes', 'fullDayHours', 'absentBelowHours', 'lateToHalfDay', 'trpDays', 'trpSelect', 'trpExtend', 'noticeProbationDays', 'noticeConfirmedDays', 'incrementMonths', 'minTenureMonths', 'pipDays', 'ivAdvance', 'ivHold', 'ivMinRated', 'ivCommonWeight', 'ivRoleWeight', 'wKpi', 'wAttendance', 'wFeedback', 'pfRate', 'esiRate', 'esiCeiling'].map((key) => [key, numberOr(doc, key)])),
+  leaveBlockType: doc?.leaveBlockType || DEFAULTS.leaveBlockType,
+  ...Object.fromEntries(['shortLeaveUntilMinutes', 'halfDayUntilMinutes', 'halfDayLeaveAfterMinutes', 'halfDaysFree', 'shortLeaveCutDays', 'earlyShortLeaveMinutes', 'shortLeavesFree', 'lunchMinutes', 'fullDayHours', 'absentBelowHours', 'leaveBlockAfter', 'lateToHalfDay', 'trpDays', 'trpSelect', 'trpExtend', 'noticeProbationDays', 'noticeConfirmedDays', 'incrementMonths', 'minTenureMonths', 'pipDays', 'ivAdvance', 'ivHold', 'ivMinRated', 'ivCommonWeight', 'ivRoleWeight', 'wKpi', 'wAttendance', 'wFeedback', 'pfRate', 'esiRate', 'esiCeiling'].map((key) => [key, numberOr(doc, key)])),
   pfOn: boolOr(doc, 'pfOn'),
   esiOn: boolOr(doc, 'esiOn'),
   saved: Boolean(doc),
@@ -58,6 +59,7 @@ const NUMBER_RULES = [
   ['lunchMinutes', 0, 240, 'Lunch: minutes from 0 to 240'],
   ['fullDayHours', 1, 24, 'Full day: hours from 1 to 24', true],
   ['absentBelowHours', 0, 24, 'Absent below: hours from 0 to 24', true],
+  ['leaveBlockAfter', 0, 31, 'Close leave applying after: days from 0 to 31 (0 = never)'],
   ['trpDays', 0, 30, 'TRP days: a number from 0 to 30'],
   ['trpSelect', 1, 100, 'TRP select score: a percent from 1 to 100'],
   ['trpExtend', 0, 100, 'TRP extend score: a percent from 0 to 100'],
@@ -115,6 +117,7 @@ const checkSettings = (s) => {
   if (s.ivHold >= s.ivAdvance) return 'The interview hold score must be below the advance score';
   if (s.trpExtend >= s.trpSelect) return 'The TRP extend score must be below the select score';
   if (s.ivCommonWeight + s.ivRoleWeight !== 100) return 'Common and position question weights must add up to 100';
+  if (s.unmarkedDay === 'absent' && !s.absentFrom) return 'Choose the day from which a day with nothing marked is Absent';
   if (s.wKpi + s.wAttendance + s.wFeedback !== 100) return 'The performance weights (KPI, attendance, feedback) must add up to 100';
   return '';
 };
@@ -185,9 +188,19 @@ const readSettings = (body = {}, current = viewSettings(null)) => {
     if (!['leave', 'salary'].includes(body.halfDayFrom)) return { error: 'Choose where a half day is taken from: leave balance or salary' };
     value.halfDayFrom = body.halfDayFrom;
   }
+  if (body.leaveBlockType !== undefined) {
+    const code = String(body.leaveBlockType || '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{2,6}$/.test(code)) return { error: 'Choose the leave type that closes leave applying' };
+    value.leaveBlockType = code;
+  }
   if (body.unmarkedDay !== undefined) {
-    if (!['paid', 'unpaid'].includes(body.unmarkedDay)) return { error: 'Choose how unmarked days count in payroll' };
+    if (!['paid', 'unpaid', 'absent'].includes(body.unmarkedDay)) return { error: 'Choose how unmarked days count in payroll' };
     value.unmarkedDay = body.unmarkedDay;
+  }
+  if (body.absentFrom !== undefined) {
+    const from = body.absentFrom ? input.day(body.absentFrom) : '';
+    if (from === null || from === undefined) return { error: 'Choose the day from which a day with nothing marked is Absent' };
+    value.absentFrom = from;
   }
   if (body.leaveTypes !== undefined) {
     const read = readLeaveTypes(body.leaveTypes);

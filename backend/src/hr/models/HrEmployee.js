@@ -31,6 +31,8 @@ const hrEmployeeSchema = new mongoose.Schema(
 
     // Own weekly off (0 = Sunday ... 6 = Saturday) and timing; empty = the office's (HR Settings).
     weeklyOff: { type: Number, min: 0, max: 6, default: null },
+    // Months HR opened leave applying again after it closed (HR Settings: leaveBlockAfter), added 2026-12-17.
+    leaveUnblocks: [{ _id: false, month: { type: String, match: /^\d{4}-\d{2}$/ }, byName: { type: String, trim: true, default: '' }, at: { type: Date, default: Date.now }, note: { type: String, trim: true, maxlength: 300, default: '' } }],
     shiftStart: { type: String, default: '' },
     shiftEnd: { type: String, default: '' },
 

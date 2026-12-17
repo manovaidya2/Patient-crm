@@ -9,6 +9,9 @@ const input = require('../../../utils/input');
 const { today: todayOf, weekdayOf } = require('../../../utils/dates');
 const R = require('../rules');
 const S = require('../service');
+const B = require('../leaveBlock');
+const HrEmployee = require('../../../models/HrEmployee');
+const { sendHrFile } = require('../../../utils/upload');
 
 const fail = (res, status, message) => res.status(status).json({ success: false, message });
 const brief = (p) => ({ id: p.id, profileId: p.profileId, name: p.name, code: p.code, designation: p.designation, department: p.department, hasLogin: p.hasLogin, shiftStart: p.shiftStart, shiftEnd: p.shiftEnd });
@@ -250,7 +253,8 @@ const getMonth = asyncHandler(async (req, res) => {
     const cells = days.map((day) => {
       if (!window || day < window.from || day > window.to) return { day, out: true };
       const mark = own.get(day);
-      return { day, code: mark?.code || R.autoCode(day, { holidays, weeklyOff }) || '', auto: !mark, half: Boolean(mark?.half), leave: Boolean(mark?.leave), leaveType: mark?.leaveType || '', leaveName: mark?.leaveName || '', leaveLong: Boolean(mark?.leave && mark.leaveFrom !== mark.leaveTo), regularised: mark?.regularised?.reason || '', flags: mark?.flags || [], shortLeave: mark?.shortLeave || 0, ruleNote: mark?.ruleNote || '', workMinutes: mark?.workMinutes ?? null, inTime: mark?.inTime || '', outTime: mark?.outTime || '', lunchOut: mark?.lunchOut || '', lunchIn: mark?.lunchIn || '' };
+      const autoCode = R.autoCode(day, { holidays, weeklyOff }) || (R.absentFromDay(settings) && day >= R.absentFromDay(settings) && day < today ? 'A' : '');
+      return { day, code: mark?.code || autoCode, auto: !mark, half: Boolean(mark?.half), leave: Boolean(mark?.leave), leaveType: mark?.leaveType || '', leaveName: mark?.leaveName || '', leaveLong: Boolean(mark?.leave && mark.leaveFrom !== mark.leaveTo), regularised: mark?.regularised?.reason || '', flags: mark?.flags || [], shortLeave: mark?.shortLeave || 0, ruleNote: mark?.ruleNote || '', workMinutes: mark?.workMinutes ?? null, inTime: mark?.inTime || '', outTime: mark?.outTime || '', lunchOut: mark?.lunchOut || '', lunchIn: mark?.lunchIn || '' };
     });
     const summary = R.monthAttendance({ person: { ...p, weeklyOff }, month, marks: own, holidays, settings, today });
     return { ...brief(p), cells, summary: { counts: summary.counts, paid: summary.paid, lop: summary.lop, unmarked: summary.unmarked, lateHalf: summary.lateHalf, attPct: summary.attPct } };
@@ -294,6 +298,8 @@ const formatLeave = (leave) => ({
   from: leave.from, to: leave.to, halfDay: leave.halfDay, days: leave.days, reason: leave.reason, status: leave.status,
   requestedByName: leave.requestedByName, approverRole: leave.approverRole, decidedByName: leave.decidedByName, decidedAt: leave.decidedAt,
   decisionNote: leave.decisionNote, cancelledByName: leave.cancelledByName, onCareSchedule: Boolean(leave.staffLeave), createdAt: leave.createdAt,
+  selfApplied: Boolean(leave.selfApplied), hasForm: Boolean(leave.form), formName: leave.formName || '',
+  kind: leave.kind || 'leave', shortWhen: leave.shortWhen || '', shortTime: leave.shortTime || '',
 });
 
 // @route GET /api/hr/attendance/leaves?status=&year=
@@ -355,6 +361,13 @@ const approveLeave = asyncHandler(async (req, res) => {
   const people = await loadPeople(settings);
   const person = people.find((p) => p.profileId === String(leave.employee));
   if (!person) return fail(res, 404, 'The person of this leave was not found');
+  // A short leave is a permission: nothing is marked, the day clock and the rules decide the day as usual.
+  if (leave.kind === 'short') {
+    Object.assign(leave, { status: 'Approved', decidedByName: req.user.name || '', decidedAt: new Date(), decisionNote: input.text(req.body?.note, 300) });
+    await leave.save();
+    logActivity(req, { area: 'attendance', action: 'Short leave approved', text: `${leave.employeeName}: short leave on ${leave.from} (${leave.shortWhen === 'late' ? 'coming in by' : 'leaving at'} ${leave.shortTime})`, refType: 'leave', refId: leave._id });
+    return res.json({ success: true, leave: formatLeave(leave) });
+  }
   const frozen = await S.frozenMonths([R.monthOf(leave.from), R.monthOf(leave.to)]);
   if (frozen.size) return fail(res, 409, S.FROZEN_MESSAGE([...frozen][0]));
   const granted = await grantLeave(req, leave, { person, settings, note: input.text(req.body?.note, 300) });
@@ -402,4 +415,46 @@ const getBalances = asyncHandler(async (req, res) => {
   });
 });
 
-module.exports = { getDay, markDay, markAllPresent, getMonth, getHours, listLeaves, createLeave, approveLeave, rejectLeave, cancelLeave, getBalances, formatLeave };
+// @route GET /api/hr/attendance/leaves/:id/form   The leave form photo the person sent with their request.
+const leaveForm = asyncHandler(async (req, res) => {
+  const leave = await findLeave(req.params.id);
+  if (!leave?.form) return fail(res, 404, 'File not found');
+  return sendHrFile(res, leave.form);
+});
+
+// ---------- Leave applying closed for the month (leaveBlock.js) ----------
+const monthParam = (value) => (R.isMonth(value) ? value : todayOf().slice(0, 7));
+
+// @route GET /api/hr/attendance/leave-blocks?month=YYYY-MM   Who cannot ask for leave this month, and who HR opened it for.
+const leaveBlocks = asyncHandler(async (req, res) => {
+  const month = monthParam(req.query.month);
+  const settings = await loadSettings();
+  const rows = await B.monthList({ people: await loadPeople(settings), settings, month });
+  const type = settings.leaveBlockType || 'CL';
+  res.json({ success: true, month, label: R.monthLabel(month), limit: Number(settings.leaveBlockAfter) || 0, type, typeName: settings.leaveTypes.find((t) => t.code === type)?.name || type, rows });
+});
+
+// @route POST /api/hr/attendance/leave-blocks/:profileId/unblock   { month, note }   The person can ask for leave again that month.
+const unblockLeave = asyncHandler(async (req, res) => {
+  const month = monthParam(req.body?.month);
+  const profile = mongoose.isValidObjectId(req.params.profileId) ? await HrEmployee.findById(req.params.profileId) : null;
+  if (!profile) return fail(res, 404, 'This person was not found');
+  profile.leaveUnblocks = (profile.leaveUnblocks || []).filter((u) => u.month !== month).concat({ month, byName: req.user.name || '', at: new Date(), note: input.text(req.body?.note, 300) });
+  await profile.save();
+  logActivity(req, { area: 'attendance', action: 'Leave applying opened', text: `${profile.name} can ask for leave again in ${R.monthLabel(month)}`, refType: 'employee', refId: profile._id });
+  res.json({ success: true });
+});
+
+// @route POST /api/hr/attendance/leave-blocks/:profileId/block   { month }   Takes back an opening (the limit applies again).
+const reblockLeave = asyncHandler(async (req, res) => {
+  const month = monthParam(req.body?.month);
+  const profile = mongoose.isValidObjectId(req.params.profileId) ? await HrEmployee.findById(req.params.profileId) : null;
+  if (!profile) return fail(res, 404, 'This person was not found');
+  if (!(profile.leaveUnblocks || []).some((u) => u.month === month)) return fail(res, 409, 'Leave applying was not opened for this month');
+  profile.leaveUnblocks = profile.leaveUnblocks.filter((u) => u.month !== month);
+  await profile.save();
+  logActivity(req, { area: 'attendance', action: 'Leave applying closed', text: `${profile.name}: the monthly limit applies again in ${R.monthLabel(month)}`, refType: 'employee', refId: profile._id });
+  res.json({ success: true });
+});
+
+module.exports = { getDay, markDay, markAllPresent, getMonth, getHours, listLeaves, createLeave, approveLeave, rejectLeave, cancelLeave, getBalances, formatLeave, leaveForm, leaveBlocks, unblockLeave, reblockLeave };
