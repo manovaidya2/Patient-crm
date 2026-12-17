@@ -35,23 +35,15 @@ const ownerOf = async (patient, stage) => {
   return { id, name };
 };
 
-// Foundation sessions that do not apply to the phase (their day goes to the next one, careSchedule.itemsForPart):
-// FCF-04 (panchakarma home care) when the formulation sheet has no nasya / oil / abhyang line, and those already closed
-// as not applicable. `sessions`: the phase's foundation sessions (null: look them up).
+// Foundation sessions that do not apply to the phase (their day goes to the next one, careSchedule.itemsForPart): the
+// ones the PCC closed as not applicable. `sessions`: the phase's foundation sessions (null: look them up).
+// FCF-04 (panchakarma home care) is no longer left out when the formulation sheet has no nasya / oil / abhyang line
+// (user, 2026-12-17): every phase gets all seven foundation sessions (utils/careFcf04.js adds it to the phases made
+// before).
 const foundationSkips = async ({ patientId, phase, sessions = null }) => {
   if (!dbUp()) return [];
-  const skip = [];
   const list = sessions || await require('../models/CareSession').find({ patient: patientId, phase, kind: 'foundation' }).select('code status closed').lean();
-  list.filter(C.notApplicable).forEach((s) => skip.push(s.code));
-  const made = new Set(list.map((s) => s.code));
-  if (!made.has('FCF-04')) {
-    const job = await require('../models/MedicineJob').findOne({ patient: patientId, phase, formulation: { $ne: null } }).sort({ createdAt: -1 }).select('formulation').lean();
-    if (job?.formulation?.lines?.length) {
-      const { med } = require('./careContext').prescriptionOf(job.formulation);
-      if (!med.M5 && !med.M6) skip.push('FCF-04');
-    }
-  }
-  return [...new Set(skip)];
+  return [...new Set(list.filter(C.notApplicable).map((s) => s.code))];
 };
 
 // The doctor's additional component of the phase: the "Other doctor-recommended component" of its post-counselling
