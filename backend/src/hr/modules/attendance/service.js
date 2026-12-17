@@ -47,6 +47,7 @@ const marksFor = async (profileIds, from, to) => {
       leaveType: leaves.get(idOf(row.leave))?.type || '', leaveName: leaves.get(idOf(row.leave))?.typeName || '', leaveFrom: leaves.get(idOf(row.leave))?.from || '', leaveTo: leaves.get(idOf(row.leave))?.to || '',
       lunchOut: row.lunchOut || '', lunchIn: row.lunchIn || '', workMinutes: row.workMinutes ?? null, lunchMinutes: row.lunchMinutes ?? null, arrival: row.arrival || '', departure: row.departure || '',
       shortLeave: row.shortLeave || 0, flags: row.flags || [], ruleNote: row.ruleNote || '', chargedTo: row.chargedTo || '',
+      wfh: Boolean(row.wfh), inIp: row.inIp || '', inNetwork: row.inNetwork || '', outIp: row.outIp || '', outNetwork: row.outNetwork || '',
       regularised: row.regularised?.at ? { byName: row.regularised.byName, at: row.regularised.at, reason: row.regularised.reason, from: row.regularised.from } : null,
     });
   });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Coffee, LogIn, LogOut, Play } from 'lucide-react';
+import { CheckCircle2, Coffee, House, LogIn, LogOut, Play, WifiOff } from 'lucide-react';
 import api from '../../api/axios.js';
 import { ATTENDANCE_CODES, formatClock } from '../constants.js';
 import MyLeaves from './MyLeaves.jsx';
@@ -101,6 +101,9 @@ function DayPill({ dark = false }) {
           )}
         </>
       )}
+      {/* Office WiFi (asked 2026-12-17): a work-from-home day, or a warning before Start / End is pressed elsewhere. */}
+      {data.place?.wfh && state !== 'ended' && <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#EFE9FA] px-2 py-0.5 text-[11px] font-bold text-[#4C2F8F]"><House size={12} aria-hidden="true" />Work from home today</span>}
+      {data.place && !data.place.ok && state !== 'ended' && <span className="inline-flex items-center gap-1 whitespace-nowrap pr-2 text-[11px] font-bold text-[#C2410C]" title="Start day and End day work only on the office WiFi"><WifiOff size={12} aria-hidden="true" />Not on the office WiFi</span>}
       {error && <span role="alert" className="max-w-[18rem] pr-2 font-semibold leading-snug text-[#C2410C]">{error}</span>}
     </div>
   );

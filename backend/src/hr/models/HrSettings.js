@@ -22,6 +22,10 @@ const hrSettingsSchema = new mongoose.Schema(
     // With 'absent': the first day it applies (days before it count as 'paid', so months from before the day clock
     // are not turned into Absent).
     absentFrom: { type: String, default: '' },
+    // Office networks (asked 2026-12-17): Start day and End day only from these, except on a work-from-home day.
+    // key = the public IPv4 address, or 'v6:' + the IPv6 /64 network (attendance/network.js).
+    officeNetworks: [{ _id: false, key: { type: String, trim: true }, ip: { type: String, trim: true }, name: { type: String, trim: true, maxlength: 60 }, addedByName: { type: String, trim: true, default: '' }, addedAt: { type: Date, default: Date.now } }],
+    officeNetworkOnly: { type: Boolean, default: false },
     // Attendance rules (asked 2026-12-14): all in minutes from the person's shift, so they fit any shift.
     // Start after the grace minutes and BEFORE this many minutes after the shift start = Short leave (12:00 itself is
     // already a Half day, asked 2026-12-14); from then and before halfDayUntilMinutes = Half day; later = Absent.

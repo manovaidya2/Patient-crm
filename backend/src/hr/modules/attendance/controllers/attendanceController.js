@@ -12,6 +12,7 @@ const S = require('../service');
 const B = require('../leaveBlock');
 const HrEmployee = require('../../../models/HrEmployee');
 const { sendHrFile } = require('../../../utils/upload');
+const HrWfh = require('../models/HrWfh');
 
 const fail = (res, status, message) => res.status(status).json({ success: false, message });
 const brief = (p) => ({ id: p.id, profileId: p.profileId, name: p.name, code: p.code, designation: p.designation, department: p.department, hasLogin: p.hasLogin, shiftStart: p.shiftStart, shiftEnd: p.shiftEnd });
@@ -21,14 +22,15 @@ const dayRegister = async (date, settings) => {
   const people = S.peopleBetween(await loadPeople(settings), date, date);
   const holidays = S.holidaySet(settings);
   const year = date.slice(0, 4);
-  const [marks, use] = await Promise.all([S.marksFor(people.map((p) => p.profileId).filter(Boolean), date, date), S.leaveUse(null, year)]);
+  const [marks, use, wfhRows] = await Promise.all([S.marksFor(people.map((p) => p.profileId).filter(Boolean), date, date), S.leaveUse(null, year), HrWfh.find({ date }).select('employee').lean()]);
+  const wfh = new Set(wfhRows.map((w) => String(w.employee)));
   const rows = people.map((p) => {
     const weeklyOff = S.weeklyOffOf(p, settings);
     const auto = R.autoCode(date, { holidays, weeklyOff });
     const mark = p.profileId ? marks.get(p.profileId)?.get(date) || null : null;
     // What is left of each leave type by this day's month (null = a type with no yearly limit).
     const leaveLeft = Object.fromEntries(S.balancesOf(p, settings, p.profileId ? use.get(p.profileId) : null, year, R.monthOf(date)).map((b) => [b.code, b.left]));
-    return { ...brief(p), weeklyOff, auto, mark, leaveLeft };
+    return { ...brief(p), weeklyOff, auto, mark, leaveLeft, wfh: Boolean(p.profileId && wfh.has(p.profileId)) };
   });
   const expected = rows.filter((r) => !r.auto);
   return { rows, counts: { total: rows.length, expected: expected.length, marked: expected.filter((r) => r.mark).length } };
@@ -42,7 +44,7 @@ const getDay = asyncHandler(async (req, res) => {
   const settings = await loadSettings();
   const [register, frozen] = await Promise.all([dayRegister(date, settings), S.isFrozen(R.monthOf(date))]);
   const holiday = settings.holidays.find((h) => h.date === date) || null;
-  res.json({ success: true, date, today, frozen, holiday, officeOff: weekdayOf(date) === settings.weeklyOff, office: { shiftStart: settings.shiftStart, shiftEnd: settings.shiftEnd, graceMinutes: settings.graceMinutes, weeklyOff: settings.weeklyOff }, leaveTypes: settings.leaveTypes, rules: S.rulesOf(settings), ...register });
+  res.json({ success: true, date, today, frozen, holiday, networks: { on: Boolean(settings.officeNetworkOnly), saved: settings.officeNetworks.length }, officeOff: weekdayOf(date) === settings.weeklyOff, office: { shiftStart: settings.shiftStart, shiftEnd: settings.shiftEnd, graceMinutes: settings.graceMinutes, weeklyOff: settings.weeklyOff }, leaveTypes: settings.leaveTypes, rules: S.rulesOf(settings), ...register });
 });
 
 const longLeaveMessage = (leave) => `This day is part of a leave from ${leave.from} to ${leave.to}. Cancel that leave in Leave requests to change its days.`;

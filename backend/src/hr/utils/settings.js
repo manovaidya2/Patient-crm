@@ -36,6 +36,8 @@ const viewSettings = (doc) => ({
   leaveTypes: doc?.leaveTypes?.length ? doc.leaveTypes.map(({ code, name, daysPerYear, paid }) => ({ code, name, daysPerYear, paid: paid !== false })) : DEFAULT_LEAVE_TYPES.map((t) => ({ ...t })),
   unmarkedDay: doc?.unmarkedDay || DEFAULTS.unmarkedDay,
   absentFrom: doc?.absentFrom || DEFAULTS.absentFrom,
+  officeNetworks: (doc?.officeNetworks || []).map(({ key, ip, name, addedByName, addedAt }) => ({ key, ip, name, addedByName, addedAt })),
+  officeNetworkOnly: Boolean(doc?.officeNetworkOnly),
   halfDayFrom: doc?.halfDayFrom || DEFAULTS.halfDayFrom,
   leaveBlockType: doc?.leaveBlockType || DEFAULTS.leaveBlockType,
   ...Object.fromEntries(['shortLeaveUntilMinutes', 'halfDayUntilMinutes', 'halfDayLeaveAfterMinutes', 'halfDaysFree', 'shortLeaveCutDays', 'earlyShortLeaveMinutes', 'shortLeavesFree', 'lunchMinutes', 'fullDayHours', 'absentBelowHours', 'leaveBlockAfter', 'lateToHalfDay', 'trpDays', 'trpSelect', 'trpExtend', 'noticeProbationDays', 'noticeConfirmedDays', 'incrementMonths', 'minTenureMonths', 'pipDays', 'ivAdvance', 'ivHold', 'ivMinRated', 'ivCommonWeight', 'ivRoleWeight', 'wKpi', 'wAttendance', 'wFeedback', 'pfRate', 'esiRate', 'esiCeiling'].map((key) => [key, numberOr(doc, key)])),

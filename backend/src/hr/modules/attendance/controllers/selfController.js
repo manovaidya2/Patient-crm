@@ -12,6 +12,19 @@ const S = require('../service');
 const R = require('../rules');
 const D = require('../dayRules');
 const { clockNow } = require('../selfRules');
+const HrWfh = require('../models/HrWfh');
+const N = require('../network');
+
+// Where the person is pressing from (asked 2026-12-17): with "Office network only" on, Start day and End day work only
+// from a saved office network, except on a work-from-home day HR marked. Lunch buttons work from anywhere.
+const placeOf = async (req, settings, profileId, day) => {
+  const ip = N.clientIp(req);
+  const wfh = profileId ? Boolean(await HrWfh.exists({ employee: profileId, date: day })) : false;
+  const required = Boolean(settings.officeNetworkOnly) && settings.officeNetworks.length > 0;
+  const match = N.matchNetwork(ip, settings.officeNetworks);
+  return { ip, wfh, required, network: match?.name || '', ok: !required || wfh || Boolean(match) };
+};
+const NOT_OFFICE = (kind) => `${kind === 'start' ? 'Start day' : 'End day'} works only on the office WiFi. Connect this phone or computer to the office WiFi and try again. If you work from home today, ask HR to mark it.`;
 
 // Every staff member's own day, from their own panel (asked 2026-12-14): Start day -> Start lunch -> End lunch ->
 // End day. The time is the server's. The working clock stops during lunch. What the day becomes (Present, Short
@@ -40,7 +53,7 @@ const offToday = (person, settings, day) => {
 };
 
 // Today as the widget shows it, with what pressing a button right now would mean.
-const view = async ({ person, settings, mark, day, profileId }) => {
+const view = async ({ person, settings, mark, day, profileId, place = null }) => {
   const now = clockNow();
   const rules = S.rulesOf(settings);
   const shift = { shiftStart: person.shiftStart || settings.shiftStart, shiftEnd: person.shiftEnd || settings.shiftEnd };
@@ -55,6 +68,7 @@ const view = async ({ person, settings, mark, day, profileId }) => {
     ...shift, cutoffs: D.cutoffs(shift.shiftStart, shift.shiftEnd, rules),
     rules: { lunchMinutes: rules.lunchMinutes, shortLeavesFree: rules.shortLeavesFree, shortLeavesUsed: used, halfDaysFree: rules.halfDaysFree, halfDaysUsed: halvesUsed, fullDayHours: rules.fullDayHours },
     offToday: offToday(person, settings, day),
+    place: place ? { required: place.required, ok: place.ok, wfh: place.wfh, network: place.network } : null,
     workMinutes: live.work ?? 0, lunchMinutesSoFar: live.lunch ?? 0,
     mark: mark ? { code: mark.code, half: Boolean(mark.half), inTime: mark.inTime || '', lunchOut: mark.lunchOut || '', lunchIn: mark.lunchIn || '', outTime: mark.outTime || '', note: mark.ruleNote || '', chargedTo: mark.chargedTo || '', shortLeave: mark.shortLeave || 0, flags: mark.flags || [] } : null,
     // What a press now would do (shown before the person confirms).
@@ -69,7 +83,8 @@ const today = asyncHandler(async (req, res) => {
   if (me.reason) return res.json({ success: true, enabled: false, reason: me.reason });
   const day = todayOf();
   const mark = me.found.profile ? await HrAttendance.findOne({ employee: me.found.profile._id, date: day }).lean() : null;
-  res.json({ success: true, ...(await view({ ...me, mark, day, profileId: me.found.profile?._id })) });
+  const place = await placeOf(req, me.settings, me.found.profile?._id, day);
+  res.json({ success: true, ...(await view({ ...me, mark, day, profileId: me.found.profile?._id, place })) });
 });
 
 const WORDS = { start: 'started the day', 'lunch-start': 'went for lunch', 'lunch-end': 'came back from lunch', end: 'ended the day' };
@@ -82,6 +97,9 @@ const act = (kind) => asyncHandler(async (req, res) => {
   if (await S.isFrozen(R.monthOf(day))) return fail(res, 409, 'This month\'s payroll is approved, so attendance is locked. Ask HR.');
   const profile = await ensureProfile(String(req.user._id), req);
   const { person, settings } = me;
+  const place = await placeOf(req, settings, profile._id, day);
+  if (['start', 'end'].includes(kind) && !place.ok) return fail(res, 403, NOT_OFFICE(kind));
+  const where = { wfh: place.wfh, ip: place.ip, network: place.wfh ? 'Work from home' : place.network };
   let doc = await HrAttendance.findOne({ employee: profile._id, date: day });
   const state = D.stateOf(doc);
   const keep = () => doc.history.push({ at: new Date(), byName: doc.byName, code: doc.code, inTime: doc.inTime, outTime: doc.outTime, note: `${doc.note || ''}${doc.lunchOut ? ` lunch ${doc.lunchOut}-${doc.lunchIn || ''}` : ''}`.trim() });
@@ -92,7 +110,7 @@ const act = (kind) => asyncHandler(async (req, res) => {
     if (doc && doc.code === 'A') return fail(res, 409, 'HR has marked you absent today. If you came in, ask HR to change it.');
     if (!doc) doc = new HrAttendance({ employee: profile._id, date: day, code: 'P' }); else keep();
     const off = offToday(person, settings, day);
-    Object.assign(doc, { inTime: now, note: doc.note || (off ? `Worked on ${off.toLowerCase()}` : ''), source: doc.leave ? doc.source : 'self', byName: req.user.name || '' });
+    Object.assign(doc, { inTime: now, note: doc.note || (off ? `Worked on ${off.toLowerCase()}` : ''), source: doc.leave ? doc.source : 'self', byName: req.user.name || '', wfh: where.wfh, inIp: where.ip, inNetwork: where.network });
   } else if (kind === 'lunch-start') {
     if (state === 'not_started') return fail(res, 409, 'Start your day first.');
     if (state === 'ended') return fail(res, 409, 'Your day has ended.');
@@ -109,12 +127,12 @@ const act = (kind) => asyncHandler(async (req, res) => {
     if (minutesOf(now) <= minutesOf(doc.inTime)) return fail(res, 409, 'Your day can end only after the minute it started.');
     keep();
     // Ended while at lunch: the lunch ends with the day.
-    Object.assign(doc, { outTime: now, ...(state === 'lunch' ? { lunchIn: now } : {}), byName: req.user.name || '' });
+    Object.assign(doc, { outTime: now, ...(state === 'lunch' ? { lunchIn: now } : {}), byName: req.user.name || '', outIp: where.ip, outNetwork: where.network, ...(where.wfh ? { wfh: true } : {}) });
   }
   await S.applyDayRules(doc, { person, settings });
   await doc.save();
   logActivity(req, { area: 'attendance', action: { start: 'Started day', 'lunch-start': 'Lunch started', 'lunch-end': 'Lunch ended', end: 'Ended day' }[kind], text: `${req.user.name} ${WORDS[kind]} at ${now}${['start', 'end'].includes(kind) && doc.ruleNote ? ` (${doc.ruleNote})` : ''}`, refType: 'employee', refId: profile._id });
-  res.json({ success: true, ...(await view({ person, settings, mark: doc.toObject(), day, profileId: profile._id })) });
+  res.json({ success: true, ...(await view({ person, settings, mark: doc.toObject(), day, profileId: profile._id, place })) });
 });
 
 module.exports = { whoAmI, today, start: act('start'), lunchStart: act('lunch-start'), lunchEnd: act('lunch-end'), end: act('end') };

@@ -12,6 +12,14 @@ const core = require('./controllers/coreController');
 const router = express.Router();
 // Every staff member's own Start / End of the day (any logged-in login of a connected system; not the HR pages).
 router.use('/self', protect, require('./modules/attendance/selfRoutes'));
+// The office networks for Start day / End day: the Super Admin's setting (asked 2026-12-17: "wifi ka system super
+// admin k setting m rhe"), reached from Super Admin settings even while the HR system is switched off.
+const networks = require('./modules/attendance/controllers/networkController');
+const { requireSuperAdmin } = require('../middleware/superAdmin');
+router.get('/networks', protect, requireSuperAdmin, networks.getNetworks);
+router.post('/networks', protect, requireSuperAdmin, networks.addNetwork);
+router.post('/networks/switch', protect, requireSuperAdmin, networks.switchNetworks);
+router.delete('/networks/:key', protect, requireSuperAdmin, networks.removeNetwork);
 // Login requests are answered where a system's logins are made, so Operation's Admin reaches them too (each route
 // checks who may make which login).
 const loginRequests = require('./controllers/loginRequestController');

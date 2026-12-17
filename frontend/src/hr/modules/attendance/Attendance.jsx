@@ -9,18 +9,20 @@ import HoursReport from './HoursReport.jsx';
 import LeaveRequests from './LeaveRequests.jsx';
 import LeaveBalances from './LeaveBalances.jsx';
 import HolidaysRules from './HolidaysRules.jsx';
+import WorkFromHome from './WorkFromHome.jsx';
 
 const TABS = [
   { key: 'today', label: 'Daily register' },
   { key: 'month', label: 'Monthly register' },
   { key: 'hours', label: 'Hours report' },
   { key: 'leave', label: 'Leave requests' },
+  { key: 'wfh', label: 'Work from home' },
   { key: 'balance', label: 'Leave balance' },
   { key: 'holidays', label: 'Holidays and rules' },
 ];
 
 // Attendance & Leave (sample page "hratt"): mark the day, see the month, decide leave, keep balances.
-// ?tab=today|month|hours|leave|balance|holidays opens a tab; ?person=<id from the Employees list> shows that person only
+// ?tab=today|month|hours|leave|wfh|balance|holidays opens a tab; ?person=<id from the Employees list> shows that person only
 // (their month first) and fills them in on a new leave request.
 export default function Attendance() {
   const [params, setParams] = useSearchParams();
@@ -46,6 +48,7 @@ export default function Attendance() {
       {tab === 'month' && <AttendanceMonth personId={personId} />}
       {tab === 'hours' && <HoursReport personId={personId} />}
       {tab === 'leave' && <LeaveRequests personId={personId} />}
+      {tab === 'wfh' && <WorkFromHome personId={personId} profileId={person?.profileId || ''} />}
       {tab === 'balance' && <LeaveBalances personId={personId} />}
       {tab === 'holidays' && <HolidaysRules />}
     </div>

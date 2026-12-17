@@ -30,6 +30,13 @@ const hrAttendanceSchema = new mongoose.Schema(
     source: { type: String, enum: ['hr', 'self', 'leave'], default: 'hr' },
     leave: { type: mongoose.Schema.Types.ObjectId, ref: 'HrLeave', default: null },
     note: { type: String, trim: true, maxlength: 300, default: '' },
+    // Where Start day / End day were pressed (added 2026-12-17): the address, the office network it matched, and
+    // whether the day was a work-from-home day.
+    wfh: { type: Boolean, default: false },
+    inIp: { type: String, default: '' },
+    inNetwork: { type: String, default: '' },
+    outIp: { type: String, default: '' },
+    outNetwork: { type: String, default: '' },
     byName: { type: String, trim: true, default: '' },
     history: [{ _id: false, at: { type: Date, default: Date.now }, byName: String, code: String, inTime: String, outTime: String, note: String }],
   },

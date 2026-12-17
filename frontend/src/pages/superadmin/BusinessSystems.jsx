@@ -8,6 +8,7 @@ import useBusinessSystems, { setBusinessSystems } from '../../hooks/useBusinessS
 import { keyFromName } from '../../constants/platform.js';
 import { SYSTEM_MODULES, systemModule } from '../../systems/registry.js';
 import { systemHomePath } from '../../components/superadmin/SystemTabs.jsx';
+import OfficeNetworks from '../../hr/modules/attendance/OfficeNetworks.jsx';
 
 const inputClass = 'w-full min-w-0 rounded-md border border-cardline bg-white px-3 py-2 text-sm text-charcoal outline-none focus:border-sage focus:ring-2 focus:ring-sage/15';
 const when = (value) => (value ? new Date(value).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
@@ -117,6 +118,9 @@ export default function BusinessSystems() {
         })}
         {loaded && added.length === 0 && <li className="px-4 py-4 text-sm text-charcoal/60">No other system yet. Use "Add system" to add Marketing, Sales and the others.</li>}
       </ul>
+
+      {/* Office WiFi for Start day / End day of every staff login (asked 2026-12-17: the Super Admin's setting). */}
+      <OfficeNetworks />
 
       <Modal open={Boolean(form)} onClose={() => !busy && setForm(null)} title={form?.id ? 'Edit system' : 'Add a business system'}>
         {form && (

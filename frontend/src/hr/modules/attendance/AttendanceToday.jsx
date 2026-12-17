@@ -169,6 +169,9 @@ export default function AttendanceToday({ personId = '' }) {
                           {row.auto && !mark && <Badge tone="default">{row.auto === 'W' ? 'Weekly off' : 'Holiday'}</Badge>}
                           {mark?.leave && <Badge tone="purple">{mark.leaveName || 'Leave'}{mark.half ? ', half day' : ''}{longLeave ? ` · ${formatDay(mark.leaveFrom, { day: 'numeric', month: 'short' })} to ${formatDay(mark.leaveTo, { day: 'numeric', month: 'short' })}` : ''}</Badge>}
                           {mark?.source === 'self' && <Badge tone="teal">Marked by self</Badge>}
+                          {(row.wfh || mark?.wfh) && <Badge tone="purple">Work from home</Badge>}
+                          {mark?.inNetwork && !mark.wfh && <Badge tone="default">Started on {mark.inNetwork}</Badge>}
+                          {mark?.inIp && !mark.inNetwork && !mark.wfh && data.networks?.saved > 0 && <Badge tone="amber">Started outside the office network</Badge>}
                           {(mark?.flags || []).map((flag) => <Badge key={flag} tone="amber">{FLAG_TEXT[flag] || flag}</Badge>)}
                         </p>
                         <p className="truncate text-xs text-charcoal/55">{[row.designation || row.department, `Shift ${formatClock(row.shiftStart)} to ${formatClock(row.shiftEnd)}`].filter(Boolean).join(' · ')}</p>
