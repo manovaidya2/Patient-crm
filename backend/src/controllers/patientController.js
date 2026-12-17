@@ -886,6 +886,35 @@ const getPatients = asyncHandler(async (req, res) => {
     filter.approvalStatus = { $ne: 'pending' }; // treat missing (pre-existing patients) as approved
   }
 
+  // Admin (the Super Admin works as one): which PCC each patient is assigned to, how many each has (with the other
+  // filters on), and ?pcc=<user id> / ?pcc=none (not assigned) for one PCC's patients (user, 2026-12-17).
+  const pccView = req.user.role === ROLES.ADMIN;
+  let pccInfo = null;
+  if (pccView) {
+    const pcc = String(req.query.pcc || '');
+    if (pcc && pcc !== 'none' && !mongoose.Types.ObjectId.isValid(pcc)) return res.status(400).json({ success: false, message: 'Invalid PCC filter' });
+    if (!res.locals?.patientExport) {
+      const [assigned, pccUsers] = await Promise.all([
+        Patient.find(filter).select('assignedDoctor').lean(),
+        User.find({ role: ROLES.ASSISTANT_DOCTOR }).select('name isActive').lean(),
+      ]);
+      const counts = new Map();
+      assigned.forEach((p) => { const key = p.assignedDoctor ? String(p.assignedDoctor) : 'none'; counts.set(key, (counts.get(key) || 0) + 1); });
+      pccInfo = {
+        names: new Map(pccUsers.map((u) => [String(u._id), u.name])),
+        counts: {
+          all: assigned.length,
+          none: counts.get('none') || 0,
+          // Every active PCC (also with 0), and an inactive one only while patients are still assigned to them.
+          pccs: pccUsers.filter((u) => u.isActive !== false || counts.get(String(u._id)))
+            .map((u) => ({ id: String(u._id), name: u.name, active: u.isActive !== false, count: counts.get(String(u._id)) || 0 }))
+            .sort((a, b) => String(a.name).localeCompare(String(b.name))),
+        },
+      };
+    }
+    if (pcc) filter.assignedDoctor = pcc === 'none' ? null : pcc;
+  }
+
   // Download CSV (exportPatients below): the same filters, every page.
   if (res.locals?.patientExport) return sendPatientsCsv(res, filter);
 
@@ -897,7 +926,7 @@ const getPatients = asyncHandler(async (req, res) => {
     'patientCode patientName centerName centerId category age number guardianName alternateNumber relativeName currentStage',
     'approvalStatus isActive inactiveReason inactivatedByName inactivatedAt createdAt',
     'stages.number stages.age stages.totalAmount stages.consultationDate stages.medicineNextConnectDate stages.medicineConnectDone',
-    'stages.followUps.status stages.familySessions.status',
+    'stages.followUps.status stages.familySessions.status assignedDoctor',
   ].join(' ');
   const [patients, total] = await Promise.all([
     Patient.find(filter)
@@ -914,7 +943,11 @@ const getPatients = asyncHandler(async (req, res) => {
     total,
     page: pageNum,
     pages: Math.max(Math.ceil(total / limitNum), 1),
-    patients: patients.map((patient) => formatPatientListItem(patient, req.user)),
+    patients: patients.map((patient) => ({
+      ...formatPatientListItem(patient, req.user),
+      ...(pccInfo ? { pccName: patient.assignedDoctor ? pccInfo.names.get(String(patient.assignedDoctor)) || 'PCC not found' : '' } : {}),
+    })),
+    ...(pccInfo ? { pccCounts: pccInfo.counts } : {}),
   });
 });
 

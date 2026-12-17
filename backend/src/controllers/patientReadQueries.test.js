@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const Patient = require('../models/Patient');
 const AppointmentManagementEntry = require('../models/AppointmentManagementEntry');
 const controller = require('./patientController');
+const User = require('../models/User');
 const { ROLES } = require('../constants/roles');
 
 test('sales patient routes allow only list and details reads while reception continues to route permissions', () => {
@@ -57,9 +58,12 @@ test('reception retains full patient reads without treatment approval controls w
   } finally { Patient.findById = original; AppointmentManagementEntry.findOne = originalEntry; }
 });
 
-async function invoke(handler, { query = {}, role = ROLES.ADMIN, patients = [] } = {}) {
+// `users`: the PCC accounts the Admin list names (User.find).
+async function invoke(handler, { query = {}, role = ROLES.ADMIN, patients = [], users = [] } = {}) {
   const original = Patient.find;
   const originalCount = Patient.countDocuments;
+  const originalUsers = User.find;
+  User.find = () => ({ select() { return this; }, lean: async () => users });
   const captured = {};
   Patient.countDocuments = async (filter) => { captured.countFilter = filter; return patients.length; };
   Patient.find = (filter) => {
@@ -79,7 +83,7 @@ async function invoke(handler, { query = {}, role = ROLES.ADMIN, patients = [] }
   try {
     await handler({ query, user: { _id: 'staff-1', role } }, response, (error) => { throw error; });
     return { ...captured, response };
-  } finally { Patient.find = original; Patient.countDocuments = originalCount; }
+  } finally { Patient.find = original; Patient.countDocuments = originalCount; User.find = originalUsers; }
 }
 
 test('center filters match literal text and preserve assigned-patient scope', async () => {
@@ -252,4 +256,36 @@ test('every PCC reads any approved patient (read only when it is not theirs); a 
     record = { ...record, approvalStatus: 'pending' };
     assert.equal((await read('507f1f77bcf86cd799439022')).status, 403);
   } finally { Patient.findById = original; AppointmentManagementEntry.findOne = originalEntry; }
+});
+
+test('the Admin (and the Super Admin) sees each patient\'s PCC, how many each PCC has, and one PCC\'s patients', async () => {
+  const aditi = '507f1f77bcf86cd799439021';
+  const ravi = '507f1f77bcf86cd799439022';
+  const gone = '507f1f77bcf86cd799439023';
+  const patients = [
+    { _id: 'p1', patientName: 'A', currentStage: 1, stages: [], assignedDoctor: aditi },
+    { _id: 'p2', patientName: 'B', currentStage: 1, stages: [], assignedDoctor: aditi },
+    { _id: 'p3', patientName: 'C', currentStage: 1, stages: [], assignedDoctor: gone },
+    { _id: 'p4', patientName: 'D', currentStage: 1, stages: [] },
+  ];
+  const users = [{ _id: ravi, name: 'Ravi', isActive: true }, { _id: aditi, name: 'Aditi', isActive: true }, { _id: gone, name: 'Old PCC', isActive: false }, { _id: '507f1f77bcf86cd799439024', name: 'Left PCC', isActive: false }];
+  const all = await invoke(controller.getPatients, { patients, users, query: { category: 'autism_adhd' } });
+  assert.equal(all.filter.assignedDoctor, undefined, 'all patients');
+  // Every active PCC (Ravi with 0), an inactive one only while patients are with them; the counts follow the other filters.
+  assert.deepEqual(all.response.data.pccCounts, { all: 4, none: 1, pccs: [
+    { id: aditi, name: 'Aditi', active: true, count: 2 }, { id: gone, name: 'Old PCC', active: false, count: 1 }, { id: ravi, name: 'Ravi', active: true, count: 0 },
+  ] });
+  assert.deepEqual(all.response.data.patients.map((p) => p.pccName), ['Aditi', 'Aditi', 'Old PCC', '']);
+  const one = await invoke(controller.getPatients, { patients, users, query: { pcc: aditi } });
+  assert.equal(one.filter.assignedDoctor, aditi);
+  assert.equal(one.countFilter.assignedDoctor, aditi);
+  const none = await invoke(controller.getPatients, { patients, users, query: { pcc: 'none' } });
+  assert.equal(none.filter.assignedDoctor, null);
+  const bad = await invoke(controller.getPatients, { patients, users, query: { pcc: 'x' } });
+  assert.equal(bad.response.code, 400);
+  // A PCC's own list is unchanged (no counts, no other PCC's filter).
+  const pcc = await invoke(controller.getPatients, { role: ROLES.ASSISTANT_DOCTOR, patients, users, query: { pcc: ravi } });
+  assert.equal(pcc.filter.assignedDoctor, 'staff-1');
+  assert.equal(pcc.response.data.pccCounts, undefined);
+  assert.equal(pcc.response.data.patients[0].pccName, undefined);
 });

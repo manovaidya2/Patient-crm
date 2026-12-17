@@ -76,6 +76,10 @@ const AllPatients = () => {
   // A PCC sees their own patients, or every patient (read only for the ones not theirs).
   const isPcc = user?.role === 'assistant_doctor';
   const [scopeAll, setScopeAll] = useState(() => searchParams.get('scope') === 'all');
+  // The Admin (and the Super Admin, who works as one) sees which PCC each patient is with, and one PCC's patients
+  // ('' = all patients, 'none' = not assigned to a PCC).
+  const isAdmin = user?.role === 'admin';
+  const [pccFilter, setPccFilter] = useState(() => (isAdmin ? searchParams.get('pcc') || '' : ''));
   const [amountStatus, setAmountStatus] = useState(() => searchParams.get('amountStatus') || '');
   const [dateFilter, setDateFilter] = useState(() => searchParams.get('date') || '');
   const [consultationDateFilter, setConsultationDateFilter] = useState(
@@ -145,9 +149,10 @@ const AllPatients = () => {
     if (amountStatus) params.amountStatus = amountStatus;
     if (dateFilter) params.date = dateFilter;
     if (consultationDateFilter) params.consultationDate = consultationDateFilter;
+    if (pccFilter) params.pcc = pccFilter;
     setSearchParams(params, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, debouncedSearch, categoryFilter, dateFilter, consultationDateFilter, amountStatus, debouncedCenter]);
+  }, [page, debouncedSearch, categoryFilter, dateFilter, consultationDateFilter, amountStatus, debouncedCenter, pccFilter]);
 
   const { data, loading, error } = useApiQuery('/patients', {
     params: {
@@ -159,12 +164,17 @@ const AllPatients = () => {
       receivedDate: dateFilter || undefined,
       consultationDate: consultationDateFilter || undefined,
       scope: isPcc && scopeAll ? 'all' : undefined,
+      pcc: isAdmin && pccFilter ? pccFilter : undefined,
     },
   });
   const patients = data?.patients || [];
+  // How many patients each PCC has (the other filters on); the last ones stay on screen while a new list loads.
+  const [pccCounts, setPccCounts] = useState(null);
+  useEffect(() => { if (data?.pccCounts) setPccCounts(data.pccCounts); }, [data]);
+  const choosePcc = (value) => { setPccFilter(value); setPage(1); };
   const pages = data?.pages || 1;
   const total = data?.total || 0;
-  const hasFilters = Boolean(debouncedSearch || categoryFilter || dateFilter || consultationDateFilter || amountStatus || debouncedCenter);
+  const hasFilters = Boolean(debouncedSearch || categoryFilter || dateFilter || consultationDateFilter || amountStatus || debouncedCenter || pccFilter);
   const loadError = error && !data ? error.response?.data?.message || 'Could not load patients.' : '';
 
   useEffect(() => {
@@ -262,6 +272,7 @@ const AllPatients = () => {
           amountStatus: amountStatus || undefined,
           receivedDate: dateFilter || undefined,
           consultationDate: consultationDateFilter || undefined,
+          pcc: isAdmin && pccFilter ? pccFilter : undefined,
         },
       });
       const today = new Date();
@@ -337,6 +348,22 @@ const AllPatients = () => {
 
       <Card className="mt-6" padded={false}>
         <div className="space-y-3 border-b border-cardline-soft p-4 sm:p-5">
+          {isAdmin && pccCounts && (
+            <div>
+              <p id="pcc-filter-label" className="mb-1 block text-[10px] font-semibold uppercase text-charcoal/55">Patients by PCC</p>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-labelledby="pcc-filter-label">
+                {[['', 'All patients', pccCounts.all], ...pccCounts.pccs.map((p) => [p.id, p.active ? p.name : `${p.name} (inactive)`, p.count]), ['none', 'Not assigned', pccCounts.none]].map(([value, label, count]) => {
+                  const on = pccFilter === value;
+                  return (
+                    <button key={value || 'all'} type="button" aria-pressed={on} onClick={() => choosePcc(value)}
+                      className={`inline-flex items-center gap-1.5 rounded-[10px] border px-3 py-1.5 text-xs font-bold transition-colors ${on ? 'border-charcoal bg-charcoal text-white' : 'border-cardline bg-white text-charcoal/75 hover:bg-[#FBF7ED]'}`}>
+                      {label}<span className={`rounded-full px-1.5 text-[11px] ${on ? 'bg-white/20' : 'bg-[#F3EEE2] text-charcoal/70'}`}>{count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <div className="self-end sm:col-span-2">
               <label htmlFor="patient-search" className="mb-1 block text-[10px] font-semibold uppercase text-charcoal/55">Patient Search</label>
@@ -462,7 +489,7 @@ const AllPatients = () => {
                       }`}
                     >
                       <td data-label="Patient ID" className="break-words px-3 py-3 font-mono text-[10.5px] font-bold text-charcoal/65">{p.patientCode}</td>
-                      <td data-label="Patient name" className="break-words px-3 py-3 text-left text-charcoal"><span className="flex min-w-0 items-center gap-2.5"><span aria-hidden="true" className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-[10px] font-display text-[11px] font-extrabold text-white sm:flex" style={{ background: avatarOf(p.patientName) }}>{initialsOf(p.patientName)}</span><b className="min-w-0 break-words text-[12.5px] font-bold">{p.patientName}</b></span></td>
+                      <td data-label="Patient name" className="break-words px-3 py-3 text-left text-charcoal"><span className="flex min-w-0 items-center gap-2.5"><span aria-hidden="true" className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-[10px] font-display text-[11px] font-extrabold text-white sm:flex" style={{ background: avatarOf(p.patientName) }}>{initialsOf(p.patientName)}</span><span className="min-w-0"><b className="block break-words text-[12.5px] font-bold">{p.patientName}</b>{isAdmin && p.pccName !== undefined && <span className={`block text-[10.5px] ${p.pccName ? 'text-sage' : 'text-charcoal/45'}`}>{p.pccName ? `PCC: ${p.pccName}` : 'No PCC'}</span>}</span></span></td>
                       <td data-label="Category" className="px-3 py-3">
                         <div className="flex flex-wrap items-center justify-center gap-1.5">
                           <Badge tone={categoryTone(p.category)}>{p.categoryLabel}</Badge>

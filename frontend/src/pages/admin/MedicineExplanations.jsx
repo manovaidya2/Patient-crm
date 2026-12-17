@@ -54,24 +54,26 @@ function RescheduleForm({ item, pccId, onDone, onCancel }) {
   );
 }
 
-// Collapsed by default: the record is long and each card would otherwise load it.
+// Collapsed by default: the record is long and each card would otherwise load it. Only section C (the treatment &
+// support components), without their values (user, 2026-12-17).
+const ONLY_C = ['C'];
 function PcRecord({ poId }) {
   const [open, setOpen] = useState(false);
   return (
     <details className="mt-3 rounded-[10px] bg-white/70 p-3 ring-1 ring-[#EFE3CF]" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary className="cursor-pointer text-sm font-bold text-charcoal">Post-counselling record (sections A to E)</summary>
-      {open && <div className="mt-3"><PoPostCounselling poId={poId} /></div>}
+      <summary className="cursor-pointer text-sm font-bold text-charcoal">Post-counselling record (section C: treatment &amp; support components)</summary>
+      {open && <div className="mt-3"><PoPostCounselling poId={poId} only={ONLY_C} hidePrices /></div>}
     </details>
   );
 }
 
-// The doctor's formulation sheet of the medicine (read only), shown when opened.
+// The doctor's formulation sheet of the medicine (read only), shown when opened: only names and doses (user, 2026-12-17).
 function DoctorFormulation({ formulation, patientName, patientCode }) {
   const [open, setOpen] = useState(false);
   return (
     <details className="mt-3 rounded-[10px] bg-white/70 p-3 ring-1 ring-[#EFE3CF]" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary className="cursor-pointer text-sm font-bold text-charcoal">Formulation sheet (doctor)</summary>
-      {open && <div className="mt-3 overflow-x-auto">{formulation ? <FormulationSheet f={formulation} patientName={patientName} patientCode={patientCode} /> : <p className="text-sm text-charcoal/55">The doctor's formulation sheet is not in the CRM for this medicine.</p>}</div>}
+      {open && <div className="mt-3 overflow-x-auto">{formulation ? <FormulationSheet namesAndDoses f={formulation} patientName={patientName} patientCode={patientCode} /> : <p className="text-sm text-charcoal/55">The doctor's formulation sheet is not in the CRM for this medicine.</p>}</div>}
     </details>
   );
 }
