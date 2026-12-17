@@ -1012,7 +1012,11 @@ test('step 2: the doctor approves the treatment components as ticked, or unticks
   await assert.rejects(call(controller.approveScope, { params: { id: job.id }, body: {}, user: doctor }), /approved at "Prescription & formulation/);
 });
 
-test('a medicine with a formula in Stocks: its components come on the sheet and are drawn and returned with it', async () => {
+test('a medicine with a formula in Stocks: its components come on the sheet and are drawn and returned with it', async (t) => {
+  // The old way (retired 2026-12-17), switched on for this test only.
+  const { oldFormulas } = require('../utils/stockFormula');
+  oldFormulas.on = true;
+  t.after(() => { oldFormulas.on = false; });
   const { patient, stocks, txs, jobs } = setup();
   mock.method(require('../utils/stockFormula').db, 'ready', () => true);
   mock.method(StockItem, 'findOne', async (filter) => stocks.find((s) => (filter.$or || [filter]).some((f) => (f.code?.$in || [f.code]).includes(s.code))) || null);
@@ -1049,4 +1053,35 @@ test('a medicine with a formula in Stocks: its components come on the sheet and 
   assert.deepEqual([ghrit.currentStock, ghee.currentStock, ry40.currentStock], [start.ghrit, start.ghee, start.ry40]);
   assert.equal(txs.find((t) => t.code === 'RY-40' && t.type === 'return').via, 'मेध्य घृत (formula of MEDHYA-GHRIT)');
   assert.equal(jobs[0].events.some((e) => e.action === 'Formula from Stocks put on the sheet'), false, 'the doctor only changed a component');
+});
+
+test('step 3 (2026-12-17): the doctor picks a Combined Formulation or a component on the sheet; preparation draws that item\'s own stock', async () => {
+  const { patient, stage, stocks, txs } = setup();
+  stage.medicineRequests[0].ageBand = '0-3';
+  const add = (fields) => { const doc = new StockItem(fields); doc.save = async () => doc; stocks.push(doc); return doc; };
+  const ghee = add({ code: 'GO-GHRIT', name: 'Go-Ghrit', kind: 'component', unit: 'ml', currentStock: 5000 });
+  const mix = add({ code: 'MEDHYA-MIX', name: 'Medhya Mix', kind: 'formulation', unit: 'ml', currentStock: 1000, recipe: { made: 1000, ingredients: [{ item: ghee._id, qty: 1000 }] } });
+  const ash = add({ code: 'ASH-KG', name: 'Ashwagandha', kind: 'component', unit: 'kg', currentStock: 2 });
+  const vati = add({ code: 'BRAHMI-VATI', name: 'Brahmi Vati', kind: 'medicine', unit: 'capsule', currentStock: 300 });
+  const { job } = await open(patient);
+  const id = job.id;
+  // The sheet offers the formulations and the components to pick from.
+  assert.deepEqual(['MEDHYA-MIX', 'ASH-KG', 'BRAHMI-VATI'].map((code) => job.stockOptions.find((o) => o.code === code)?.kind), ['formulation', 'component', 'medicine']);
+  await complete(id, 'accept', { readyByDate: '2026-11-02' });
+  const edit = (lines) => call(controller.editFormulation, { params: { id }, body: { lines }, user: doctor });
+  // A formulation in ml, a kg component written in g (converts by itself), a medicine in capsules (a unit of its own).
+  const v = (await edit([
+    { add: true, name: 'Medhya Mix', unit: 'ml', qty: 150, stockCode: 'MEDHYA-MIX', dose: '5 ml' },
+    { add: true, name: 'Ashwagandha', unit: 'g', qty: 250, stockCode: 'ASH-KG', dose: '1 चुटकी' },
+    { add: true, name: 'Brahmi Vati', unit: 'capsule', qty: 60, stockCode: 'BRAHMI-VATI', dose: '1 capsule' },
+  ])).job;
+  assert.deepEqual(v.formulation.lines.map((l) => [l.stockCode, l.unit]), [['MEDHYA-MIX', 'ml'], ['ASH-KG', 'g'], ['BRAHMI-VATI', 'capsule']]);
+  assert.deepEqual(v.stockTable.map((r) => [r.code, r.needInStock, r.status]), [['MEDHYA-MIX', 150, 'ok'], ['ASH-KG', 0.25, 'ok'], ['BRAHMI-VATI', 60, 'ok']]);
+  await complete(id, 'formula', {}, {}, doctor);
+  await complete(id, 'review');
+  await complete(id, 'stock', {});
+  await complete(id, 'prepare', {});
+  // The formulation's own stock goes down (not its components); the components go down directly.
+  assert.deepEqual([mix.currentStock, ghee.currentStock, ash.currentStock, vati.currentStock], [850, 5000, 1.75, 240]);
+  assert.deepEqual(txs.filter((t) => t.refType === 'job').map((t) => [t.code, t.delta]), [['MEDHYA-MIX', -150], ['ASH-KG', -0.25], ['BRAHMI-VATI', -60]]);
 });

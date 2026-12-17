@@ -562,9 +562,9 @@ const completeStage = asyncHandler(async (req, res) => {
       const entered = line.key ? keyed.get(line.key) : byCode.get(line.code);
       let actual = entered && entered.actual !== '' && entered.actual != null ? Number(entered.actual) : null;
       if (actual == null) {
-        if (item.unit === line.unit) actual = line.planned;
-        else if (line.unit === 'spoon' && item.unit === 'g' && item.gramsPerSpoon) actual = line.planned * item.gramsPerSpoon;
-        else if (line.unit === 'drop' && item.unit === 'ml' && item.dropsPerMl) actual = line.planned / item.dropsPerMl;
+        // The same unit, spoon / drop by the item's size, or one that converts by itself (kg -> g, litre -> ml).
+        const factor = require('../utils/stockUnits').sheetToStock(line.unit, item);
+        if (factor != null) actual = line.planned * factor;
         else fail(`Enter the actual ${item.unit} used for ${line.name} (${line.code}): the ${line.unit} to ${item.unit} conversion is not set`);
       }
       if (!Number.isFinite(actual) || actual < 0) fail(`Enter a valid quantity for ${line.code}`);

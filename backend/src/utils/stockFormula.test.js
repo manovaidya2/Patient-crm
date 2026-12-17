@@ -1,6 +1,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { unitFactor, sheetFactor, attachFormulas, lineTotal, formulaSplit, hasFormula } = require('./stockFormula');
+const { unitFactor, sheetFactor, attachFormulas, lineTotal, formulaSplit, hasFormula, oldFormulas } = require('./stockFormula');
+// This file tests the old way (a medicine's recipe drawn with it), retired on 2026-12-17: switched on here.
+oldFormulas.on = true;
 const { formulationFor, applyOverrides, stockNeeds } = require('../constants/formulationMaster');
 
 // 100 ml of Medhya Ghrit = 90 ml ghee + 6 g RY-40 + 4 g Brahmi (example recipe).
@@ -202,4 +204,21 @@ test('a medicine added to the sheet with a component changed while adding keeps 
   attachFormulas(plain, stock());
   assert.equal(plain.lines[0].formulaEdits, undefined);
   assert.equal(plain.lines[0].formulaComponents, undefined);
+});
+
+test('retired 2026-12-17: an old medicine recipe is ignored, the medicine is drawn on its own', () => {
+  oldFormulas.on = false;
+  try {
+    const items = stock();
+    const medicine = items[0];
+    assert.equal(hasFormula(medicine), false);
+    assert.deepEqual(formulaSplit(medicine, 500, new Map(items.map((i) => [i._id, i]))), []);
+    // A sheet line that still carries the old components loses them and is drawn as one item.
+    const line = { key: 'ghrit', name: 'Medhya Ghrit', stockCode: 'MEDHYA-GHRIT', unit: 'ml', qty: 400, packed: true, baseQty: 400, formula: { code: 'MEDHYA-GHRIT', per: 100, unit: 'ml', version: 1, factor: 1 }, formulaComponents: [{ code: 'GO-GHRIT', qty: 360, base: 360 }] };
+    const notes = attachFormulas({ lines: [line] }, items);
+    assert.equal(line.formula, undefined);
+    assert.equal(line.formulaComponents, undefined);
+    assert.equal(line.qty, 400);
+    assert.equal(notes.length, 1);
+  } finally { oldFormulas.on = true; }
 });

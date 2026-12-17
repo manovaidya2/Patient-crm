@@ -26,7 +26,12 @@ function sheetFactor(lineUnit, item) {
   return unitFactor(lineUnit, item.unit);
 }
 
-const hasFormula = (item) => Boolean(item && item.kind === 'medicine' && item.formula && Number(item.formula.per) > 0 && (item.formula.ingredients || []).length);
+// This old way (a medicine's recipe, its components drawn again every time the medicine is used) was retired on
+// 2026-12-17: a formulation is now made in Combined Formulation, its components are taken out of stock when it is made,
+// and using it draws only the formulation. Old recipes stay in the records and are ignored. `oldFormulas.on` brings
+// them back (the tests of the old way use it).
+const oldFormulas = { on: false };
+const hasFormula = (item) => Boolean(oldFormulas.on && item && item.kind === 'medicine' && item.formula && Number(item.formula.per) > 0 && (item.formula.ingredients || []).length);
 
 // The recipe as it is kept on a sheet line: codes and names, so the sheet reads the same after the recipe changes.
 function snapshotOf(item, byId) {
@@ -122,4 +127,4 @@ function formulaSplit(item, quantity, byId) {
   }).filter((p) => p && p.quantity > 0);
 }
 
-module.exports = { db, round, unitFactor, sheetFactor, hasFormula, snapshotOf, formulaAmount, lineTotal, attachFormulas, attachStockFormulas, formulaSplit };
+module.exports = { oldFormulas, db, round, unitFactor, sheetFactor, hasFormula, snapshotOf, formulaAmount, lineTotal, attachFormulas, attachStockFormulas, formulaSplit };

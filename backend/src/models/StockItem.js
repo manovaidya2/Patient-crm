@@ -3,7 +3,28 @@ const mongoose = require('mongoose');
 // Medicines and packing material keep these units; a component (raw material) can also be kept in the wider list.
 const STOCK_UNITS = ['ml', 'g', 'tablet', 'spoon', 'drop', 'piece'];
 const COMPONENT_UNITS = [...STOCK_UNITS, 'kg', 'mg', 'litre', 'capsule', 'packet'];
-const unitsFor = (kind) => (kind === 'component' ? COMPONENT_UNITS : STOCK_UNITS);
+const unitsFor = (kind) => (kind === 'component' || kind === 'formulation' ? COMPONENT_UNITS : STOCK_UNITS);
+
+// What a formulation (Combined Formulation) is made of: `made` units of it take these components (each in its own
+// unit). Set when the doctor makes it; "Make more" takes the components out of stock in the same proportion. The doctor
+// can edit it (user, 2026-12-17); the earlier recipe stays in recipeHistory.
+const recipeSchema = new mongoose.Schema(
+  {
+    made: { type: Number, required: true, min: 0.001 },
+    // `per`: how many units of the formulation one unit of the component is (1 tablet = 0.5 g), told by the doctor when
+    // the units do not convert by themselves (kg -> g does). Information only: stock always moves in the component's unit.
+    ingredients: { type: [{ item: { type: mongoose.Schema.Types.ObjectId, ref: 'StockItem', required: true }, qty: { type: Number, required: true, min: 0.0001 }, per: { type: Number, default: null }, _id: false }], default: [] },
+    note: { type: String, trim: true, default: '' },
+    byName: { type: String, trim: true, default: '' },
+    at: { type: Date, default: null },
+    // True while nothing has happened to it since it was made (no use, no "Make more", no reduce): an edit then
+    // corrects that making too (components back / out, stock set to the new amount).
+    fresh: { type: Boolean, default: false },
+    editedByName: { type: String, trim: true, default: '' },
+    editedAt: { type: Date, default: null },
+  },
+  { _id: false }
+);
 
 // Combined Formulation: what `per` units of a medicine are made of (each quantity in the component's own unit).
 // When the medicine is used or added, its components move with it by this formula.
@@ -27,7 +48,8 @@ const stockItemSchema = new mongoose.Schema(
     codeAliases: { type: [String], default: [], index: true },
     name: { type: String, required: true, trim: true },
     nameHindi: { type: String, trim: true, default: '' },
-    kind: { type: String, enum: ['medicine', 'component', 'packing'], default: 'medicine' },
+    // formulation: made in Combined Formulation from components (see recipe).
+    kind: { type: String, enum: ['medicine', 'component', 'packing', 'formulation'], default: 'medicine' },
     unit: { type: String, enum: COMPONENT_UNITS, required: true },
     currentStock: { type: Number, default: 0, min: 0 },
     minLevel: { type: Number, default: 0, min: 0 },
@@ -40,6 +62,10 @@ const stockItemSchema = new mongoose.Schema(
     // Only a medicine has one. Earlier versions stay in formulaHistory (nothing is erased).
     formula: { type: formulaSchema, default: null },
     formulaHistory: { type: [mongoose.Schema.Types.Mixed], default: [] },
+    // Only a formulation has one.
+    recipe: { type: recipeSchema, default: null },
+    // A formulation's earlier recipes (with its name and unit then), one per edit. Nothing is erased.
+    recipeHistory: { type: [mongoose.Schema.Types.Mixed], default: [] },
     isActive: { type: Boolean, default: true },
     // Deleted from the Stocks page: hidden, kept with its ledger (old jobs and records still name it).
     deletedAt: { type: Date, default: null },

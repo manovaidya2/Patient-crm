@@ -17,7 +17,10 @@ const COMPONENT_UNITS = [...UNITS, 'kg', 'mg', 'litre', 'capsule', 'packet'];
 // When the medicine is taken (as on the Formulation Master); "Other" lets the doctor type it.
 export const TIMINGS = ['सुबह -- शाम', 'सुबह (खाली पेट)', 'रात को खाने के बाद', 'सुबह -- दोपहर', 'सुबह -- दोपहर -- शाम', 'सुबह', 'दोपहर', 'शाम', 'रात', 'दोपहर -- शाम', 'सुबह -- रात', 'सुबह (खाली पेट) -- शाम', 'खाने के बाद'];
 const OTHER = '__other';
-const emptyAdd = () => ({ name: '', when: '', qty: '', unit: 'g', dose: '', containers: '', stockCode: '' });
+// `source`: which list "Add medicine" picks from (user, 2026-12-17): a Combined Formulation or a component (a medicine
+// or raw material). Its stock goes down by the Total quantity at preparation.
+const emptyAdd = () => ({ name: '', when: '', qty: '', unit: 'g', dose: '', containers: '', stockCode: '', source: 'formulation' });
+const SOURCES = [['formulation', 'Formulation'], ['component', 'Component']];
 const GHRIT_VARIANTS = Array.from({ length: 6 }, (_, n) => ({ key: `ghritNm${n}`, code: `GH-NM-${n}`, name: `मेध्य घृत (GH-NM-${n})` }));
 const isVariant = (line, variant) => {
   const code = line.ghritVariantCode || GHRIT_VARIANTS.find((v) => v.key === line.key)?.code || (/^GH-NM-[0-5]$/.test(line.stockCode || '') ? line.stockCode : '');
@@ -110,8 +113,12 @@ export default function FormulationSheet({ f, patientName, patientCode, remarks 
     const line = current[key] || {};
     return { ...current, [key]: { ...line, formulaComponents: { ...line.formulaComponents, [code]: qty } } };
   });
-  // "Add medicine" picks from the medicines in Stocks (not components or packing material), by name.
-  const medicineOptions = stockOptions.filter((s) => (s.kind || 'medicine') === 'medicine').sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  // "Add medicine" picks from the Combined Formulations or from the Components (medicines and raw material), by name.
+  const byName = (a, b) => String(a.name).localeCompare(String(b.name));
+  const pickOptions = {
+    formulation: stockOptions.filter((s) => s.kind === 'formulation').sort(byName),
+    component: stockOptions.filter((s) => ['component', 'medicine'].includes(s.kind || 'medicine')).sort(byName),
+  };
   const availableStock = [...stockOptions, ...createdStock.filter((item) => !stockOptions.some((stock) => stock.code === item.code))];
   const createComponentStock = async (item) => {
     setCreatingStock(true);
@@ -151,7 +158,7 @@ export default function FormulationSheet({ f, patientName, patientCode, remarks 
     try {
       const lines = [
         ...Object.entries(draft).map(([key, v]) => ({ key, ...v, components: v.components ? Object.entries(v.components).map(([code, patch]) => ({ code, ...patch })) : undefined, formulaComponents: v.formulaComponents ? Object.entries(v.formulaComponents).map(([code, qty]) => ({ code, qty })) : undefined, extraComponents: extraComponentValues(v.extraComponents) })),
-        ...adds.filter((a) => a.name.trim()).map(({ otherTiming, doseTemplate, doseSpoons, doseWaterCups, dosePattern, doseQuantities, customDose, extraComponents, pickedCode, formulaComponents, ...a }) => ({ add: true, ...a, extraComponents: extraComponentValues(extraComponents), formulaComponents: formulaComponents ? Object.entries(formulaComponents).filter(([, qty]) => qty !== null && qty !== '' && qty !== undefined).map(([code, qty]) => ({ code, qty })) : undefined })),
+        ...adds.filter((a) => a.name.trim()).map(({ otherTiming, doseTemplate, doseSpoons, doseWaterCups, dosePattern, doseQuantities, customDose, extraComponents, pickedCode, formulaComponents, source, ...a }) => ({ add: true, ...a, extraComponents: extraComponentValues(extraComponents), formulaComponents: formulaComponents ? Object.entries(formulaComponents).filter(([, qty]) => qty !== null && qty !== '' && qty !== undefined).map(([code, qty]) => ({ code, qty })) : undefined })),
       ];
       const { data } = await api.patch(`/medicine-jobs/${jobId}/formulation`, { lines });
       setEditing(false); setDraft({}); setAdds([]); onSaved?.(data.job, 'Formulation sheet corrected.');
@@ -252,14 +259,24 @@ export default function FormulationSheet({ f, patientName, patientCode, remarks 
           const setAdd = (patch) => setAdds((list) => list.map((x, n) => (n === i ? { ...x, ...patch } : x)));
           return (
             <div key={i} className="grid gap-2 rounded-lg border border-cardline bg-white/70 p-3 sm:grid-cols-2">
+              {!a.ghritVariantCode && (
+                <div className="flex flex-wrap items-center gap-2 sm:col-span-2" role="group" aria-label="Pick from">
+                  <span className="text-sm font-medium text-charcoal">Pick from</span>
+                  {SOURCES.map(([key, label]) => {
+                    const on = (a.source || 'formulation') === key;
+                    return <button key={key} type="button" aria-pressed={on} onClick={() => !on && setAdd({ source: key, ...(a.pickedCode ? { name: '', pickedCode: '', stockCode: '', formulaComponents: undefined } : {}) })} className={`rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${on ? 'border-sage bg-sage text-white' : 'border-cardline bg-white text-charcoal/75 hover:border-sage/60'}`}>{label} <span className={on ? 'text-white/80' : 'text-charcoal/45'}>({pickOptions[key].length})</span></button>;
+                  })}
+                  <span className="text-[11px] text-charcoal/55">{(a.source || 'formulation') === 'formulation' ? 'Combined Formulation: its own stock goes down.' : 'A medicine or raw material: its stock goes down directly.'}</span>
+                </div>
+              )}
               <div>
                 <div className="grid grid-cols-[96px_minmax(0,1fr)] gap-2">
                   <FieldLabel label="Serial no."><input className={poInput} type="number" min="1" step="1" value={a.serialNumber ?? ''} onChange={(e) => setAdd({ serialNumber: e.target.value })} placeholder={String(displayLines.length + i + 1)} aria-describedby={`serial-hint-${i}`} /></FieldLabel>
                   {a.ghritVariantCode ? <FieldLabel label="Medicine name" required><input className={poInput} value={a.name} onChange={(e) => setAdd({ name: e.target.value })} /></FieldLabel>
                     // Picked from Stocks: its name, item and unit come with it. A typed name drops the item picked before.
-                    : <MedicineNamePicker value={a.name} pickedCode={a.stockCode || ''} medicines={medicineOptions}
+                    : <MedicineNamePicker value={a.name} pickedCode={a.stockCode || ''} medicines={pickOptions[a.source || 'formulation']} noun={a.source || 'formulation'}
                       onType={(name) => setAdd({ name, ...(a.pickedCode ? { pickedCode: '', stockCode: a.stockCode === a.pickedCode ? '' : a.stockCode, formulaComponents: undefined } : {}) })}
-                      onPick={(m) => setAdd({ name: m.name, pickedCode: m.code, stockCode: m.code, unit: UNITS.includes(m.unit) ? m.unit : a.unit, formulaComponents: undefined })} />}
+                      onPick={(m) => setAdd({ name: m.name, pickedCode: m.code, stockCode: m.code, unit: COMPONENT_UNITS.includes(m.unit) ? m.unit : a.unit, formulaComponents: undefined })} />}
                 </div>
                 <p id={`serial-hint-${i}`} className="mt-1 text-[11px] text-charcoal/55">{Number(a.serialNumber) >= 1 ? `Goes in at number ${Math.floor(Number(a.serialNumber))}: the medicine at ${Math.floor(Number(a.serialNumber))} and every one below it move down one.` : 'Leave the serial number blank to add it last.'}</p>
               </div>
@@ -273,7 +290,7 @@ export default function FormulationSheet({ f, patientName, patientCode, remarks 
               </FieldLabel>
               <div className="grid grid-cols-[minmax(0,1fr)_110px] gap-2">
                 <FieldLabel label="Total quantity" required><input className={poInput} type="number" step="0.001" min="0" value={a.qty} onChange={(e) => setAdd({ qty: e.target.value })} /></FieldLabel>
-                <FieldLabel label="Unit"><select className={poInput} disabled={Boolean(a.ghritVariantCode)} value={a.unit} onChange={(e) => setAdd({ unit: e.target.value })}>{UNITS.map((u) => <option key={u} value={u}>{u}</option>)}</select></FieldLabel>
+                <FieldLabel label="Unit"><select className={poInput} disabled={Boolean(a.ghritVariantCode)} value={a.unit} onChange={(e) => setAdd({ unit: e.target.value })}>{COMPONENT_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}</select></FieldLabel>
               </div>
               {(() => {
                 // The components of the picked medicine's formula, for the quantity typed above.
