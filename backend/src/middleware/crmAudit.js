@@ -12,7 +12,7 @@ const LABELS = {
   'receptionist-checklist': 'Receptionist Checklist', 'record-room': 'Record Room',
   'sales-sheet': 'Appointments & Sales', schedule: 'Schedules', speech: 'Speech',
   users: 'Team Members', webhook: 'Webhook', worksheet: 'Worksheet', auth: 'Account Security',
-  platform: 'Business Systems',
+  platform: 'Business Systems', hr: 'HR',
 };
 
 const cleanPath = (req) => String(req.originalUrl || req.url || '').split('?')[0].slice(0, 500);

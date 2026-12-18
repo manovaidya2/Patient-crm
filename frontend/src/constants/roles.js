@@ -1,3 +1,5 @@
+import { HR_ROLE_LIST, HR_HOME } from '../hr/constants.js';
+
 export const ROLES = {
   ADMIN: 'admin',
   MANAGER: 'manager',
@@ -72,6 +74,9 @@ export const PATIENT_PCC_CHANGE_ROLES = [...ASSIGN_DOCTOR_ROLES, ROLES.ASSISTANT
 
 // Where a user lands right after logging in
 export const getDefaultRoute = (role) => {
+  // The HR system's own logins (HR Admin, HR) work only inside HR.
+  if (role === 'hr_admin') return `${HR_HOME}/control-room`;
+  if (HR_ROLE_LIST.includes(role)) return HR_HOME;
   if (role === ROLES.SALES_TEAM) return '/admin/appointment-management';
   if (role === ROLES.RECEPTIONIST) return '/admin';
   if (role === ROLES.ADMIN) return '/admin';

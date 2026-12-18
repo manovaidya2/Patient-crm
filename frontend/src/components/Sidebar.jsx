@@ -78,6 +78,8 @@ import { STAGES, STAGE_LABELS } from '../constants/treatmentStages.js';
 import { ROLES, isAdminLike, roleAllowed } from '../constants/roles.js';
 import api from '../api/axios.js';
 import BrandLogo from './BrandLogo.jsx';
+import { worksInOperation } from '../constants/platform.js';
+import { systemModule } from '../systems/registry.js';
 
 // Pages shown at the very top of a role's menu, in this order.
 const ROLE_FIRST_PAGES = {
@@ -295,7 +297,7 @@ const Sidebar = ({ mobile = false, onClose }) => {
   const [urgentAdviceCount, setUrgentAdviceCount] = useState(0);
   // Open work per page for this role (orange badges); drops as soon as the steps are completed.
   const location = useLocation();
-  const taskCounts = useTaskCounts(`${user?.role}|${location.pathname}`);
+  const taskCounts = useTaskCounts(`${user?.role}|${location.pathname}`, worksInOperation(user));
   const canSeeAdviceCount = isAdminLike(user) || user?.role === ROLES.DOCTOR;
   // One link per page: two items with the same address would be drawn with the same key, and the menu then leaves
   // stray copies of that row behind every time it opens or closes. The first one listed is kept.
@@ -402,7 +404,7 @@ const Sidebar = ({ mobile = false, onClose }) => {
         }`}
       >
         <BrandLogo size="sm" />
-        {!isCollapsed && <span className="max-w-[160px] font-display text-xs font-bold leading-tight">{user?.isSuperAdmin ? 'Manovaidya Business OS' : 'Manovaidya Operation System'}</span>}
+        {!isCollapsed && <span className="max-w-[160px] font-display text-xs font-bold leading-tight">{user?.isSuperAdmin ? 'Manovaidya Business OS' : (!worksInOperation(user) && systemModule(user.system)?.title) || 'Manovaidya Operation System'}</span>}
         {mobile && <button type="button" onClick={onClose} aria-label="Close navigation" className="ml-auto p-2 text-teal-100/70 hover:text-offwhite-100"><X size={18} /></button>}
       </div>
       {user?.isSuperAdmin && <SystemTabs collapsed={isCollapsed} onNavigate={onClose} />}

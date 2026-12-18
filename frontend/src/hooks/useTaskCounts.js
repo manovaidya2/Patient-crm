@@ -21,9 +21,11 @@ export const refreshTaskCounts = async () => {
   return inFlight;
 };
 
-export default function useTaskCounts(refreshKey) {
+// `enabled` false: a login of another business system (HR ...), which has no Operation work to count.
+export default function useTaskCounts(refreshKey, enabled = true) {
   const [value, setValue] = useState(counts);
   useEffect(() => {
+    if (!enabled) return undefined;
     listeners.add(setValue);
     if (!timer) timer = window.setInterval(refreshTaskCounts, 30000);
     // Live: a save that changes pending work refreshes the badges at once (not only every 30 seconds).
@@ -34,8 +36,8 @@ export default function useTaskCounts(refreshKey) {
       listeners.delete(setValue);
       if (!listeners.size && timer) { window.clearInterval(timer); timer = null; counts = {}; }
     };
-  }, []);
+  }, [enabled]);
   // Refresh on mount and whenever the caller's key changes (e.g. the page the user moved to).
-  useEffect(() => { refreshTaskCounts(); }, [refreshKey]);
-  return value;
+  useEffect(() => { if (enabled) refreshTaskCounts(); }, [refreshKey, enabled]);
+  return enabled ? value : {};
 }

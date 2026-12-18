@@ -3,6 +3,7 @@ const User = require('../models/User');
 const { ROLES, ALL_ROLES } = require('../constants/roles');
 const { tokenStillValid } = require('../utils/sessionGuard');
 const { actAsOperationAdmin } = require('../constants/platform');
+const { HR_ROLE_LIST } = require('../hr/constants');
 
 const allowedRoles = [ROLES.ADMIN, ROLES.MANAGER, ROLES.SALES_TEAM, ROLES.RECEPTIONIST];
 const dateRoom = (date) => `sales-sheet:date:${date}`;
@@ -26,7 +27,7 @@ const registerSalesSheetSocket = (io) => {
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
       // The Super Admin gets the Admin's live updates (they work as the Operation Admin).
       const user = actAsOperationAdmin(await User.findById(decoded.id).select('role isActive passwordChangedAt'));
-      if (!user?.isActive || !ALL_ROLES.includes(user.role)) return next(new Error('Access denied'));
+      if (!user?.isActive || !(ALL_ROLES.includes(user.role) || HR_ROLE_LIST.includes(user.role))) return next(new Error('Access denied'));
       if (!tokenStillValid(user, decoded)) return next(new Error('Password changed'));
       socket.user = user;
       // Kept so a password change can close this user's other live connections.

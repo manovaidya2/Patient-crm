@@ -2,7 +2,7 @@ const User = require('../models/User');
 const generateToken = require('../utils/generateToken');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { ROLE_LABELS, isRetiredRole, retiredRoleMessage, isAdminLike } = require('../constants/roles');
-const { SUPER_ADMIN_LABEL, isSuperAdmin, accountRole } = require('../constants/platform');
+const { SUPER_ADMIN_LABEL, isSuperAdmin, accountRole, systemOfRole } = require('../constants/platform');
 const CrmAuditLog = require('../models/CrmAuditLog');
 const { dropOtherSockets } = require('../utils/sessionGuard');
 // The token this request came with (this device stays signed in after its own password change).
@@ -16,6 +16,8 @@ const formatUser = (user) => ({
   role: accountRole(user),
   roleLabel: isSuperAdmin(user) ? SUPER_ADMIN_LABEL : ROLE_LABELS[user.role],
   ...(isSuperAdmin(user) ? { isSuperAdmin: true } : {}),
+  // The business system this login works in ('operation', 'hr' ...). The Super Admin opens every system.
+  system: systemOfRole(accountRole(user)),
   phone: user.phone,
   isActive: user.isActive,
   deactivatedAt: user.deactivatedAt || null,

@@ -3,7 +3,10 @@ const { asyncHandler } = require('../middleware/errorHandler');
 const { CREATABLE_ROLES, RETIRED_ROLES, ROLE_LABELS, ROLES } = require('../constants/roles');
 const { formatUser } = require('./authController');
 const { dropOtherSockets } = require('../utils/sessionGuard');
-const { SUPER_ADMIN } = require('../constants/platform');
+const { SUPER_ADMIN, OPERATION_SYSTEM, systemOfRole } = require('../constants/platform');
+// Logins of another business system (HR ...) are managed inside that system, not from Team Members.
+const otherSystemLogin = (user) => systemOfRole(user.role) !== OPERATION_SYSTEM.key;
+const OTHER_SYSTEM_MESSAGE = 'This login belongs to another business system and is managed there';
 
 // @desc    Admin creates a login for a team member (manager, counselor, doctor, etc.)
 // @route   POST /api/users
@@ -45,7 +48,8 @@ const createUser = asyncHandler(async (req, res) => {
 const getUsers = asyncHandler(async (req, res) => {
   const { role } = req.query;
   const filter = { role: { $in: [...CREATABLE_ROLES, ...RETIRED_ROLES] } };
-  if (role) filter.role = role;
+  // Never the logins of another business system (HR ...): asking for one of their roles gives an empty list.
+  if (role) filter.role = systemOfRole(role) === OPERATION_SYSTEM.key ? role : { $in: [] };
 
   const users = await User.find(filter).sort({ createdAt: -1 });
   res.status(200).json({ success: true, count: users.length, users: users.map(formatUser) });
@@ -66,6 +70,7 @@ const updateUser = asyncHandler(async (req, res) => {
   if (user.role === SUPER_ADMIN) {
     return res.status(403).json({ success: false, message: 'The Super Admin account cannot be modified here' });
   }
+  if (otherSystemLogin(user)) return res.status(403).json({ success: false, message: OTHER_SYSTEM_MESSAGE });
   // The Manager manages every other staff account, never the admin's.
   if (user.role === ROLES.ADMIN && req.user.role !== ROLES.ADMIN) {
     return res.status(403).json({ success: false, message: 'Only the admin can change the admin account' });
@@ -152,6 +157,8 @@ const deleteUser = asyncHandler(async (req, res) => {
   if (user.role === 'admin' || user.role === SUPER_ADMIN) {
     return res.status(403).json({ success: false, message: 'Admin account cannot be deleted' });
   }
+
+  if (otherSystemLogin(user)) return res.status(403).json({ success: false, message: OTHER_SYSTEM_MESSAGE });
 
   // Linked to patients or open work: deleting would leave those records pointing at nobody - deactivate instead.
   const links = await linksOf(user._id);

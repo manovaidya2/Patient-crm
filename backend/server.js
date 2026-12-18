@@ -106,6 +106,8 @@ app.use('/uploads/invoices', (req, res) => res.status(404).end());
 app.use('/uploads/digital-po', (req, res) => res.status(404).end());
 // Call recordings from the staff phones: never public (served to the Admin by /api/phone-calls/:id/recording).
 app.use('/uploads/call-recordings', (req, res) => res.status(404).end());
+// HR files (resumes, joining documents): never public (served to the HR team by /api/hr routes).
+app.use('/uploads/hr', (req, res) => res.status(404).end());
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 app.use('/api/auth', authRoutes);
@@ -158,6 +160,8 @@ app.use('/api/reception-registers', require('./src/routes/receptionRegisterRoute
 app.use('/api/crm-history', require('./src/routes/crmHistoryRoutes'));
 // Super Admin: the business systems shown as tabs on top of the sidebar (Operation is the current CRM).
 app.use('/api/platform', require('./src/routes/platformRoutes'));
+// The HR business system (its own tab, Admin and HR role). All of its code is in src/hr.
+app.use('/api/hr', require('./src/hr/routes'));
 
 // 404 handler for unknown routes
 app.use((req, res) => {
