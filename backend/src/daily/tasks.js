@@ -1,5 +1,6 @@
 // Tasks given by the Admin, the Manager or the Doctor: what, to whom, by when; the person starts and finishes it, and
 // the giver (or the Admin / Manager) checks it: verified, or sent back with the reason. Every step keeps its time.
+// A task given by word of mouth is written down by the person themself, who names the giver: it then runs the same way.
 const mongoose = require('mongoose');
 const User = require('../models/User');
 const { asyncHandler } = require('../middleware/errorHandler');
@@ -19,16 +20,23 @@ const isGiver = (task, user) => String(task.givenBy) === String(user._id);
 // A task the Admin or Doctor gave to the Manager is therefore not checked by the Manager.
 const canCheck = (task, user) => !isMine(task, user) && (isGiver(task, user) || isAdminLike(user));
 const givableRoles = (user) => [...REPORTING_ROLES, ...(user.role === ROLES.MANAGER ? [] : [ROLES.MANAGER])];
+// Who gets tasks, and so may write one down for themself; and who they can name as its giver (never themself).
+const takesTasks = (user) => [...REPORTING_ROLES, ROLES.MANAGER].includes(user?.role);
+const giverRoles = (user) => (user?.role === ROLES.MANAGER ? [ROLES.ADMIN, ROLES.DOCTOR] : [ROLES.ADMIN, ROLES.MANAGER, ROLES.DOCTOR]);
+const giversFor = (user) => (takesTasks(user) ? User.find({ isActive: { $ne: false }, role: { $in: giverRoles(user) }, _id: { $ne: user._id } }).select('name role').sort({ name: 1 }).lean() : []);
+const personOf = (p) => ({ id: String(p._id), name: p.name, role: p.role, roleLabel: ROLE_LABELS[p.role] || p.role });
 const changed = (req, ...ids) => ids.forEach((id) => req.app.get('io')?.emit('daily:changed', { user: String(id || ''), task: true }));
 
 const isOpen = (t) => ['open', 'started'].includes(t.status);
+// A task the person added themself can be taken back by them while it is not done (a wrong entry).
+const canRemoveOwn = (task, user) => Boolean(task.selfAdded) && isMine(task, user) && isOpen(task);
 const view = (t, user, now = new Date()) => ({
   id: String(t._id), title: t.title, details: t.details, who: t.who, urgent: t.urgent, dueAt: t.dueAt, status: t.status, createdAt: t.createdAt,
   assignee: String(t.assignee), assigneeName: t.assigneeName, assigneeRole: ROLE_LABELS[t.assigneeRole] || t.assigneeRole, givenByName: t.givenByName, givenByRole: ROLE_LABELS[t.givenByRole] || t.givenByRole,
   startedAt: t.startedAt, doneAt: t.doneAt, doneNote: t.doneNote, proof: t.doneProof || [], proofText: isProofText(t.doneNote, t.title), late: t.late || (isOpen(t) && t.dueAt < now), overdue: isOpen(t) && t.dueAt < now,
   returns: t.returns || [], sentBack: isOpen(t) && (t.returns || []).some((r) => !r.redoneAt),
   verifiedAt: t.verifiedAt, verifiedByName: t.verifiedByName, verifyNote: t.verifyNote, cancelledAt: t.cancelledAt, cancelReason: t.cancelReason, log: t.log || [],
-  canCheck: canCheck(t, user), mine: isMine(t, user),
+  canCheck: canCheck(t, user), mine: isMine(t, user), selfAdded: Boolean(t.selfAdded), canRemove: canRemoveOwn(t, user),
 });
 const ORDER = { open: 0, started: 0, done: 1, verified: 2, cancelled: 3 };
 const byUrgency = (a, b) => ORDER[a.status] - ORDER[b.status] || (isOpen(a) ? new Date(a.dueAt) - new Date(b.dueAt) : new Date(b.doneAt || b.createdAt) - new Date(a.doneAt || a.createdAt));
@@ -36,8 +44,12 @@ const byUrgency = (a, b) => ORDER[a.status] - ORDER[b.status] || (isOpen(a) ? ne
 // @route GET /api/daily/tasks/mine   My open tasks, and the ones finished in the last week.
 const mine = asyncHandler(async (req, res) => {
   const since = new Date(Date.now() - 7 * DAY_MS);
-  const rows = await DailyTask.find({ assignee: req.user._id, $or: [{ status: { $in: ['open', 'started', 'done'] } }, { status: 'verified', verifiedAt: { $gte: since } }] }).limit(200).lean();
-  res.json({ success: true, tasks: rows.map((t) => view(t, req.user)).sort(byUrgency) });
+  const [rows, givers] = await Promise.all([
+    DailyTask.find({ assignee: req.user._id, $or: [{ status: { $in: ['open', 'started', 'done'] } }, { status: 'verified', verifiedAt: { $gte: since } }] }).limit(200).lean(),
+    giversFor(req.user),
+  ]);
+  // `givers`: who the person can name when they write down a task themself (empty for whoever gets no tasks).
+  res.json({ success: true, tasks: rows.map((t) => view(t, req.user)).sort(byUrgency), givers: givers.map(personOf) });
 });
 
 // @route GET /api/daily/tasks   All tasks (Admin / Manager) or the ones I gave (Doctor), with the people I can give to.
@@ -49,23 +61,47 @@ const list = asyncHandler(async (req, res) => {
     DailyTask.find({ ...scope, $or: [{ status: { $in: ['open', 'started', 'done'] } }, { updatedAt: { $gte: since } }] }).sort({ createdAt: -1 }).limit(400).lean(),
     User.find({ isActive: { $ne: false }, role: { $in: givableRoles(req.user) }, _id: { $ne: req.user._id } }).select('name role').sort({ name: 1 }).lean(),
   ]);
-  res.json({ success: true, tasks: rows.map((t) => view(t, req.user)).sort(byUrgency), people: people.map((p) => ({ id: String(p._id), name: p.name, role: p.role, roleLabel: ROLE_LABELS[p.role] || p.role })) });
+  res.json({ success: true, tasks: rows.map((t) => view(t, req.user)).sort(byUrgency), people: people.map(personOf) });
 });
 
 const readDue = (value) => { const due = new Date(value); return Number.isNaN(due.getTime()) ? null : due; };
+// What a new task says, checked: { title, dueAt, ... } or { problem }.
+const readTask = (body) => {
+  const title = clean(body.title, 200); const dueAt = readDue(body.dueAt);
+  if (title.length < 3) return { problem: 'Write what has to be done.' };
+  if (!dueAt) return { problem: 'Give the date and time by when it has to be done.' };
+  if (dueAt <= new Date()) return { problem: 'The deadline must be a time that has not passed yet.' };
+  return { title, dueAt, details: clean(body.details, 2000), who: clean(body.who, 120), urgent: Boolean(body.urgent) };
+};
+// @route POST /api/daily/tasks/own   { title, details, who, urgent, dueAt, givenBy }
+// A task the person was given by word of mouth: they write it down and name who gave it. The giver, the Admin and the
+// Manager then see it with their other tasks and check it when it is done.
+const addOwn = asyncHandler(async (req, res) => {
+  if (!takesTasks(req.user)) return fail(res, 403, 'Only the teams that get tasks can add one for themselves.');
+  const task = readTask(req.body);
+  if (task.problem) return fail(res, 400, task.problem);
+  const giver = mongoose.isValidObjectId(req.body.givenBy) && String(req.body.givenBy) !== String(req.user._id)
+    ? await User.findOne({ _id: req.body.givenBy, isActive: { $ne: false }, role: { $in: giverRoles(req.user) } }).select('name role').lean() : null;
+  if (!giver) return fail(res, 400, 'Choose who gave you this task.');
+  const made = await DailyTask.create({
+    ...task, selfAdded: true, assignee: req.user._id, assigneeName: req.user.name, assigneeRole: req.user.role, givenBy: giver._id, givenByName: giver.name, givenByRole: giver.role,
+    log: [{ at: new Date(), byName: req.user.name, text: `Added by ${req.user.name} themself: given by ${giver.name}` }],
+  });
+  changed(req, req.user._id, giver._id);
+  res.status(201).json({ success: true, message: `Task added. ${giver.name} and the Manager can see it.`, task: view(made, req.user) });
+});
+
 // @route POST /api/daily/tasks   { title, details, who, urgent, dueAt, assignees: [id] }   One task per person.
 const give = asyncHandler(async (req, res) => {
   if (!canGive(req.user)) return fail(res, 403, 'Only the Admin, the Manager or the Doctor gives tasks.');
-  const title = clean(req.body.title, 200); const dueAt = readDue(req.body.dueAt);
-  if (title.length < 3) return fail(res, 400, 'Write what has to be done.');
-  if (!dueAt) return fail(res, 400, 'Give the date and time by when it has to be done.');
-  if (dueAt <= new Date()) return fail(res, 400, 'The deadline must be a time that has not passed yet.');
+  const task = readTask(req.body);
+  if (task.problem) return fail(res, 400, task.problem);
   const ids = [...new Set((Array.isArray(req.body.assignees) ? req.body.assignees : []).map(String))].filter((id) => mongoose.isValidObjectId(id) && id !== String(req.user._id)).slice(0, 50);
   const people = ids.length ? await User.find({ _id: { $in: ids }, isActive: { $ne: false }, role: { $in: givableRoles(req.user) } }).select('name role').lean() : [];
   if (!people.length || people.length !== ids.length) return fail(res, 400, 'Choose who has to do it.');
   const now = new Date();
   const made = await DailyTask.insertMany(people.map((p) => ({
-    title, details: clean(req.body.details, 2000), who: clean(req.body.who, 120), urgent: Boolean(req.body.urgent), dueAt,
+    ...task,
     assignee: p._id, assigneeName: p.name, assigneeRole: p.role, givenBy: req.user._id, givenByName: req.user.name, givenByRole: req.user.role,
     log: [{ at: now, byName: req.user.name, text: `Given to ${p.name}` }],
   })));
@@ -96,6 +132,10 @@ const step = asyncHandler(async (req, res) => {
       if (last && !last.redoneAt) { last.redoneAt = now; task.markModified('returns'); }
       write(`Done${note ? `: ${note}` : ''}${files.length ? ` (${files.length} ${files.length === 1 ? 'file' : 'files'} as proof)` : ''}`); message = `Done. ${task.givenByName} will check it.`;
     }
+  } else if (req.params.step === 'cancel' && canRemoveOwn(task, req.user)) {
+    // The person takes back a task they added themself, with the reason; it stays in the list as cancelled.
+    if (note.length < 3) return fail(res, 400, 'Write why you are removing this task.');
+    Object.assign(task, { status: 'cancelled', cancelledAt: now, cancelReason: note.slice(0, 500) }); write(`Removed by ${req.user.name}: ${note}`); message = 'Task removed.';
   } else {
     if (!canCheck(task, req.user)) return fail(res, 403, 'Only whoever gave the task, the Admin or the Manager can do this.');
     if (req.params.step === 'verify') {
@@ -148,4 +188,7 @@ const returnFromReport = async (req, entries) => {
   }
 };
 
-module.exports = { canGive, mine, list, give, step, view, verifyFromReport, returnFromReport };
+// How many finished tasks wait for this person's check (the number on the Tasks tab).
+const toCheckCount = (user) => DailyTask.countDocuments({ status: 'done', assignee: { $ne: user._id }, ...(isAdminLike(user) ? {} : { givenBy: user._id }) });
+
+module.exports = { canGive, mine, list, give, addOwn, step, view, takesTasks, giverRoles, toCheckCount, verifyFromReport, returnFromReport };

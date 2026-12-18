@@ -137,6 +137,8 @@ const taskSchema = new Schema({
   givenBy: ref('User', { required: true }),
   givenByName: text(100),
   givenByRole: text(40),
+  // The person wrote the task down themself (it was given by word of mouth) and named who gave it.
+  selfAdded: { type: Boolean, default: false },
   dueAt: { type: Date, required: true },
   // open -> started -> done (waiting for the check) -> verified; sent back = open again with the reason; cancelled.
   status: { type: String, enum: ['open', 'started', 'done', 'verified', 'cancelled'], default: 'open', index: true },

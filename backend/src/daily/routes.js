@@ -26,6 +26,7 @@ router.get('/reports/:id', c.getReport);
 router.get('/tasks/mine', t.mine);
 router.get('/tasks', t.list);
 router.post('/tasks', t.give);
+router.post('/tasks/own', t.addOwn);
 router.post('/tasks/:id/:step', proofFiles, t.step);
 
 // Green and Red Flags (each request checks who may do it)

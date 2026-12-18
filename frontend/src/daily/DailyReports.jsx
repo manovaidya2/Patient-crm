@@ -378,7 +378,7 @@ export default function DailyReports() {
       {/* The list has the page's heading and tabs; an open person is shown alone, as a page of its own. */}
       {!person && <PageHeader icon={FileCheck2} title="Daily reports" subtitle={boss ? 'Who did what, when and for whom. Open a person to check their report.' : 'Who did what, when and for whom.'}
         actions={tab === 'people' && data ? <DayPicker day={data.day} today={data.today} onChange={(d) => { setDay(d === data.today ? '' : d); setFilter(''); }} /> : null} />}
-      {!person && <Tabs label="Daily reports" value={tab} onChange={setTab} tabs={[...(senior ? [['overview', 'Overview', 0]] : []), ['people', 'People', boss ? s?.waiting || 0 : 0], ['sheet', 'Count sheet', 0], ['tasks', 'Tasks', 0], ['flags', 'Flags', 0], ...(boss ? [['setup', 'Setup', 0]] : [])]} />}
+      {!person && <Tabs label="Daily reports" value={tab} onChange={setTab} tabs={[...(senior ? [['overview', 'Overview', 0]] : []), ['people', 'People', boss ? s?.waiting || 0 : 0], ['sheet', 'Count sheet', 0], ['tasks', 'Tasks', s?.tasksToCheck || 0], ['flags', 'Flags', 0], ...(boss ? [['setup', 'Setup', 0]] : [])]} />}
 
       {person && <PersonDay key={person.id} personId={person.id} day={person.day} setDay={setPersonDay} user={user} onBack={close} onChanged={load} showToast={showToast} />}
       {!person && tab === 'overview' && <Overview role={user?.role} onPerson={open} showToast={showToast} />}

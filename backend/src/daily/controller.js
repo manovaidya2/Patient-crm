@@ -209,7 +209,7 @@ const team = asyncHandler(async (req, res) => {
   if (!day) return fail(res, 400, 'A day that has not come yet cannot be opened.');
   const now = new Date();
   if (day === dayOf(now)) await S.runDue(now);
-  const [settings, people, reports, leaves, start] = await Promise.all([S.loadSettings(), S.reporters(), DailyReport.find({ day, slot: { $ne: 'close' } }).select('-numbers.items -pending.list -revisions').lean(), DailyLeave.find({ day }).lean(), S.startDay()]);
+  const [settings, people, reports, leaves, start, tasksToCheck] = await Promise.all([S.loadSettings(), S.reporters(), DailyReport.find({ day, slot: { $ne: 'close' } }).select('-numbers.items -pending.list -revisions').lean(), DailyLeave.find({ day }).lean(), S.startDay(), T.toCheckCount(req.user).catch(() => 0)]);
   const off = S.isOff(day, settings);
   const map = new Map(reports.map((r) => [`${r.user}|${r.slot}`, r]));
   const away = new Map(leaves.map((l) => [String(l.user), l]));
@@ -231,7 +231,7 @@ const team = asyncHandler(async (req, res) => {
     success: true, day, today: dayOf(now), off, weekday: weekdayOf(day),
     slots: settings.slots.map((s) => ({ ...s, passed: atIst(day, s.time) <= now })), eod: settings.eod,
     can: { check: isBoss(req.user), overview: isSenior(req.user) },
-    summary: { people: rows.length, waiting: count('waiting'), verified: count('verified'), returned: count('returned'), notSent: count('not_sent'), due: count('due'), leave: count('leave'), late: rows.filter((r) => r.eod.report?.late).length },
+    summary: { people: rows.length, waiting: count('waiting'), verified: count('verified'), returned: count('returned'), notSent: count('not_sent'), due: count('due'), leave: count('leave'), late: rows.filter((r) => r.eod.report?.late).length, tasksToCheck },
     roles: REPORTING_ROLES.map((role) => ({ role, label: ROLE_LABELS[role] || role, people: rows.filter((r) => r.role === role) })).filter((g) => g.people.length),
   });
 });
