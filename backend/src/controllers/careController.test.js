@@ -550,3 +550,46 @@ test('calendar: only the sessions given to that PCC (a reassigned one shows on t
   assert.equal(filter.$or, undefined, 'not the sessions they only own');
   assert.equal(res.body.days.length, 31);
 });
+
+test('a query follow-up made from a patient query is linked to it; made, done and closed are written on the query', async () => {
+  const C = require('../utils/careSchedule');
+  const patient = { _id: id(), patientName: 'Aarav', patientCode: 'A-1', assignedDoctor: pcc._id, currentStage: 1, stages: [{ number: 1, carePlan: { parts: [{ startDate: '2026-11-20', offsetDays: 0, days: 180 }] } }] };
+  const adviceId = id();
+  let query = { _id: adviceId, stage: 1, query: 'Can he eat non-veg?', resolvedAt: null };
+  const entry = new AdviceRequest({ _id: adviceId, patient: patient._id, query: 'Can he eat non-veg?', requestedBy: pcc._id, requestedByName: pcc.name });
+  mock.method(entry, 'save', async () => entry);
+  mock.method(require('../models/Patient'), 'findById', () => chain(patient));
+  mock.method(CareSession, 'find', () => chain([]));
+  mock.method(CareSession.prototype, 'save', async function save() { return this; });
+  mock.method(AdviceRequest, 'findOne', (filter) => chain(String(filter.patient) === String(patient._id) ? query : null));
+  mock.method(AdviceRequest, 'findById', async () => entry);
+  const day = C.dayOf(notWednesday(2));
+  const make = (body) => call(c.createQuery, { params: { patientId: String(patient._id) }, body: { topic: 'advice', note: "Is the doctor's answer being followed?", dueDate: day, advice: String(adviceId), ...body }, user: pcc });
+  // No phase sent: the query's phase. Linked to the query, and the query's timeline says when.
+  const made = await make({});
+  assert.equal(made.error, null);
+  const qf = made.body.session;
+  assert.deepEqual([qf.code, qf.phase, String(qf.query.advice)], ['QF-01', 1, String(adviceId)]);
+  assert.match(qf.log[0].text, /^Query follow-up made \(from the patient query\)/);
+  const set = entry.timeline.at(-1);
+  assert.equal(set.action, 'Query follow-up set');
+  assert.match(set.details, /^QF-01 on \d{2} [A-Z][a-z]{2} \d{4} — Is the doctor's answer being followed\?$/);
+  // The query timeline kept what it had before (raised) under the new step.
+  assert.equal(entry.timeline[0].action, 'Query raised');
+  // Another patient's query, or a solved one, is refused.
+  mock.method(AdviceRequest, 'findOne', () => chain(null));
+  assert.equal((await make({})).error.statusCode, 404);
+  query = { ...query, resolvedAt: new Date() };
+  mock.method(AdviceRequest, 'findOne', () => chain(query));
+  assert.match((await make({})).error.message, /already solved/);
+  // Done on the call: written on the query too.
+  const doc = aSession({ kind: 'query', seq: 1, code: 'QF-01', title: 'Query Follow-up 01', day: 25, query: { topic: 'advice', topicLabel: 'Query / advice being followed', note: 'Check', advice: adviceId, byName: pcc.name } });
+  const done = await call(c.confirmQuery, { params: { id: String(doc._id) }, body: { result: 'partly', note: 'Gives non-veg once a week now' }, user: pcc });
+  assert.equal(done.error, null);
+  assert.deepEqual([entry.timeline.at(-1).action, entry.timeline.at(-1).details], ['Query follow-up done', 'QF-01: Partly — Gives non-veg once a week now']);
+  // A QF of no query writes nowhere.
+  const before = entry.timeline.length;
+  const plain = aSession({ kind: 'query', seq: 2, code: 'QF-02', title: 'Query Follow-up 02', day: 26, query: { topic: 'other', topicLabel: 'Other', note: 'Check', byName: pcc.name } });
+  await call(c.confirmQuery, { params: { id: String(plain._id) }, body: { result: 'yes' }, user: pcc });
+  assert.equal(entry.timeline.length, before);
+});

@@ -12,7 +12,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { KIND_STYLE, STATE_STYLE, fmtAt, fmtDay, fmtTime } from '../../components/care/careUi.js';
 
 const VIEWS = [
-  ['work', 'My work'], ['alert', 'Red alert'], ['overdue', 'Overdue'], ['today', 'Today'], ['needs_time', 'Set call time'], ['leave', 'PCC on leave'], ['requests', 'Reassign requests'],
+  ['work', 'My work'], ['alert', 'Red alert'], ['overdue', 'Overdue'], ['today', 'Today'], ['needs_time', 'Set call time'], ['leave', 'PCC on leave'], ['requests', 'Session reassign requests'],
   ['upcoming', 'Upcoming'], ['done', 'Done'], ['closed', 'Closed'],
 ];
 const KINDS = [['', 'All'], ['foundation', 'Foundation'], ['followup', 'Follow-ups'], ['family', 'Family sessions'], ['tracker', 'Trackers'], ['query', 'Query follow-ups']];
@@ -68,7 +68,7 @@ function SessionRow({ s, onOpen, onQuery, onSetTime, onWhatsapp }) {
           ? <button type="button" onClick={setTime} className={`rounded-full px-2.5 py-0.5 text-[11.5px] font-bold ring-1 ring-[#7A4A06]/30 hover:ring-[#7A4A06] ${STATE_STYLE[s.state] || ''}`}>{s.stateLabel}</button>
           : <span className={`rounded-full px-2.5 py-0.5 text-[11.5px] font-bold ${STATE_STYLE[s.state] || ''}`}>{s.stateLabel}</span>}
         {s.hasDraft && <span className="rounded-full bg-[#E6EEF8] px-2 py-0.5 text-[10.5px] font-bold text-[#24476F]">Draft</span>}
-        {s.reassignAsked && <span className="rounded-full bg-[#EEF3FB] px-2 py-0.5 text-[10.5px] font-bold text-[#24476F]" title={s.reassignRequest?.reason}>Reassign asked</span>}
+        {s.reassignAsked && <span className="rounded-full bg-[#EEF3FB] px-2 py-0.5 text-[10.5px] font-bold text-[#24476F]" title={s.reassignRequest?.reason}>Session reassign request</span>}
         {onQuery && delayed && <button type="button" onClick={(e) => { e.stopPropagation(); onQuery(s.id); }} title="Ask the PCC about this delayed session (Team Chat)" className="inline-flex items-center gap-1 rounded-full border border-[#B4232F]/40 bg-white px-2 py-0.5 text-[11px] font-bold text-[#8A1C25] hover:bg-[#FDF0F0]"><MessageCirclePlus size={12} />Raise query</button>}
       </span>
     </div>

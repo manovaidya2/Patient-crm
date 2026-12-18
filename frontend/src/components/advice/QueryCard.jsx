@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlarmClock, CheckCircle2, ChevronDown, PhoneCall, RotateCcw, Send } from 'lucide-react';
+import { AlarmClock, CalendarClock, CheckCircle2, ChevronDown, PhoneCall, RotateCcw, Send } from 'lucide-react';
 import api from '../../api/axios.js';
 import Badge from '../ui/Badge.jsx';
 import Button from '../ui/Button.jsx';
@@ -17,11 +17,21 @@ const pad = (n) => String(n).padStart(2, '0');
 const localInput = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const inHours = (h) => localInput(new Date(Date.now() + h * 3600 * 1000));
 const waited = waitedFor;
+// The next working day (the clinic is closed on Wednesday) as YYYY-MM-DD, for a Query Follow-up's day.
+const nextWorkingDay = () => { const d = new Date(Date.now() + 24 * 3600 * 1000); if (d.getDay() === 3) d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const dayText = (day) => (day ? new Date(`${day}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : '');
+const timeText = (at) => (at ? new Date(at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) : '');
+// One Query Follow-up (QF) of the query: when it is, or how it ended.
+const qfState = (q) => (['pending', 'scheduled'].includes(q.status)
+  ? { text: `Due ${dayText(q.targetDate)}${q.callAt ? `, ${timeText(q.callAt)}` : ''}`, tone: new Date(`${q.targetDate}T23:59:59`) < new Date() ? 'danger' : 'purple' }
+  : q.status === 'completed' ? { text: `Done · ${q.result || 'confirmed'}`, tone: 'green' } : { text: `Closed${q.closedReason ? ` · ${q.closedReason}` : ''}`, tone: 'default' });
 const chip = (active) => `rounded-full border px-3 py-1.5 text-xs font-semibold ${active ? 'border-sage bg-sage text-white' : 'border-cardline bg-white text-charcoal/75 hover:border-sage/50'}`;
 
 function ActionModal({ kind, row, onClose, onDone }) {
   const [form, setForm] = useState(() => ({
     via: 'whatsapp', note: '', followUpAt: inHours(24), outcome: '', nextAt: inHours(3), solve: true, solveNote: '', query: '', isUrgent: false,
+    // Query Follow-up: its day, an optional call time, and what to confirm on the call.
+    qfDay: nextWorkingDay(), qfTime: '', qfNote: kind === 'qf' ? "Is the doctor's answer being followed? Ask the parents how the child is now." : '',
   }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -38,12 +48,15 @@ function ActionModal({ kind, row, onClose, onDone }) {
       if (kind === 'followup') res = await api.post(`/advice/${row.id}/follow-up`, { outcome: form.outcome, note: form.note, nextAt: needsNext || (form.outcome === 'not_satisfied' && form.nextAt) ? at(form.nextAt) : '', solve: form.outcome === 'satisfied' && form.solve, solveNote: form.solveNote });
       if (kind === 'solve') res = await api.post(`/advice/${row.id}/resolve`, { note: form.note });
       if (kind === 'again') res = await api.post(`/advice/${row.id}/ask-again`, { query: form.query, isUrgent: form.isUrgent });
+      // A Query Follow-up (QF) in the Care Schedule, linked to this query: no query comes back, so the list reloads.
+      if (kind === 'qf') await api.post(`/care/patients/${row.patientId}/query`, { advice: row.id, phase: row.stage || undefined, topic: 'advice', note: form.qfNote, ...(form.qfTime ? { callAt: new Date(`${form.qfDay}T${form.qfTime}`).toISOString() } : { dueDate: form.qfDay }) });
       onDone(res?.data?.advice);
     } catch (err) {
       setError(err.response?.data?.message || 'Could not save');
     } finally { setBusy(false); }
   };
-  const title = { alarm: "Ring the doctor's alarm", sent: 'Sent to the patient', followup: 'Follow-up with the patient', solve: 'Mark the query solved', again: 'Ask the doctor again' }[kind];
+  const title = { alarm: "Ring the doctor's alarm", sent: 'Sent to the patient', followup: 'Follow-up with the patient', solve: 'Mark the query solved', again: 'Ask the doctor again', qf: 'Query follow-up' }[kind];
+  const qfWednesday = kind === 'qf' && form.qfDay && new Date(`${form.qfDay}T00:00:00`).getDay() === 3;
   return (
     <Modal open onClose={onClose} title={title} className="max-w-lg">
       <form onSubmit={submit} className="space-y-3.5">
@@ -75,9 +88,18 @@ function ActionModal({ kind, row, onClose, onDone }) {
           <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-[#B42318]" checked={form.isUrgent} onChange={(e) => set({ isUrgent: e.target.checked })} /><span className="font-semibold text-[#B42318]">Mark as emergency</span></label>
           <p className="text-xs text-charcoal/55">The earlier question, answer and follow-ups stay on this query.</p>
         </>}
+        {kind === 'qf' && <>
+          <p className="text-sm text-charcoal/70">A Query Follow-up (QF) is made in the Care Schedule for this patient. It shows on this query and in Query Follow-ups; what the parents say on the call is written here too.</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FieldLabel label="Day" required><input type="date" className={poInput} value={form.qfDay} min={localInput(new Date()).slice(0, 10)} onChange={(e) => set({ qfDay: e.target.value })} required /></FieldLabel>
+            <FieldLabel label="Call time (optional)"><input type="time" className={poInput} value={form.qfTime} onChange={(e) => set({ qfTime: e.target.value })} /></FieldLabel>
+          </div>
+          {qfWednesday && <p className="text-xs font-semibold text-[#9F1D1D]">The clinic is closed on Wednesday. Choose another day.</p>}
+          <FieldLabel label="What to confirm on the call" required><textarea className={poInput} rows={3} value={form.qfNote} onChange={(e) => set({ qfNote: e.target.value })} /></FieldLabel>
+        </>}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant={kind === 'alarm' ? 'danger' : 'primary'} disabled={busy || (kind === 'followup' && !form.outcome) || (kind === 'again' && !form.query.trim())}>{busy ? 'Saving...' : kind === 'alarm' ? 'Ring alarm' : 'Save'}</Button>
+          <Button type="submit" variant={kind === 'alarm' ? 'danger' : 'primary'} disabled={busy || (kind === 'followup' && !form.outcome) || (kind === 'again' && !form.query.trim()) || (kind === 'qf' && (!form.qfDay || qfWednesday || form.qfNote.trim().length < 3))}>{busy ? 'Saving...' : kind === 'alarm' ? 'Ring alarm' : kind === 'qf' ? 'Make query follow-up' : 'Save'}</Button>
         </div>
       </form>
     </Modal>
@@ -95,19 +117,24 @@ export default function QueryCard({ row, number = 0, canAct = false, showPatient
   const asked = (row.rounds?.length || 0) + 1;
   const firstQuestion = row.rounds?.[0]?.query || row.query;
   const lastAnswer = row.advice || (row.adviceVoice?.url ? 'Voice answer' : '');
+  // Its Query Follow-ups: the next one still to do shows on the card's head.
+  const qfs = row.queryFollowUps || [];
+  const nextQf = qfs.find((q) => ['pending', 'scheduled'].includes(q.status));
   const accent = row.progress === 'solved' ? 'border-l-[#1F6B41]' : row.progress === 'with_doctor' ? (row.isUrgent ? 'border-l-[#B42318]' : 'border-l-[#D9A441]') : 'border-l-[#F97316]';
   return (
     <div id={`query-${row.id}`} className={`rounded-xl border border-l-4 border-cardline ${accent} ${highlight ? 'ring-2 ring-[#F97316]' : ''} ${row.isUrgent && row.progress === 'with_doctor' ? 'bg-[#B42318]/5' : 'bg-offwhite-100'}`}>
       <div className="flex flex-col gap-2 p-3.5 sm:flex-row sm:items-start sm:justify-between sm:p-4">
         <button type="button" onClick={() => setExpanded((v) => !v)} className="min-w-0 flex-1 text-left" aria-expanded={expanded}>
           <div className="flex flex-wrap items-center gap-2">
-            {number > 0 && <span className="rounded-md bg-charcoal px-2 py-0.5 text-xs font-extrabold text-white">Query {number}</span>}
+            {row.ref ? <span className="rounded-md bg-charcoal px-2 py-0.5 text-xs font-extrabold tabular-nums tracking-wide text-white" title="Query ID">{row.ref}</span>
+              : number > 0 && <span className="rounded-md bg-charcoal px-2 py-0.5 text-xs font-extrabold text-white">Query {number}</span>}
             {showPatient && <span className="font-display text-base font-bold text-charcoal">{row.patientName || 'Patient'}</span>}
             {showPatient && row.patientCode && <Badge tone="default">{row.patientCode}</Badge>}
             <Badge tone="teal">Phase {row.stage || '-'}</Badge>
             {row.isUrgent && row.progress !== 'solved' && <Badge tone="danger">Emergency</Badge>}
             <Badge tone={tone}>{label}</Badge>
             {asked > 1 && <Badge tone="default">Asked {asked} times</Badge>}
+            {nextQf && <Badge tone={qfState(nextQf).tone}><CalendarClock size={11} className="mr-0.5 inline" />{nextQf.code} · {qfState(nextQf).text}</Badge>}
             <ChevronDown size={15} className={`text-charcoal/45 transition-transform ${expanded ? 'rotate-180' : ''}`} />
           </div>
           <p className="mt-1 text-xs text-charcoal/50">Raised by {row.requestedByName || 'PCC'} on {formatDateTime(row.rounds?.[0]?.askedAt || row.askedAt || row.createdAt)}{row.resolvedAt ? ` · solved ${formatDateTime(row.resolvedAt)}` : ''}</p>
@@ -124,6 +151,7 @@ export default function QueryCard({ row, number = 0, canAct = false, showPatient
             {row.progress === 'follow_up' && <Button size="sm" variant={lastFollowUp?.outcome === 'satisfied' ? 'outline' : 'orange'} onClick={() => setAction('followup')}><PhoneCall size={13} />Add follow-up</Button>}
             {row.progress === 'follow_up' && lastFollowUp?.outcome === 'satisfied' && <Button size="sm" onClick={() => setAction('solve')}><CheckCircle2 size={13} />Mark solved</Button>}
             {['to_send', 'follow_up'].includes(row.progress) && <Button size="sm" variant="outline" onClick={() => setAction('again')}><RotateCcw size={13} />Ask doctor again</Button>}
+            {row.patientId && <Button size="sm" variant="outline" onClick={() => setAction('qf')}><CalendarClock size={13} />Query follow-up</Button>}
           </div>
         )}
         {(!canAct || !isOpen) && showPatient && row.patientId && <Link to={`/admin/patients/${row.patientId}`} className="shrink-0"><Button size="sm" variant="ghost">Patient</Button></Link>}
@@ -137,6 +165,24 @@ export default function QueryCard({ row, number = 0, canAct = false, showPatient
           {isOpen && row.progress === 'follow_up' && !row.nextFollowUpAt && lastFollowUp?.outcome === 'not_satisfied' && <p className="rounded-lg bg-[#FDE2E1] px-3 py-2 text-xs font-semibold text-[#9F1D1D]">Patient not satisfied: ask the doctor again, or add the next follow-up.</p>}
           {isOpen && row.progress === 'follow_up' && lastFollowUp?.outcome === 'satisfied' && <p className="rounded-lg bg-[#EEF7F1] px-3 py-2 text-xs font-semibold text-[#1F6B41]">Patient satisfied: mark the query solved.</p>}
           {row.resolvedAt && <p className="rounded-lg bg-[#EEF7F1] px-3 py-2 text-xs text-[#1F6B41]"><b>Solved</b> · {formatDateTime(row.resolvedAt)}{row.resolvedByName ? ` · ${row.resolvedByName}` : ''}{row.resolvedNote ? ` · ${row.resolvedNote}` : ''}</p>}
+          {qfs.length > 0 && (
+            <div className="rounded-lg border border-[#C02669]/20 bg-[#FFF8FB] px-3 py-2">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-[#8A1C4F]">Query follow-ups</p>
+              <ul className="mt-1 space-y-1">
+                {qfs.map((q) => {
+                  const st = qfState(q);
+                  return (
+                    <li key={q.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                      <Link to={`/admin/care-schedule/session/${q.id}`} className="font-mono font-bold text-[#1F5F4A] underline">{q.code}</Link>
+                      <Badge tone={st.tone}>{st.text}</Badge>
+                      {q.assigneeName && <span className="text-charcoal/55">{q.assigneeName}</span>}
+                      <span className="w-full text-charcoal/70">{q.status === 'completed' && q.resultNote ? q.resultNote : q.note}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
           <QueryTimeline timeline={row.timeline} />
         </div>
       )}

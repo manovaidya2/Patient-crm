@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { VoiceAdvice } from '../../components/advice/adviceParts.jsx';
+import QueryCard from '../../components/advice/QueryCard.jsx';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  AlarmClock, AlertTriangle, Bell, CalendarClock, Camera, FileText, NotebookPen, Upload, CheckCircle2, ClipboardList, History, Link2, Phone, Loader2, PhoneCall, PhoneOff, RotateCcw, Save, Smartphone, Stethoscope,
+  AlertTriangle, Bell, CalendarClock, Camera, FileText, NotebookPen, Upload, CheckCircle2, ClipboardList, History, Link2, Phone, Loader2, PhoneCall, PhoneOff, RotateCcw, Save, Smartphone, Stethoscope,
   UserRoundCog, UserX, X, XCircle, ClipboardCheck, MessageSquarePlus,
 } from 'lucide-react';
 import api from '../../api/axios.js';
@@ -31,16 +31,16 @@ const SERVER_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
 const fileUrl = (url) => (/^https?:/.test(url || '') ? url : `${SERVER_BASE}${url}`);
 const TABS = [
   ['form', 'Form', ClipboardList], ['notes', 'Handwritten notes', NotebookPen], ['calls', 'Call details', Phone], ['advice', 'Doctor advice', Stethoscope],
-  ['reminders', 'Reminders', Bell], ['reschedule', 'Reschedule', CalendarClock], ['history', 'History', History],
+  ['reminders', 'Reminders', Bell], ['reschedule', 'Reschedule', CalendarClock], ['reassign', 'Session reassign request', UserRoundCog], ['history', 'History', History],
 ];
 // A development tracker has no form and no call time: its own tab instead (upload the filled tracker with a note).
 const TRACKER_TABS = [['tracker', 'Tracker', ClipboardCheck], ...TABS.filter(([key]) => !['form', 'reschedule'].includes(key))];
 // FCF-08 (the doctor's additional component, only when the doctor recommended one): no form, only the calls and the
 // upload (with a note) that completes it. It uses the tracker's upload panel.
 const DOCTOR_DAY = 'FCF-08';
-const DOCTOR_DAY_TABS = [['tracker', 'Upload', Upload], ...TABS.filter(([key]) => ['calls', 'reschedule', 'history'].includes(key))];
+const DOCTOR_DAY_TABS = [['tracker', 'Upload', Upload], ...TABS.filter(([key]) => ['calls', 'reschedule', 'reassign', 'history'].includes(key))];
 // Query follow-up (made by hand by the PCC): only the call and the confirmation (yes / partly / no + details).
-const QUERY_TABS = [['confirm', 'Confirmation', CheckCircle2], ...TABS.filter(([key]) => ['calls', 'reschedule', 'history'].includes(key))];
+const QUERY_TABS = [['confirm', 'Confirmation', CheckCircle2], ...TABS.filter(([key]) => ['calls', 'reschedule', 'reassign', 'history'].includes(key))];
 const TRACKER_MAX_FILES = 20;
 const TRACKER_TYPES = /^(image\/|application\/pdf$)/;
 const input = 'mt-1 w-full rounded-lg border border-cardline bg-white px-2.5 py-1.5 text-[13px] outline-none focus:border-sage';
@@ -165,7 +165,7 @@ export default function CareSessionPage() {
     return true;
   };
   const loadAdvice = useCallback(async () => {
-    try { const { data: res } = await api.get(`/care/sessions/${id}/advice`, { skipCache: true }); setAdvice(res.advice || []); } catch (e) { setError(errorText(e)); }
+    try { const { data: res } = await api.get(`/care/sessions/${id}/advice`, { skipCache: true }); setAdvice(res.queries || []); } catch (e) { setError(errorText(e)); }
   }, [id]);
   useEffect(() => { if (tab === 'advice' && advice === null) loadAdvice(); }, [tab, advice, loadAdvice]);
   // Who a session can be given to (PCCs, counsellors, doctor, manager), with their leave that day: loaded with the page.
@@ -229,11 +229,6 @@ export default function CareSessionPage() {
     if (!chosen.length) { setError('Tick the calls to save'); top(); return; }
     const res = await run(() => api.post(`/care/sessions/${id}/attempt`, { phoneCallIds: chosen, note: fields.phoneNote || '' }), `${chosen.length} call${chosen.length > 1 ? 's' : ''} saved — from the phone`);
     if (res) fetchCalls();
-  };
-  // The doctor has not answered a query yet: ring the doctor's alarm (it rings on the doctor's screen until answered).
-  const ringDoctor = async (adviceId) => {
-    const res = await run(() => api.post(`/advice/${adviceId}/alarm`, { note: fields.ringNote || '' }), "The doctor's alarm is ringing — it keeps ringing until the doctor answers");
-    if (res) loadAdvice();
   };
   // Development tracker: photos from the camera (one page at a time, as many as needed) and / or files are collected
   // here; "Upload & complete" sends them with the note, which completes the tracker and adds them to the Records Room PDF.
@@ -309,11 +304,11 @@ export default function CareSessionPage() {
           </div>
         )}
         {s.reassignAsked && (
-          <p className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-[#EEF3FB] px-3 py-1.5 text-[12.5px] font-semibold text-[#24476F]"><UserRoundCog size={14} />{data.canManage ? `Reassign requested by ${s.reassignRequest.byName}: ${s.reassignRequest.reason}${s.reassignRequest.suggestedName ? ` (suggested: ${s.reassignRequest.suggestedName})` : ''}` : `Reassign request sent — waiting for the Manager (${fmtAt(s.reassignRequest.at)})`}
-            {data.canManage && <button type="button" onClick={() => setTab('calls')} className="font-bold underline">Answer it</button>}
+          <p className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-[#EEF3FB] px-3 py-1.5 text-[12.5px] font-semibold text-[#24476F]"><UserRoundCog size={14} />{data.canManage ? `Session reassign request by ${s.reassignRequest.byName}: ${s.reassignRequest.reason}${s.reassignRequest.suggestedName ? ` (suggested: ${s.reassignRequest.suggestedName})` : ''}` : `Session reassign request sent — waiting for the Manager (${fmtAt(s.reassignRequest.at)})`}
+            {data.canManage && <button type="button" onClick={() => setTab('reassign')} className="font-bold underline">Answer it</button>}
           </p>
         )}
-        {s.leave && <p className="mt-2 flex items-center gap-2 rounded-lg bg-[#FFF7E8] px-3 py-1.5 text-[12.5px] font-semibold text-[#7A4A06]"><UserX size={14} />{s.leave.text}{data.canManage ? ' — give it to someone else with Reassign in Call details' : ' — the Manager will assign it to someone else'}</p>}
+        {s.leave && <p className="mt-2 flex items-center gap-2 rounded-lg bg-[#FFF7E8] px-3 py-1.5 text-[12.5px] font-semibold text-[#7A4A06]"><UserX size={14} />{s.leave.text}{data.canManage ? ' — give it to someone else in the Session reassign request tab' : ' — the Manager will assign it to someone else'}</p>}
         {s.state === 'alert' && <p className="mt-2 flex items-center gap-2 rounded-lg bg-[#FDECEC] px-3 py-1.5 text-[12.5px] font-bold text-[#8A1C25]"><AlertTriangle size={14} />Rescheduled twice already — now {isDoctorDay ? 'upload and complete it' : isQuery ? 'confirm it (Confirmation)' : 'fill the Form and complete it'}, or Close it above (with the reason).</p>}
         {s.status === 'completed' && <p className="mt-2 text-[12.5px] font-semibold text-[#1F4F3D]">Done by {s.completedByName} · {fmtAt(s.completedAt)}{s.final ? ` · ${s.final}` : ''}</p>}
         {['missed', 'cancelled'].includes(s.status) && (
@@ -337,7 +332,7 @@ export default function CareSessionPage() {
 
       <div className="sticky top-0 z-10 -mx-1 flex gap-1.5 overflow-x-auto border-b border-cardline bg-offwhite-100/95 px-1 backdrop-blur">
         {tabs.map(([key, label, Icon]) => {
-          const count = key === 'tracker' ? (s.tracker?.files || []).length : key === 'notes' ? (s.notes || []).length : key === 'reminders' ? openReminders : key === 'reschedule' ? s.reschedulesUsed : key === 'calls' ? (s.calls ?? s.attempts) : key === 'advice' ? (s.doctorRequests || []).length : 0;
+          const count = key === 'tracker' ? (s.tracker?.files || []).length : key === 'notes' ? (s.notes || []).length : key === 'reminders' ? openReminders : key === 'reschedule' ? s.reschedulesUsed : key === 'reassign' ? (s.reassignAsked ? 1 : 0) : key === 'calls' ? (s.calls ?? s.attempts) : key === 'advice' ? (s.doctorRequests || []).length : 0;
           return (
             <button key={key} type="button" onClick={() => setTab(key)} aria-pressed={shownTab === key} className={`my-1.5 flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-bold transition ${shownTab === key ? 'bg-[#1F5F4A] text-white shadow-sm' : 'text-charcoal/60 hover:bg-[#EEF3F0] hover:text-charcoal'}`}>
               <Icon size={15} />{label}{count > 0 && <span className={`rounded-full px-1.5 text-[11px] ${shownTab === key ? 'bg-white/25' : 'bg-charcoal/[0.08]'}`}>{count}</span>}
@@ -440,7 +435,7 @@ export default function CareSessionPage() {
           <div className="rounded-lg border border-[#C02669]/25 bg-[#FFF8FB] px-3 py-2 text-[13px]">
             <p className="text-[11px] font-bold uppercase text-[#8A1C4F]">To confirm · {s.query?.topicLabel || 'Other'}</p>
             <p className="mt-0.5 whitespace-pre-line font-semibold text-charcoal">{s.query?.note || '—'}</p>
-            <p className="mt-1 text-[11.5px] text-charcoal/55">Made by {s.query?.byName || '—'} · {fmtAt(s.query?.at)}{s.query?.fromSession ? <> · from <Link to={`/admin/care-schedule/session/${s.query.fromSession}`} className="font-bold text-[#1F5F4A] underline">{s.query.fromCode || 'session'}</Link></> : ''}</p>
+            <p className="mt-1 text-[11.5px] text-charcoal/55">Made by {s.query?.byName || '—'} · {fmtAt(s.query?.at)}{s.query?.fromSession ? <> · from <Link to={`/admin/care-schedule/session/${s.query.fromSession}`} className="font-bold text-[#1F5F4A] underline">{s.query.fromCode || 'session'}</Link></> : ''}{s.query?.advice ? <> · from the <Link to={`/admin/patient-queries?q=${s.query.advice}`} className="font-bold text-[#1F5F4A] underline">patient query</Link></> : ''}</p>
           </div>
           {s.status === 'completed' && s.confirmation ? (
             <div className={`rounded-lg border px-3 py-2 text-[13px] ${s.confirmation.result === 'yes' ? 'border-[#1F5F4A]/30 bg-[#F2F7F4]' : 'border-[#C2780C]/30 bg-[#FFF7E8]'}`}>
@@ -674,12 +669,19 @@ export default function CareSessionPage() {
               </ul>
             ) : <Empty>No call recorded yet.</Empty>}
           </Panel>
-          <Panel title={isOpen ? 'Reassign' : 'Reopen'}>
+        </div>
+      )}
+
+      {/* Session reassign request (user, 2026-12-18: its own tab): the PCC asks the Manager to give this session to someone
+          else; the Manager / Admin assigns or declines it. A closed session is reopened here too. */}
+      {shownTab === 'reassign' && (
+        <div className="space-y-3">
+          <Panel title={isOpen ? 'Session reassign request' : 'Reopen'}>
             {staffError && <p className="text-[12.5px] font-semibold text-[#8A1C25]">Staff list could not load: {staffError}</p>}
             {/* The PCC asks; the Manager / Admin assigns (the suggested person is chosen already) or declines. */}
             {isOpen && s.reassignRequest && (
               <div className={`rounded-lg border px-3 py-2 text-[12.5px] ${s.reassignAsked ? 'border-[#3B6EA8]/30 bg-[#F1F6FC]' : 'border-cardline bg-[#FAF8F2]'}`}>
-                <p className="font-bold text-charcoal">{s.reassignAsked ? 'Reassign request waiting' : s.reassignRequest.status === 'declined' ? 'Last reassign request: declined' : 'Last reassign request: assigned'}</p>
+                <p className="font-bold text-charcoal">{s.reassignAsked ? 'Session reassign request waiting' : s.reassignRequest.status === 'declined' ? 'Last session reassign request: declined' : 'Last session reassign request: assigned'}</p>
                 <p className="text-charcoal/75">{s.reassignRequest.reason}{s.reassignRequest.suggestedName ? ` — suggested: ${s.reassignRequest.suggestedName}` : ''}</p>
                 <p className="text-[11.5px] text-charcoal/50">{s.reassignRequest.byName} · {fmtAt(s.reassignRequest.at)}{s.reassignRequest.decidedAt ? ` · ${s.reassignRequest.decidedByName}: ${s.reassignRequest.note} (${fmtAt(s.reassignRequest.decidedAt)})` : ''}</p>
               </div>
@@ -688,13 +690,13 @@ export default function CareSessionPage() {
               <div className="grid gap-2 sm:grid-cols-[230px_1fr_auto] sm:items-end">
                 <label className="text-[12px] font-bold">Suggest who (optional)<select className={input} value={fields.suggestedUserId || ''} onChange={(e) => set('suggestedUserId', e.target.value)}><option value="">No suggestion</option>{staff.filter((u) => u.id !== s.assignee).map((u) => <option key={u.id} value={u.id} disabled={u.onLeave}>{u.name}{u.onLeave ? ' — on leave' : ''}</option>)}</select></label>
                 <label className="text-[12px] font-bold">Why <span className="text-[#B4232F]">*</span><input className={input} value={fields.requestReason || ''} placeholder="e.g. I am on leave that day / parent wants to talk to someone else" onChange={(e) => set('requestReason', e.target.value)} /></label>
-                <Button size="sm" disabled={busy} onClick={() => run(() => api.post(`/care/sessions/${id}/reassign-request`, { reason: fields.requestReason, suggestedUserId: fields.suggestedUserId || undefined }), 'Reassign request sent to the Manager')}><UserRoundCog size={14} className="mr-1 inline" />Request reassign</Button>
+                <Button size="sm" disabled={busy} onClick={() => run(() => api.post(`/care/sessions/${id}/reassign-request`, { reason: fields.requestReason, suggestedUserId: fields.suggestedUserId || undefined }), 'Session reassign request sent to the Manager')}><UserRoundCog size={14} className="mr-1 inline" />Send session reassign request</Button>
               </div>
             )}
             {isOpen && data.canManage && s.reassignAsked && (
               <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
                 <label className="text-[12px] font-bold">Decline — why it stays<input className={input} value={fields.declineNote || ''} onChange={(e) => set('declineNote', e.target.value)} /></label>
-                <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => api.post(`/care/sessions/${id}/reassign-request/decline`, { note: fields.declineNote }), 'Request declined')}>Decline</Button>
+                <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => api.post(`/care/sessions/${id}/reassign-request/decline`, { note: fields.declineNote }), 'Session reassign request declined')}>Decline</Button>
               </div>
             )}
             {isOpen && data.canManage && (
@@ -711,7 +713,7 @@ export default function CareSessionPage() {
               </div>
             )}
             {!data.canManage && !isOpen && <Empty>The Admin / Manager can reopen a closed session.</Empty>}
-            {!data.canManage && isOpen && s.reassignAsked && <Empty>The request is with the Manager — they will assign it to someone else or decline it with a note.</Empty>}
+            {!data.canManage && isOpen && s.reassignAsked && <Empty>The session reassign request is with the Manager — they will assign it to someone else or decline it with a note.</Empty>}
           </Panel>
         </div>
       )}
@@ -730,34 +732,14 @@ export default function CareSessionPage() {
             </Panel>
           )}
           <Panel title="This patient's doctor advice" action={<Link to="/admin/patient-queries" className="text-[12px] font-bold text-[#1F5F4A] underline">Patient Queries</Link>}>
+            {/* Each query whole (as on Patient Queries): its Query ID, the doctor's answer (written and / or voice), its
+                Query Follow-ups, and the next step on the same query - send it, follow up, ask the doctor again. */}
             {advice === null ? <Empty>Loading...</Empty> : advice.length ? (
-              <ul className="space-y-2">
-                {advice.map((a) => (
-                  <li key={a.id} className={`rounded-lg border px-3 py-2 text-[13px] ${a.fromThisSession ? 'border-[#1F5F4A]/40 bg-[#F6FAF7]' : 'border-cardline'}`}>
-                    <p className="flex flex-wrap items-center gap-2">
-                      {a.urgent && <span className="rounded bg-[#B4232F] px-1.5 text-[10.5px] font-bold text-white">URGENT</span>}
-                      {a.fromThisSession && <span className="rounded bg-[#EEF3F0] px-1.5 text-[10.5px] font-bold text-[#1F4F3D]">this session</span>}
-                      <span className="text-[11.5px] text-charcoal/50">{fmtAt(a.askedAt)} · {a.by}{a.phase ? ` · Phase ${a.phase}` : ''}</span>
-                      <span className="ml-auto rounded-full bg-charcoal/[0.06] px-2 py-0.5 text-[11px] font-bold text-charcoal/65">{a.status}</span>
-                    </p>
-                    <p className="mt-1 whitespace-pre-line text-charcoal">{a.query}</p>
-                    {a.rings > 0 && <p className="mt-1 flex items-center gap-1.5 text-[11.5px] font-semibold text-[#B91C1C]"><AlarmClock size={12} />Alarm rung {a.rings}×{a.lastAlarmAt ? ` · last ${fmtAt(a.lastAlarmAt)}` : ''}{a.lastAlarmBy ? ` by ${a.lastAlarmBy}` : ''}{a.canRing ? " · waiting for the doctor's answer" : ''}</p>}
-                    {a.canRing && data.canAct && (fields.ringId === a.id ? (
-                      <div className="mt-2 grid gap-2 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] p-2.5 sm:grid-cols-[1fr_auto_auto] sm:items-end">
-                        <label className="text-[12px] font-bold text-[#8A1C25]">Message for the doctor (optional)<input className={input} value={fields.ringNote || ''} placeholder="e.g. The parent is calling again, please answer soon" onChange={(e) => set('ringNote', e.target.value)} /></label>
-                        <Button size="sm" variant="outline" onClick={() => { set('ringId', ''); set('ringNote', ''); }}>Cancel</Button>
-                        <Button size="sm" variant="danger" disabled={busy} onClick={() => ringDoctor(a.id)}><AlarmClock size={14} className="mr-1 inline" />Ring alarm</Button>
-                      </div>
-                    ) : (
-                      <div className="mt-2 flex justify-end"><Button size="sm" variant="danger" onClick={() => set('ringId', a.id)}><AlarmClock size={14} className="mr-1 inline" />Ring doctor</Button></div>
-                    ))}
-                    {/* The doctor's answer: the written one, the recorded one, or both (the recording from the server, not this site). */}
-                    {(a.advice || a.voice) && (
-                      <div className="mt-1.5 rounded bg-[#FBF1F2] px-2 py-1.5 text-[#5C1620]">
-                        <p className="whitespace-pre-line"><b>Doctor ({a.adviceBy}, {fmtAt(a.adviceAt)}):</b>{a.advice ? ` ${a.advice}` : ''}</p>
-                        {a.voice && <VoiceAdvice voice={{ url: a.voice, durationSec: a.voiceSeconds }} />}
-                      </div>
-                    )}
+              <ul className="space-y-2.5">
+                {advice.map((q) => (
+                  <li key={q.id}>
+                    {q.fromThisSession && <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[#1F4F3D]">From this session</p>}
+                    <QueryCard row={q} canAct={Boolean(q.canAct)} showPatient={false} highlight={q.fromThisSession && q.progress !== 'solved'} onChanged={loadAdvice} />
                   </li>
                 ))}
               </ul>
