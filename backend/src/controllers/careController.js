@@ -589,15 +589,10 @@ const requestReassign = asyncHandler(async (req, res) => {
   if (session.reassignRequest?.status === 'open') fail('A session reassign request is already waiting for the Manager');
   const reason = text(req.body?.reason, 500);
   if (!reason) fail('Write why it should go to someone else');
-  let suggested = null;
-  if (req.body?.suggestedUserId) {
-    if (!mongoose.isValidObjectId(req.body.suggestedUserId)) fail('Choose a valid person');
-    suggested = await User.findById(req.body.suggestedUserId).select('name role').lean();
-    if (!suggested) fail('That person was not found');
-    if (!STAFF_ROLES.includes(suggested.role)) fail('Suggest a PCC');
-  }
-  session.reassignRequest = { at: new Date(), by: req.user._id, byName: req.user.name, reason, suggested: suggested?._id || null, suggestedName: suggested?.name || '', status: 'open' };
-  note(session, req.user, `Session reassign request${suggested ? ` (suggested: ${suggested.name})` : ''}: ${reason}`);
+  // The PCC only asks, with why; the Manager / Admin chooses who gets it (user, 2026-12-18). A person sent is ignored;
+  // the "suggested" of older requests stays in their history.
+  session.reassignRequest = { at: new Date(), by: req.user._id, byName: req.user.name, reason, suggested: null, suggestedName: '', status: 'open' };
+  note(session, req.user, `Session reassign request: ${reason}`);
   await respond(req, res, session);
 });
 // @route POST /api/care/sessions/:id/reassign-request/decline  { note }  - Admin / Manager.

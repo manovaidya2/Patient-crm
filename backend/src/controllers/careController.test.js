@@ -477,14 +477,16 @@ test('reassign request: the PCC asks (with why), the Manager declines with a not
   const cover = { _id: id(), name: 'PCC Cover', role: 'assistant_doctor', isActive: true };
   mock.method(User, 'findById', () => chain(cover));
   assert.match((await call(c.requestReassign, { params: { id: String(doc._id) }, body: {}, user: pcc })).error.message, /why/);
+  // The PCC only asks (with why): a person sent is not kept - the Manager chooses who gets it.
   const asked = await call(c.requestReassign, { params: { id: String(doc._id) }, body: { reason: 'On leave that day', suggestedUserId: String(cover._id) }, user: pcc });
   assert.equal(asked.body.session.reassignAsked, true);
-  assert.equal(asked.body.session.reassignRequest.suggestedName, 'PCC Cover');
+  assert.deepEqual([asked.body.session.reassignRequest.suggested, asked.body.session.reassignRequest.suggestedName], [null, '']);
+  assert.equal(asked.body.session.log.at(-1).text, 'Session reassign request: On leave that day');
   assert.match((await call(c.requestReassign, { params: { id: String(doc._id) }, body: { reason: 'again' }, user: pcc })).error.message, /already waiting/);
   assert.equal((await call(c.declineReassign, { params: { id: String(doc._id) }, body: { note: 'x' }, user: pcc })).error.statusCode, 403);
   const declined = await call(c.declineReassign, { params: { id: String(doc._id) }, body: { note: 'Leave is the next day, keep it' }, user: manager });
   assert.deepEqual([declined.body.session.reassignAsked, declined.body.session.reassignRequest.status], [false, 'declined']);
-  await call(c.requestReassign, { params: { id: String(doc._id) }, body: { reason: 'Leave moved', suggestedUserId: String(cover._id) }, user: pcc });
+  await call(c.requestReassign, { params: { id: String(doc._id) }, body: { reason: 'Leave moved' }, user: pcc });
   const given = await call(c.assignSession, { params: { id: String(doc._id) }, body: { userId: String(cover._id), reason: 'Leave moved' }, user: manager });
   assert.equal(given.body.session.assigneeName, 'PCC Cover');
   assert.deepEqual([given.body.session.reassignRequest.status, given.body.session.reassignRequest.note], ['done', 'Assigned to PCC Cover']);
@@ -536,7 +538,6 @@ test('a session is given to a PCC only (not a counsellor, doctor or manager)', a
   const doc = aSession();
   mock.method(User, 'findById', () => chain({ _id: id(), name: 'Pragya', role: 'post_counselor', isActive: true }));
   assert.match((await call(c.assignSession, { params: { id: String(doc._id) }, body: { userId: String(id()), reason: 'leave' }, user: manager })).error.message, /PCC only/);
-  assert.match((await call(c.requestReassign, { params: { id: String(doc._id) }, body: { reason: 'leave', suggestedUserId: String(id()) }, user: pcc })).error.message, /Suggest a PCC/);
 });
 
 test('calendar: only the sessions given to that PCC (a reassigned one shows on the new PCC\'s calendar, not the old one\'s)', async () => {

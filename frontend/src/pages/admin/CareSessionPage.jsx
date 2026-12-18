@@ -678,7 +678,7 @@ export default function CareSessionPage() {
         <div className="space-y-3">
           <Panel title={isOpen ? 'Session reassign request' : 'Reopen'}>
             {staffError && <p className="text-[12.5px] font-semibold text-[#8A1C25]">Staff list could not load: {staffError}</p>}
-            {/* The PCC asks; the Manager / Admin assigns (the suggested person is chosen already) or declines. */}
+            {/* The PCC asks (with why); the Manager / Admin chooses who gets it and assigns, or declines. */}
             {isOpen && s.reassignRequest && (
               <div className={`rounded-lg border px-3 py-2 text-[12.5px] ${s.reassignAsked ? 'border-[#3B6EA8]/30 bg-[#F1F6FC]' : 'border-cardline bg-[#FAF8F2]'}`}>
                 <p className="font-bold text-charcoal">{s.reassignAsked ? 'Session reassign request waiting' : s.reassignRequest.status === 'declined' ? 'Last session reassign request: declined' : 'Last session reassign request: assigned'}</p>
@@ -686,11 +686,11 @@ export default function CareSessionPage() {
                 <p className="text-[11.5px] text-charcoal/50">{s.reassignRequest.byName} · {fmtAt(s.reassignRequest.at)}{s.reassignRequest.decidedAt ? ` · ${s.reassignRequest.decidedByName}: ${s.reassignRequest.note} (${fmtAt(s.reassignRequest.decidedAt)})` : ''}</p>
               </div>
             )}
+            {/* The PCC only asks, with why; the Manager chooses who gets it (user, 2026-12-18). */}
             {isOpen && !data.canManage && canAct && !s.reassignAsked && (
-              <div className="grid gap-2 sm:grid-cols-[230px_1fr_auto] sm:items-end">
-                <label className="text-[12px] font-bold">Suggest who (optional)<select className={input} value={fields.suggestedUserId || ''} onChange={(e) => set('suggestedUserId', e.target.value)}><option value="">No suggestion</option>{staff.filter((u) => u.id !== s.assignee).map((u) => <option key={u.id} value={u.id} disabled={u.onLeave}>{u.name}{u.onLeave ? ' — on leave' : ''}</option>)}</select></label>
+              <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
                 <label className="text-[12px] font-bold">Why <span className="text-[#B4232F]">*</span><input className={input} value={fields.requestReason || ''} placeholder="e.g. I am on leave that day / parent wants to talk to someone else" onChange={(e) => set('requestReason', e.target.value)} /></label>
-                <Button size="sm" disabled={busy} onClick={() => run(() => api.post(`/care/sessions/${id}/reassign-request`, { reason: fields.requestReason, suggestedUserId: fields.suggestedUserId || undefined }), 'Session reassign request sent to the Manager')}><UserRoundCog size={14} className="mr-1 inline" />Send session reassign request</Button>
+                <Button size="sm" disabled={busy} onClick={() => run(() => api.post(`/care/sessions/${id}/reassign-request`, { reason: fields.requestReason }), 'Session reassign request sent to the Manager')}><UserRoundCog size={14} className="mr-1 inline" />Send session reassign request</Button>
               </div>
             )}
             {isOpen && data.canManage && s.reassignAsked && (
@@ -701,9 +701,9 @@ export default function CareSessionPage() {
             )}
             {isOpen && data.canManage && (
               <div className="grid gap-2 sm:grid-cols-[230px_1fr_auto] sm:items-end">
-                <label className="text-[12px] font-bold">Assign this session to (PCC)<select className={input} value={fields.userId ?? (s.reassignAsked ? String(s.reassignRequest.suggested || '') : '')} onChange={(e) => set('userId', e.target.value)}><option value="">Choose</option>{staff.map((u) => <option key={u.id} value={u.id} disabled={u.onLeave}>{u.name}{u.onLeave ? ' — on leave' : ''}{u.id === s.owner ? ' — patient PCC' : ''}{u.id === s.assignee && u.id !== s.owner ? ' — has it now' : ''}</option>)}</select></label>
+                <label className="text-[12px] font-bold">Assign this session to (PCC)<select className={input} value={fields.userId || ''} onChange={(e) => set('userId', e.target.value)}><option value="">Choose</option>{staff.map((u) => <option key={u.id} value={u.id} disabled={u.onLeave}>{u.name}{u.onLeave ? ' — on leave' : ''}{u.id === s.owner ? ' — patient PCC' : ''}{u.id === s.assignee && u.id !== s.owner ? ' — has it now' : ''}</option>)}</select></label>
                 <label className="text-[12px] font-bold">Reason<input className={input} value={fields.assignReason ?? (s.reassignAsked ? s.reassignRequest.reason : '')} placeholder={s.leave ? 'PCC on leave' : ''} onChange={(e) => set('assignReason', e.target.value)} /></label>
-                <Button size="sm" disabled={busy} onClick={() => run(() => api.post(`/care/sessions/${id}/assign`, { userId: fields.userId ?? String(s.reassignRequest?.suggested || ''), reason: (fields.assignReason ?? (s.reassignAsked ? s.reassignRequest.reason : '')) || (s.leave ? 'PCC on leave' : '') }), 'Assigned')}><UserRoundCog size={14} className="mr-1 inline" />Assign</Button>
+                <Button size="sm" disabled={busy} onClick={() => run(() => api.post(`/care/sessions/${id}/assign`, { userId: fields.userId || '', reason: (fields.assignReason ?? (s.reassignAsked ? s.reassignRequest.reason : '')) || (s.leave ? 'PCC on leave' : '') }), 'Assigned')}><UserRoundCog size={14} className="mr-1 inline" />Assign</Button>
               </div>
             )}
             {!isOpen && data.canManage && (
