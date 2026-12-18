@@ -193,6 +193,8 @@ function buildJobView(jobDoc, { stocks = [], payment = null, master = null, incl
     // Days late against the date fixed in post counselling: made (final check) and released to In Transit.
     delay: medicineDelays({ expected: job.readyByDate, madeAt: done.get('final')?.doneAt, releasedAt: done.get('release')?.doneAt, ...dispatch, now }),
     formulation: job.formulation || null,
+    // The Admin changed the sheet at a later step: shown on the steps done before it.
+    sheetChanges: (job.sheetChanges || []).map((c) => ({ ...c, at: iso(c.at) })),
     stockTable,
     // Sheet medicines with no Stocks item: picked (or made without Stocks) at preparation.
     unlinked: job.formulation ? require('../constants/formulationMaster').unlinkedLines(job.formulation) : [],
