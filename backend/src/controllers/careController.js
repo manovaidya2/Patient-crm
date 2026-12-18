@@ -791,7 +791,7 @@ const sessionAdvice = asyncHandler(async (req, res) => {
     advice: rows.map((a) => ({
       id: String(a._id), phase: a.stage, query: a.query, askedAt: a.askedAt || a.createdAt, urgent: Boolean(a.isUrgent), by: a.requestedByName || '',
       status: a.resolvedAt ? 'solved' : a.status === 'advice_given' ? (a.sentToPatientAt ? 'sent to patient' : 'answered') : 'waiting for the doctor',
-      advice: a.advice || '', adviceAt: a.adviceGivenAt, adviceBy: a.adviceGivenByName || '', voice: a.adviceVoice?.url || '', fromThisSession: mineIds.has(String(a._id)), rounds: (a.rounds || []).length,
+      advice: a.advice || '', adviceAt: a.adviceGivenAt, adviceBy: a.adviceGivenByName || '', voice: a.adviceVoice?.url || '', voiceSeconds: a.adviceVoice?.durationSec ?? null, fromThisSession: mineIds.has(String(a._id)), rounds: (a.rounds || []).length,
       // Still with the doctor: the PCC can ring the doctor's alarm (POST /api/advice/:id/alarm).
       canRing: !a.resolvedAt && a.status === 'requested', rings: (a.alarms || []).length, lastAlarmAt: a.lastAlarmAt || null, lastAlarmBy: (a.alarms || []).slice(-1)[0]?.byName || '',
     })),

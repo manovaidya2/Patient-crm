@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { VoiceAdvice } from '../../components/advice/adviceParts.jsx';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlarmClock, AlertTriangle, Bell, CalendarClock, Camera, FileText, NotebookPen, Upload, CheckCircle2, ClipboardList, History, Link2, Phone, Loader2, PhoneCall, PhoneOff, RotateCcw, Save, Smartphone, Stethoscope,
@@ -750,8 +751,13 @@ export default function CareSessionPage() {
                     ) : (
                       <div className="mt-2 flex justify-end"><Button size="sm" variant="danger" onClick={() => set('ringId', a.id)}><AlarmClock size={14} className="mr-1 inline" />Ring doctor</Button></div>
                     ))}
-                    {a.advice && <p className="mt-1.5 whitespace-pre-line rounded bg-[#FBF1F2] px-2 py-1.5 text-[#5C1620]"><b>Doctor ({a.adviceBy}, {fmtAt(a.adviceAt)}):</b> {a.advice}</p>}
-                    {a.voice && <audio controls src={a.voice} className="mt-1.5 h-8 w-full max-w-sm" />}
+                    {/* The doctor's answer: the written one, the recorded one, or both (the recording from the server, not this site). */}
+                    {(a.advice || a.voice) && (
+                      <div className="mt-1.5 rounded bg-[#FBF1F2] px-2 py-1.5 text-[#5C1620]">
+                        <p className="whitespace-pre-line"><b>Doctor ({a.adviceBy}, {fmtAt(a.adviceAt)}):</b>{a.advice ? ` ${a.advice}` : ''}</p>
+                        {a.voice && <VoiceAdvice voice={{ url: a.voice, durationSec: a.voiceSeconds }} />}
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>
