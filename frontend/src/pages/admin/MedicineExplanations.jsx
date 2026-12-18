@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import useStaleState from '../../hooks/useStaleState.js';
 import { Link } from 'react-router-dom';
-import { CalendarClock, Check, ChevronLeft, ChevronRight, Clock3, Package, Phone, Pill, RefreshCw, Stethoscope, UserRound } from 'lucide-react';
+import { CalendarClock, Check, ChevronLeft, ChevronRight, Clock3, Package, Phone, Pill, RefreshCw, Stethoscope, UserRound, UserRoundCog } from 'lucide-react';
 import api from '../../api/axios.js';
 import Button from '../../components/ui/Button.jsx';
 import Badge from '../../components/ui/Badge.jsx';
@@ -24,6 +24,43 @@ const localInputOf = (value) => { const d = new Date(value); return `${d.getFull
 
 // The PCC moves the explanation to another of their slots (e.g. the call was not picked up that day), with their
 // calendar to pick a free day. Same slot rules as assigning: no Wednesday; Saturday, Sunday and Tuesday from 2 pm.
+// The Admin / Manager give this phase's medicine explanation to another PCC (user, 2026-12-18): each PCC with their
+// patients now; the patient's own PCC stays.
+function GiveExplanationForm({ item, onDone, onCancel }) {
+  const [pccs, setPccs] = useState(null);
+  const [pccId, setPccId] = useState('');
+  const [reason, setReason] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const current = item.explanationPcc?.id || '';
+  useEffect(() => {
+    api.get('/transit/pcc-workload', { skipCache: true }).then(({ data }) => setPccs(data.pccs || [])).catch(() => setError('Could not load the PCC list'));
+  }, []);
+  const submit = async (event) => {
+    event.preventDefault();
+    setSaving(true); setError('');
+    try { await api.post(`/transit/${item.patientId}/${item.stage}/assign-explanation`, { pccId, reason }); onDone(); }
+    catch (err) { setError(err.response?.data?.message || 'Could not give the explanation to the PCC'); } finally { setSaving(false); }
+  };
+  return (
+    <form onSubmit={submit} className="space-y-3">
+      <p className="text-sm text-charcoal/70"><b className="text-charcoal">{item.patientName}</b> · Phase {item.stage} · now with <b className="text-charcoal">{item.explanationPcc?.name || 'no PCC'}</b>. Only this explanation moves; the patient's own PCC stays.</p>
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      <label className="block space-y-1 text-sm font-medium text-charcoal"><span>Give it to (PCC) <span className="text-red-700">*</span></span>
+        <select className={input} required value={pccId} onChange={(e) => setPccId(e.target.value)}>
+          <option value="">{pccs === null ? 'Loading the PCCs...' : 'Choose the PCC'}</option>
+          {(pccs || []).filter((p) => p.id !== current).map((p) => <option key={p.id} value={p.id}>{p.name} — {p.patients} patient{p.patients === 1 ? '' : 's'}{p.onLeave ? ' · on leave today' : ''}</option>)}
+        </select>
+      </label>
+      <label className="block space-y-1 text-sm font-medium text-charcoal"><span>Why <span className="text-red-700">*</span></span>
+        <input className={input} required minLength={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Sakshi is on leave that day" />
+      </label>
+      <p className="text-xs text-charcoal/55">The explanation date stays {item.explanation.at ? when(item.explanation.at) : 'as it is'}; the new PCC sees it on their Medicine Explanations and acknowledges it.</p>
+      <div className="flex justify-end gap-2"><Button type="button" variant="outline" disabled={saving} onClick={onCancel}>Cancel</Button><Button type="submit" disabled={saving || !pccId || reason.trim().length < 3}><UserRoundCog size={15} />{saving ? 'Saving...' : 'Give to this PCC'}</Button></div>
+    </form>
+  );
+}
+
 function RescheduleForm({ item, pccId, onDone, onCancel }) {
   const [at, setAt] = useState('');
   const [reason, setReason] = useState('not_picked');
@@ -98,6 +135,8 @@ export default function MedicineExplanations() {
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [moving, setMoving] = useState(null);
+  // The explanation being given to another PCC (Admin / Manager).
+  const [giving, setGiving] = useState(null);
   // The step after the explanation: the medicine start date (opens by itself after "Complete").
   const [starting, setStarting] = useState(null);
   const [startDate, setStartDate] = useState('');
@@ -304,6 +343,7 @@ export default function MedicineExplanations() {
                           <span className="flex flex-wrap gap-2">
                             {item.patientPhone && <a href={`tel:${item.patientPhone}`}><Button size="sm" variant="outline"><Phone size={14} />Call</Button></a>}
                             {item.explanation.at && <Button size="sm" variant="outline" onClick={() => setMoving(item)}><CalendarClock size={14} />Reschedule</Button>}
+                            {isAdminLike(user) && <Button size="sm" variant="outline" onClick={() => setGiving(item)}><UserRoundCog size={14} />Give to another PCC</Button>}
                             <Button size="sm" variant={canComplete ? 'orange' : 'primary'} disabled={!canComplete} onClick={() => { setSelected(item); setCompletedAt(localNow()); setNotes(''); setError(''); }}><Check size={15} />Complete explanation</Button>
                           </span>
                         </div>
@@ -367,6 +407,9 @@ export default function MedicineExplanations() {
           <label className="block space-y-1 text-sm">Note (optional)<input className={input} maxLength={500} value={startNote} onChange={(e) => setStartNote(e.target.value)} placeholder="e.g. Starts from Monday morning dose" /></label>
           <div className="flex justify-end gap-2"><Button type="button" variant="outline" disabled={saving} onClick={() => setStarting(null)}>Later</Button><Button type="submit" disabled={saving || !startDate}><Check size={16} />{saving ? 'Saving...' : 'Save start date'}</Button></div>
         </form>
+      </Modal>
+      <Modal open={Boolean(giving)} onClose={() => setGiving(null)} title="Give the medicine explanation to another PCC" className="max-w-lg">
+        {giving && <GiveExplanationForm item={giving} onCancel={() => setGiving(null)} onDone={() => { setGiving(null); load(); }} />}
       </Modal>
       <Modal open={Boolean(moving)} onClose={() => setMoving(null)} title="Reschedule medicine explanation" className="max-w-2xl">
         {moving && <RescheduleForm item={moving} pccId={user?.role === ROLES.ASSISTANT_DOCTOR ? user._id || user.id : moving.explanationPcc?.id || moving.assignments?.assistantDoctor?.id} onCancel={() => setMoving(null)} onDone={() => { setMoving(null); load(); }} />}

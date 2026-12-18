@@ -320,3 +320,32 @@ test('In Transit writes (and clears) why a ready medicine is not delivered yet, 
   assert.equal(stage.transit.stuckNote, '');
   assert.equal(stage.transit.stuckNoteAt, null);
 });
+
+test('the Admin / Manager give a phase\'s medicine explanation to another PCC; the patient\'s own PCC stays', async () => {
+  const { assignExplanation, explanationOwner } = require('./transitController');
+  const User = require('../models/User');
+  const { patient, stage } = makePatient();
+  const sakshi = { _id: new mongoose.Types.ObjectId(), name: 'Sakshi' };
+  const ram = { _id: new mongoose.Types.ObjectId(), name: 'Ram' };
+  patient.assignedDoctor = sakshi._id;
+  Object.assign(stage.transit, { explanationScheduledAt: now(), explanationDoctor: sakshi._id, explanationAckAt: now(), explanationAckByName: 'Sakshi' });
+  stage.medicineExplainDate = workDay();
+  mock.method(User, 'findOne', (filter) => ({ select: () => ({ lean: async () => [sakshi, ram].find((u) => String(u._id) === String(filter._id)) || null }) }));
+  mock.method(User, 'findById', () => ({ select: () => ({ lean: async () => sakshi }) }));
+  const manager = { _id: new mongoose.Types.ObjectId(), name: 'Manager', role: 'manager' };
+  const give = (body, who = manager) => invoke(assignExplanation, patient, body, who);
+  await assert.rejects(() => give({ pccId: String(ram._id), reason: 'Leave' }, { ...user, role: 'assistant_doctor' }), /Only the Admin or Manager/);
+  await assert.rejects(() => give({ pccId: String(ram._id), reason: 'Leave' }, user), /Only the Admin or Manager/, 'not In Transit');
+  await assert.rejects(() => give({ pccId: String(ram._id), reason: ' ' }), /Write why/);
+  await assert.rejects(() => give({ reason: 'Sakshi on leave' }), /Choose the PCC/);
+  await assert.rejects(() => give({ pccId: String(sakshi._id), reason: 'Sakshi on leave' }), /already has this explanation/);
+  const done = await give({ pccId: String(ram._id), reason: 'Sakshi on leave' });
+  assert.ok(done.item);
+  assert.equal(explanationOwner(patient, stage), String(ram._id), 'Ram now has the explanation');
+  assert.equal(String(patient.assignedDoctor), String(sakshi._id), "the patient's own PCC stays");
+  assert.equal(stage.transit.explanationAckAt, null, 'Ram acknowledges it again');
+  assert.match(patient.activityLog.at(-1).details, /^Medicine explanation given to Ram \(was Sakshi\): Sakshi on leave$/);
+  // The Admin too; an explanation already given cannot move.
+  stage.transit.explanationCompletedAt = now();
+  await assert.rejects(() => give({ pccId: String(sakshi._id), reason: 'Back' }, { ...user, role: 'admin' }), /already completed/);
+});
