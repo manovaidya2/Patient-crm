@@ -2,11 +2,12 @@
 // extra work added by hand (with its proof), the tasks given by the Admin / Manager / Doctor, and the report.
 import { useCallback, useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
-import { Check, Minus, Plus, Send, Sun } from 'lucide-react';
+import { Check, Clock, Minus, Plus, Send, Sun } from 'lucide-react';
 import api from '../api/axios.js';
 import useLiveEvent from '../api/useLiveEvent.js';
 import useStaleState from '../hooks/useStaleState.js';
 import Button from '../components/ui/Button.jsx';
+import Modal from '../components/ui/Modal.jsx';
 import Toast from '../components/ui/Toast.jsx';
 import { PageHeader, Section } from '../components/ui/Layout.jsx';
 import { useToast } from '../components/useToast.js';
@@ -16,6 +17,7 @@ import { ROLES, isAdminLike } from '../constants/roles.js';
 import TodoList from './TodoList.jsx';
 import { MyTasks } from './Tasks.jsx';
 import { MyFlags } from './Flags.jsx';
+import { CountLines, CountSheet } from './Sheet.jsx';
 import { DAY_TONE, DAY_WORD, PROOF_HELP, Chip, DayNumbers, DayParts, DayPicker, MarkLine, More, Proof, StatePill, Tabs, addDays, alertBox, clockLabel, clockOf, dayLabel, field, fieldLabel, flagOf, hasProof, lateText, messageOf, noteBox, shortDay, timeOf, todayIst } from './shared.jsx';
 
 // Work outside the CRM: what, for whom, when, how long, and the proof. The same form adds and changes.
@@ -53,10 +55,11 @@ function WorkForm({ day, isToday, entry, suggestions, onSaved, onClose, showToas
         <div><label className={fieldLabel} htmlFor="work-minutes">How many minutes</label><input id="work-minutes" type="number" inputMode="numeric" min={0} max={720} value={form.minutes} onChange={(e) => set({ minutes: e.target.value })} className={`${field} w-28`} /></div>
       </div>
       <div className="space-y-2.5 rounded-lg border border-[#E8DFCB] bg-white p-3">
-        <div><p className="text-[13px] font-bold text-charcoal">Proof (needed)</p><p className="text-[12px] text-charcoal/65">A photo or PDF. If you have none, write the details of what you did.</p></div>
+        <div><p className="text-[13px] font-bold text-charcoal">Proof: any one is enough</p><p className="text-[12px] text-charcoal/65">Add a photo or PDF, <b>or</b> write the details of what you did. You do not need both.</p></div>
         {kept.length > 0 && <Proof files={kept} onRemove={(url) => setKept((list) => list.filter((p) => p.url !== url))} />}
         <ProofPicker files={files} setFiles={(next) => { setProblem(''); setFiles(next); }} />
-        <div><label className={fieldLabel} htmlFor="work-note">Details</label><textarea id="work-note" rows={2} maxLength={1000} value={form.note} onChange={(e) => set({ note: e.target.value })} placeholder="For example: Took the July statement from the bank counter, 14 pages" className={`${field} w-full`} /></div>
+        <p className="text-center text-[11.5px] font-bold uppercase tracking-wide text-charcoal/45">or</p>
+        <div><label className={fieldLabel} htmlFor="work-note">Details (enough as proof without a photo)</label><textarea id="work-note" rows={2} maxLength={1000} value={form.note} onChange={(e) => set({ note: e.target.value })} placeholder="For example: Took the July statement from the bank counter, 14 pages" className={`${field} w-full`} /></div>
         {problem && <p role="alert" className="text-[12.5px] font-semibold text-[#9F1D1D]">{problem}</p>}
       </div>
       <div className="flex flex-wrap gap-2">
@@ -97,13 +100,52 @@ function ChecklistRow({ line, mark, disabled, onSave }) {
   );
 }
 
+// One report as the manager gets it: when it went, the day in numbers and its count sheet.
+function ReportView({ id, title, onClose }) {
+  const [report, setReport] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let stale = false;
+    api.get(`/daily/reports/${id}`, { skipCache: true }).then(({ data }) => { if (!stale) setReport(data.report); }).catch((err) => { if (!stale) setError(messageOf(err, 'Could not load this report.')); });
+    return () => { stale = true; };
+  }, [id]);
+  return (
+    <Modal open onClose={onClose} title={title} className="max-w-3xl">
+      {error && <p role="alert" className={alertBox}>{error}</p>}
+      {!report && !error && <p className="text-[13px] text-charcoal/55">Loading the report…</p>}
+      {report && (
+        <div className="space-y-3">
+          <p className={noteBox}>{report.auto ? `Sent by the system by itself at ${timeOf(report.takenAt)}. It holds your work up to ${timeOf(report.asOf)}.` : `You sent it at ${timeOf(report.sentAt)}.`} The manager sees exactly this, with every entry of your log.</p>
+          <DayNumbers content={report} />
+          <CountSheet sheet={report.sheet} />
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+// One line of "My report": a tick when the report has gone, a clock while it has not.
+function ReportStep({ sent, name, time, status, onView }) {
+  return (
+    <li className="flex gap-2.5">
+      <span aria-hidden="true" className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${sent ? 'bg-[#1F6B41] text-white' : 'border border-cardline bg-white text-charcoal/45'}`}>{sent ? <Check size={12} /> : <Clock size={11} />}</span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline justify-between gap-2"><span className="text-[13px] font-bold text-charcoal">{name}</span><span className="shrink-0 text-[12px] tabular-nums text-charcoal/60">{time}</span></span>
+        <span className="block text-[12px] text-charcoal/70">{status}</span>
+        {onView && <button type="button" onClick={onView} className="mt-0.5 text-[12px] font-semibold text-sage hover:underline">View this report</button>}
+      </span>
+    </li>
+  );
+}
+const countOf = (report) => (report.count?.todo > 0 ? `${report.count.done} of ${report.count.todo} done (${report.count.pct}%)` : `${report.totals.done} done`);
+
 // My report, in the side column: the reports the system sends, then the one I send.
 function ReportCard({ data, onSent, showToast }) {
   const [remark, setRemark] = useState('');
   const [again, setAgain] = useState(false);
   const [sending, setSending] = useState(false);
+  const [viewing, setViewing] = useState(null); // { id, title }
   const { eod, live } = data; const { report } = eod;
-  const { pending, summary } = live; const split = pending && pending.before !== undefined;
   const showForm = eod.canSend && (!report || report.reviewState === 'returned' || again);
   const send = async () => {
     setSending(true);
@@ -114,10 +156,17 @@ function ReportCard({ data, onSent, showToast }) {
   return (
     <Section title="My report" action={<StatePill state={eod.state} />}>
       {eod.optional && !report && <p className="text-[13px] text-charcoal/75">{data.leave ? `You are marked on leave for this day${data.leave.reason ? ` (${data.leave.reason})` : ''}.` : 'The clinic is closed on this day.'} A report is not needed.{eod.canSend ? ' If you worked, you can still send one.' : ''}</p>}
-      {(!eod.optional || report) && <ul className="space-y-1.5 text-[12.5px] text-charcoal">
-        {!eod.optional && data.slots.map((s) => <li key={s.key} className="flex items-center justify-between gap-2"><span className="text-charcoal/65">{s.label}, {clockLabel(s.time)}</span><span className="text-right font-semibold">{s.report ? `sent by itself, ${s.report.totals.done} done` : s.passed ? (data.isToday ? 'being sent…' : 'not taken') : 'goes by itself'}</span></li>)}
-        <li className="flex items-center justify-between gap-2"><span className="text-charcoal/65">End of day{eod.optional ? '' : `, by ${clockLabel(eod.time)}`}</span><span className="text-right font-semibold">{report ? `you sent it ${timeOf(report.sentAt)}` : 'you send it'}</span></li>
+      {(!eod.optional || report) && <ul className="space-y-2.5">
+        {!eod.optional && data.slots.map((s) => (
+          <ReportStep key={s.key} sent={Boolean(s.report)} name={s.label} time={clockLabel(s.time)}
+            status={s.report ? `Sent by the system · ${countOf(s.report)}` : s.passed ? (data.isToday ? 'Being sent…' : 'Was not taken') : 'Goes by itself. You do not have to send it.'}
+            onView={s.report ? () => setViewing({ id: s.report.id, title: `${s.label}, ${clockLabel(s.time)}` }) : undefined} />
+        ))}
+        <ReportStep sent={Boolean(report)} name="End-of-day report" time={eod.optional ? '' : `by ${clockLabel(eod.time)}`}
+          status={report ? `You sent it at ${timeOf(report.sentAt)} · ${countOf(report)}` : eod.canSend ? 'You send this one. It is ready to send.' : data.canEdit ? `You send this one, from ${clockLabel(eod.opensAt)}.` : 'It was not sent.'}
+          onView={report ? () => setViewing({ id: report.id, title: 'End-of-day report' }) : undefined} />
       </ul>}
+      {viewing && <ReportView id={viewing.id} title={`${viewing.title} · ${dayLabel(data.day)}`} onClose={() => setViewing(null)} />}
       {report?.late && <p className="mt-2 text-[12.5px] font-semibold text-[#7C5B2E]">It was sent {lateText(report.lateByMinutes)}.</p>}
       {report?.reviewState === 'verified' && <p className="mt-3 text-[13px] text-charcoal">Verified by {report.reviewedByName} at {timeOf(report.reviewedAt)}{report.reviewNote ? `: “${report.reviewNote}”` : ''}. This day is closed.</p>}
       {report && report.reviewState === '' && !again && (
@@ -130,10 +179,8 @@ function ReportCard({ data, onSent, showToast }) {
       {showForm && (
         <div className="mt-3 border-t border-[#F1E9D8] pt-3">
           {eod.state === 'not_sent' && <p className="mb-2 text-[12.5px] font-semibold text-[#9F1D1D]">This report was due by {clockLabel(eod.time)}. It will go as late.</p>}
-          <ul className="mb-2.5 space-y-0.5 text-[12.5px] text-charcoal/75" aria-label="What goes with the report">
-            <li><b className="text-charcoal">{summary.done}</b> done in the CRM{summary.own ? <>, <b className="text-charcoal">{summary.own}</b> extra</> : ''}{summary.tasksDone ? <>, <b className="text-charcoal">{summary.tasksDone}</b> given {summary.tasksDone === 1 ? 'task' : 'tasks'}</> : ''}</li>
-            {split && <li><b className="text-charcoal">{pending.today}</b> of today&apos;s work pending, <b className="text-charcoal">{pending.before}</b> from before</li>}
-          </ul>
+          <p className="mb-1 text-[12px] font-semibold text-charcoal">What goes with the report</p>
+          <div className="mb-2.5">{live.sheet?.rows.length ? <CountLines sheet={live.sheet} max={10} /> : <p className="text-[12.5px] text-charcoal/65">Nothing is counted yet for this day.</p>}</div>
           <label htmlFor="daily-remark" className={fieldLabel}>Anything the manager should know? (optional)</label>
           <textarea id="daily-remark" rows={3} maxLength={2000} value={remark} onChange={(e) => setRemark(e.target.value)} className={`${field} w-full`} />
           <div className="mt-2 flex flex-wrap gap-2">
@@ -184,6 +231,8 @@ export default function MyWork() {
   }, [day, other, setData]);
   useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, [load]);
   useLiveEvent('daily:changed', (payload) => { if (!payload?.user || payload.user === me) load(); });
+  // A report the system sent by itself: said here, so the person knows it has gone.
+  useLiveEvent('daily:report', (sent) => { if (sent?.label && !other) showToast(`${sent.label} (${clockLabel(sent.time)}) went to the manager by itself. See it under “My report”.`); });
   if (other) return <Navigate to="/admin/daily-reports" replace />;
 
   const pickDay = (d) => { setDay(d === todayIst() ? '' : d); setForm(''); setTab('log'); };
@@ -235,6 +284,7 @@ export default function MyWork() {
               <DayPicker day={data.day} today={data.today} min={addDays(data.today, -13)} onChange={pickDay} />
               {!data.canEdit && <p className={noteBox}>{report?.reviewState === 'verified' ? 'This day is verified, so it can no longer be changed.' : 'This day can no longer be changed.'}</p>}
               <DayNumbers content={live} />
+              <CountSheet sheet={live.sheet} />
               <DayParts content={live} live={data.isToday} showPending={!data.isToday} title={data.isToday ? 'What I did today' : `What I did on ${dayLabel(data.day)}`} marks={report?.marks || []} role={user?.role}
                 empty="Nothing yet. Work you save in the CRM comes here by itself." onEdit={data.canEdit ? setForm : undefined}
                 extraAction={data.canEdit && !form ? <Button size="sm" onClick={() => setForm('new')}><Plus size={14} />Add extra work</Button> : null}

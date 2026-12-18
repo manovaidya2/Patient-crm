@@ -7,9 +7,10 @@ const OWN_BACK = [/^\/admin\/purchase-orders\/[^/]+$/, /^\/admin\/medicine-jobs\
 
 export default function PageBack() {
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const cameFromApp = (window.history.state?.idx || 0) > 0;
-  if (!cameFromApp || pathname === '/admin' || OWN_BACK.some((re) => re.test(pathname))) return null;
+  const ownBack = OWN_BACK.some((re) => re.test(pathname)) || (pathname === '/admin/daily-reports' && new URLSearchParams(search).has('person'));
+  if (!cameFromApp || pathname === '/admin' || ownBack) return null;
   return (
     <button type="button" onClick={() => navigate(-1)} className="mb-3 inline-flex items-center gap-1.5 text-sm font-medium text-sage hover:text-charcoal">
       <ArrowLeft size={15} /> Back

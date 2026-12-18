@@ -71,7 +71,7 @@ function TaskCard({ task, onStep, showPerson }) {
 
       {form ? (
         <form className="mt-2.5 space-y-2" onSubmit={submit}>
-          {form === 'done' && <><p className="text-[12px] text-charcoal/65">Proof is needed: a photo or PDF. If you have none, write the details of what you did.</p><ProofPicker files={files} setFiles={(next) => { setProblem(''); setFiles(next); }} /></>}
+          {form === 'done' && <><p className="text-[12px] text-charcoal/65">Proof: add a photo or PDF, <b>or</b> write the details of what you did below. Any one is enough.</p><ProofPicker files={files} setFiles={(next) => { setProblem(''); setFiles(next); }} /></>}
           {FORMS[form][0] && <div><label className={fieldLabel} htmlFor={`task-note-${task.id}`}>{FORMS[form][0]}</label><textarea id={`task-note-${task.id}`} rows={2} autoFocus maxLength={2000} value={note} onChange={(e) => { setProblem(''); setNote(e.target.value); }} className={`${field} w-full`} /></div>}
           {form === 'done' && problem && <p role="alert" className="text-[12.5px] font-semibold text-[#9F1D1D]">{problem}</p>}
           {['return', 'due'].includes(form) && <div><label className={fieldLabel} htmlFor={`task-due-${task.id}`}>New deadline{form === 'return' ? ' (optional)' : ''}</label><input id={`task-due-${task.id}`} type="datetime-local" required={form === 'due'} value={due} onChange={(e) => setDue(e.target.value)} className={field} /></div>}

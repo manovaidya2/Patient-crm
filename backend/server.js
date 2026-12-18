@@ -176,4 +176,6 @@ const PORT = process.env.PORT || 5000;
 server.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
   require('./src/daily/scheduler').start(); // takes the day's reports at their times
+  // A report the system took by itself is said on the open Daily pages ("Morning report is in").
+  require('./src/daily/service').onTaken((info) => { io.emit('daily:report', info); io.emit('daily:changed', { user: '' }); });
 });

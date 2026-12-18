@@ -12,6 +12,8 @@ const { REPORTING_ROLES, CALL_KEYS } = require('./metrics');
 const { isDay, isTime, dayOf, atIst, rangeOf, addDays, weekdayOf, clockOf, DAY_MS } = require('./time');
 const { totalsOf, eodState, eodOpensAt, logOf, summaryOf, proofProblem, flagOf, allGreen } = require('./rules');
 const { filesOf, keptOf, MAX_FILES } = require('./upload');
+const { keptSheet, wholeOpen, SHEET_RULES } = require('./sheet');
+const { cached } = require('../utils/readCache');
 const S = require('./service');
 const O = require('./overview');
 const T = require('./tasks');
@@ -28,9 +30,12 @@ const changed = (req, userId) => req.app.get('io')?.emit('daily:changed', { user
 
 // What a day or a report holds, ready for the screen: the log has every entry once, the lines only their counts (the
 // entries of a line are found in the log by its key); lines that are not in the log keep their own entries.
+// The count sheet of a report. One made before the sheet was kept, or under older rules, is worked out from what the report holds.
+const storedSheet = keptSheet;
 const contentOf = (r) => {
   const body = { numbers: r.numbers || [], routine: r.routine || [], work: r.work || [], tasks: r.tasks || null };
   return {
+    sheet: storedSheet(r),
     lines: body.numbers.map(({ items, ...line }) => (line.group === 'due' || line.noLog ? { ...line, items } : line)),
     log: logOf(body), routine: body.routine, work: body.work, tasks: body.tasks, summary: r.summary || summaryOf(body, CALL_KEYS, r.day), pending: r.pending || null,
   };
@@ -39,6 +44,7 @@ const countsOf = (pending) => { if (!pending) return null; const { list, ...coun
 const brief = (r) => (r ? {
   id: String(r._id), slot: r.slot, slotLabel: r.slotLabel, auto: r.auto, asOf: r.asOf, takenAt: r.takenAt, sentAt: r.sentAt, late: r.late, lateByMinutes: r.lateByMinutes,
   reviewState: r.reviewState, reviewNote: r.reviewNote, reviewedByName: r.reviewedByName, reviewedAt: r.reviewedAt, pending: countsOf(r.pending), totals: totalsOf(r), summary: r.summary || null,
+  count: r.sheet?.total || null, // today's work done of how many, when the report keeps its count sheet
 } : null);
 const full = (r) => ({
   ...brief(r), user: String(r.user), userName: r.userName, role: r.role, roleLabel: ROLE_LABELS[r.role] || r.role, day: r.day, ...contentOf(r),
@@ -51,14 +57,14 @@ const dayView = async (person, day, now = new Date()) => {
   const today = dayOf(now);
   const settings = await S.loadSettings();
   const off = S.isOff(day, settings);
-  const [numbers, routine, work, tasks, activity, reports, recentReports, leaves, start, pendingNow, closed] = await Promise.all([
+  const [numbers, routine, work, tasks, activity, reports, recentReports, leaves, start, openNow, closed] = await Promise.all([
     S.liveNumbers(person, day), S.routineOf(person, day, now), S.workOf(person, day, now), S.tasksOf(person, day, now), S.activityOf(person, day, now).catch(() => null),
     DailyReport.find({ user: person._id, day, slot: { $ne: 'close' } }).select('-numbers.items -pending.list').lean(),
     DailyReport.find({ user: person._id, slot: 'eod', day: { $gte: addDays(today, -13), $lte: today } }).select('day reviewState late sentAt').lean(),
     DailyLeave.find({ user: person._id, day: { $gte: addDays(today < day ? today : day, -13) } }).select('day reason byName').lean(),
     S.startDay(),
-    day === today ? S.pendingOf(person, day) : null,
-    day === today ? null : DailyReport.findOne({ user: person._id, day, slot: 'close' }).select('pending').lean(),
+    day === today ? S.openOf(person, day) : null,
+    day === today ? null : DailyReport.findOne({ user: person._id, day, slot: 'close' }).select('pending sheet').lean(),
   ]);
   const bySlot = new Map(reports.map((r) => [r.slot, r]));
   // The sent report is shown entry by entry, so it is read whole.
@@ -66,7 +72,10 @@ const dayView = async (person, day, now = new Date()) => {
   const leaveOn = new Map(leaves.map((l) => [l.day, l]));
   const opensAt = eodOpensAt(day, settings);
   // Past days: what was open when the day ended, or when the report was sent.
-  const pending = day === today ? pendingNow : closed?.pending || eodReport?.pending || null;
+  const pending = day === today ? openNow?.kept || null : closed?.pending || eodReport?.pending || null;
+  const body = { numbers, routine, work, tasks };
+  // Today: counted from everything open now. A past day: as the day ended (its whole-day copy), else from what is kept.
+  const sheet = day === today ? S.sheetFor(person, day, body, openNow?.full || null) : closed?.sheet?.rules === SHEET_RULES ? closed.sheet : S.sheetFor(person, day, body, wholeOpen(pending) ? pending : null);
   const inWindow = day <= today && day >= addDays(today, -BACK_DAYS);
   // A report that was sent back can be corrected and sent again, however long the check took.
   const canEdit = (inWindow && eodReport?.reviewState !== 'verified') || eodReport?.reviewState === 'returned';
@@ -80,7 +89,7 @@ const dayView = async (person, day, now = new Date()) => {
       time: settings.eod.time, graceMinutes: settings.eod.graceMinutes, opensAt: clockOf(opensAt), open: off || now >= opensAt, optional: off || leaveOn.has(day),
       state: stateOf(day, eodReport), canSend: canEdit && (off || now >= opensAt), report: eodReport ? full(eodReport) : null,
     },
-    live: { ...contentOf({ numbers, routine, work, tasks, pending, day }), activity }, canEdit,
+    live: { ...contentOf({ ...body, pending, day, role: person.role, sheet }), activity }, canEdit,
     suggestions: (SUGGESTED[person.role] || []).map((s) => s.label).filter((label) => !routine.some((r) => r.label.toLowerCase() === label.toLowerCase())), // not what the checklist already asks
     recent: Array.from({ length: 14 }, (_, i) => addDays(today, i - 13)).map((d) => ({ day: d, state: stateOf(d, recentByDay.get(d)), late: Boolean(recentByDay.get(d)?.late) })),
   };
@@ -214,7 +223,7 @@ const team = asyncHandler(async (req, res) => {
       id: String(p._id), name: p.name, role: p.role, leave: away.get(String(p._id))?.reason || '',
       slots: settings.slots.map((s) => ({ key: s.key, report: brief(map.get(`${p._id}|${s.key}`)) })),
       eod: { state: eodState({ report: eodReport, day, settings, now, off, leave: away.has(String(p._id)), before: S.isBefore(day, p, start) }), report: brief(eodReport), marks: eodReport ? totalsOf(eodReport).marks : 0 },
-      latest: latest ? { slotLabel: latest.slotLabel, totals: totalsOf(latest), summary: latest.summary || null, pending: countsOf(latest.pending) } : null,
+      latest: latest ? { slotLabel: latest.slotLabel, totals: totalsOf(latest), summary: latest.summary || null, pending: countsOf(latest.pending), count: latest.sheet?.total || null } : null,
     };
   });
   const count = (state) => rows.filter((r) => r.eod.state === state).length;
@@ -224,6 +233,80 @@ const team = asyncHandler(async (req, res) => {
     can: { check: isBoss(req.user), overview: isSenior(req.user) },
     summary: { people: rows.length, waiting: count('waiting'), verified: count('verified'), returned: count('returned'), notSent: count('not_sent'), due: count('due'), leave: count('leave'), late: rows.filter((r) => r.eod.report?.late).length },
     roles: REPORTING_ROLES.map((role) => ({ role, label: ROLE_LABELS[role] || role, people: rows.filter((r) => r.role === role) })).filter((g) => g.people.length),
+  });
+});
+
+// ---- The count sheet of every team on one day (Admin, Manager; the Doctor reads) ----
+// The sheets as they are counted right now, one person after another (the link to the database is slow); shared for a minute.
+const sheetsNow = (people, day) => cached(`daily|sheets-now|${day}`, async () => {
+  const out = {};
+  for (const p of people) {
+    // eslint-disable-next-line no-await-in-loop
+    const [numbers, routine, work, tasks, open] = await Promise.all([S.liveNumbers(p, day), S.routineOf(p, day), S.workOf(p, day), S.tasksOf(p, day), S.openOf(p, day)]);
+    out[String(p._id)] = S.sheetFor(p, day, { numbers, routine, work, tasks }, open?.full || null);
+  }
+  return out;
+});
+// The kept sheets of one report of the day. A report made before the sheet was kept, or under older rules, gets it now, once.
+const sheetsKept = async (day, slot) => {
+  const reports = await DailyReport.find({ day, slot }).select('user sheet asOf takenAt sentAt').lean();
+  const stale = reports.filter((r) => r.sheet?.rules !== SHEET_RULES).map((r) => r._id);
+  const made = new Map();
+  if (stale.length) {
+    for (const r of await DailyReport.find({ _id: { $in: stale } }).select('user role day numbers routine work tasks pending sheet').lean()) made.set(String(r._id), storedSheet(r));
+    await DailyReport.bulkWrite([...made].map(([id, sheet]) => ({ updateOne: { filter: { _id: id, 'sheet.rules': { $ne: SHEET_RULES } }, update: { $set: { sheet } } } }))).catch((error) => console.error(`Daily sheet could not be kept: ${error.message}`));
+  }
+  return new Map(reports.map((r) => [String(r.user), { sheet: made.get(String(r._id)) || r.sheet, at: r.sentAt || r.asOf }]));
+};
+const sumOf = (sheets) => {
+  const add = (key) => sheets.reduce((n, s) => n + (s.total[key] || 0), 0);
+  const todo = add('todo'); const done = add('done');
+  return { todo, done, left: add('left'), pct: todo > 0 ? Math.round((done / todo) * 100) : null, oldDone: add('oldDone'), oldLeft: add('oldLeft'), other: add('other') };
+};
+// @route GET /api/daily/sheet?day=&report=
+//   report: a report time of the day (a slot key) | 'eod' the reports people sent | 'now' (today) | 'close' the whole day (a past day)
+//   Without it: the newest one there is. Every team with its people; each person's rows are the kinds of their work.
+const teamSheet = asyncHandler(async (req, res) => {
+  const day = askedDay(req);
+  if (!day) return fail(res, 400, 'A day that has not come yet cannot be opened.');
+  const now = new Date(); const today = dayOf(now); const isToday = day === today;
+  if (isToday) await S.runDue(now);
+  const [settings, people, counts, leaves, start, eods] = await Promise.all([
+    S.loadSettings(), S.reporters(),
+    DailyReport.aggregate([{ $match: { day } }, { $group: { _id: '$slot', n: { $sum: 1 }, at: { $max: '$takenAt' } } }]),
+    DailyLeave.find({ day }).select('user').lean(), S.startDay(),
+    DailyReport.find({ day, slot: 'eod' }).select('user reviewState').lean(),
+  ]);
+  const off = S.isOff(day, settings);
+  const taken = new Map(counts.map((c) => [c._id, c]));
+  // The reports of the day, as cards: the ones the system takes, the ones people send, and the day as it stands.
+  const cards = [
+    ...settings.slots.map((s) => ({ key: s.key, kind: 'auto', label: s.label, time: s.time, passed: atIst(day, s.time) <= now, count: taken.get(s.key)?.n || 0, at: taken.get(s.key)?.at || null })),
+    { key: 'eod', kind: 'eod', label: 'End-of-day report', time: settings.eod.time, passed: atIst(day, settings.eod.time) <= now, count: taken.get('eod')?.n || 0, at: null },
+    isToday ? { key: 'now', kind: 'now', label: 'Right now', time: '', passed: true, count: people.length, at: now } : { key: 'close', kind: 'close', label: 'The whole day', time: '', passed: true, count: taken.get('close')?.n || 0, at: taken.get('close')?.at || null },
+  ];
+  const asked = String(req.query.report || '');
+  const newest = [...cards].reverse().find((c) => c.kind !== 'now' && c.count > 0);
+  const chosen = cards.find((c) => c.key === asked) || (isToday ? [...cards].reverse().find((c) => c.kind === 'auto' && c.count > 0) || cards[cards.length - 1] : newest || cards[cards.length - 1]);
+  const kept = chosen.kind === 'now' ? null : await sheetsKept(day, chosen.key);
+  const live = chosen.kind === 'now' ? await sheetsNow(people, day) : null;
+  const away = new Set(leaves.map((l) => String(l.user)));
+  const eodOf = new Map(eods.map((r) => [String(r.user), r]));
+  const rows = people.map((p) => {
+    const id = String(p._id);
+    const found = live ? { sheet: live[id], at: now } : kept.get(id);
+    return {
+      id, name: p.name, role: p.role, sheet: found?.sheet || null, at: found?.at || null,
+      state: eodState({ report: eodOf.get(id), day, settings, now, off, leave: away.has(id), before: S.isBefore(day, p, start) }),
+    };
+  });
+  const roles = REPORTING_ROLES.map((role) => {
+    const list = rows.filter((r) => r.role === role);
+    return { role, label: ROLE_LABELS[role] || role, people: list, total: sumOf(list.filter((r) => r.sheet).map((r) => r.sheet)) };
+  }).filter((g) => g.people.length);
+  res.json({
+    success: true, day, today, off, weekday: weekdayOf(day), cards, report: chosen.key, eodTime: settings.eod.time,
+    roles, total: sumOf(rows.filter((r) => r.sheet).map((r) => r.sheet)), people: rows.length, counted: rows.filter((r) => r.sheet).length,
   });
 });
 
@@ -445,4 +528,4 @@ const updateItem = asyncHandler(async (req, res) => {
   res.json({ success: true, message: 'Item saved.', item: itemView(item) });
 });
 
-module.exports = { canRead, isSenior, myDay, myTodo, saveEntry, addWork, changeWork, sendEod, team, personDay, personSaves, setLeave, overview, getReport, review, mark, getSetup, saveSettings, addItem, updateItem, isBoss };
+module.exports = { teamSheet, canRead, isSenior, myDay, myTodo, saveEntry, addWork, changeWork, sendEod, team, personDay, personSaves, setLeave, overview, getReport, review, mark, getSetup, saveSettings, addItem, updateItem, isBoss };

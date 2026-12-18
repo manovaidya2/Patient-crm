@@ -35,6 +35,7 @@ router.post('/flags/:id/:step', proofFiles, f.step);
 
 // Everyone's day, and the checks
 router.get('/team', readers, c.team);
+router.get('/sheet', readers, c.teamSheet);
 router.get('/person/:id', readers, c.personDay);
 router.get('/person/:id/saves', readers, c.personSaves);
 router.post('/person/:id/leave', bossOnly, c.setLeave);

@@ -1,7 +1,8 @@
 // Daily reports: the overview (Admin, Doctor), everyone's day and reports, the given tasks, and the setup.
 // The Admin and the Manager check the reports; the Doctor reads them.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, FileCheck2, Flag, Printer } from 'lucide-react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, ChevronRight, FileCheck2, Flag, History, Printer, UserRound } from 'lucide-react';
 import api from '../api/axios.js';
 import useLiveEvent from '../api/useLiveEvent.js';
 import useStaleState from '../hooks/useStaleState.js';
@@ -17,6 +18,7 @@ import Overview from './Overview.jsx';
 import TasksTab from './Tasks.jsx';
 import Setup from './Setup.jsx';
 import FlagsTab, { FlagForm, useFlags } from './Flags.jsx';
+import TeamSheet, { CountSheet } from './Sheet.jsx';
 
 // The checklist of the day: every item with when it was done, or that it was not. Done items can be checked like any entry.
 const isDone = (r) => (r.kind === 'count' ? r.count > 0 : Boolean(r.done));
@@ -145,7 +147,7 @@ function SelectionBar({ keys, report, toReturn, onVerify, onReturn, onClear }) {
   );
 }
 
-// Every save the CRM logged for the person: the raw trace behind the log.
+// The activity log: every time the person saved something in the CRM that day, as the CRM logged it by itself.
 function Saves({ personId, day }) {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState('');
@@ -156,7 +158,7 @@ function Saves({ personId, day }) {
   }, [personId, day]);
   if (error) return <p role="alert" className={alertBox}>{error}</p>;
   if (!rows) return <p className="text-[13px] text-charcoal/55">Loading…</p>;
-  if (!rows.length) return <p className="text-[13px] text-charcoal/60">Nothing was saved in the CRM on this day.</p>;
+  if (!rows.length) return <p className="text-[13px] text-charcoal/60">This person saved nothing in the CRM on this day.</p>;
   return <ol className="divide-y divide-[#F1E9D8]">{rows.map((r, i) => <li key={`${r.at}-${i}`} className="grid gap-x-3 py-2 text-[12.5px] sm:grid-cols-[70px_minmax(0,1fr)_minmax(0,2.5fr)]"><span className="tabular-nums text-charcoal/60">{timeOf(r.at)}</span><span className="font-semibold text-charcoal">{r.module}</span><span className="min-w-0 break-words text-charcoal/75">{r.action}: {r.summary}</span></li>)}</ol>;
 }
 
@@ -235,7 +237,7 @@ function PersonDay({ personId, day, setDay, user, onBack, onChanged, showToast }
     catch (err) { showToast(messageOf(err, 'Could not save. Try again.'), 'error'); }
   };
 
-  const back = <button type="button" onClick={onBack} className="inline-flex items-center gap-1 text-[13px] font-semibold text-sage hover:underline"><ChevronLeft size={15} />Back</button>;
+  const back = <button type="button" onClick={onBack} className="inline-flex items-center gap-1.5 text-sm font-medium text-sage hover:text-charcoal print:hidden"><ArrowLeft size={15} />Back to Daily reports</button>;
   if (!data) return <div className="space-y-3">{back}{error ? <p role="alert" className={alertBox}>{error}</p> : <p className="text-[13px] text-charcoal/55">Loading…</p>}</div>;
 
   const mayCheck = data.can.check;
@@ -251,40 +253,47 @@ function PersonDay({ personId, day, setDay, user, onBack, onChanged, showToast }
     ...(eod ? [['eod', 'End-of-day report']] : []),
     ['live', data.isToday ? 'Live now' : 'Whole day'],
     ...data.slots.filter((s) => s.report).map((s) => [s.key, `${s.label}, ${clockLabel(s.time)}`]),
-    ['saves', 'Every save'],
   ];
   const shown = current === 'eod' ? eod : current === 'live' ? { ...data.live, marks: eod?.marks || [] } : slotReport;
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">{back}<DayPicker day={data.day} today={data.today} onChange={setDay} /></div>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="font-display text-lg font-extrabold text-charcoal">{data.person.name}</h2>
-          <p className="text-[12.5px] text-charcoal/60">{data.person.roleLabel} · {dayLabel(data.day)}</p>
+      <div>{back}</div>
+      <PageHeader icon={UserRound} title={data.person.name} subtitle={`${data.person.roleLabel} · ${dayLabel(data.day)}`}
+        actions={<><StatePill state={data.eod.state} /><DayPicker day={data.day} today={data.today} onChange={setDay} /></>} />
+      {error && <p role="alert" className={alertBox}>{error}</p>}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 print:hidden">
+        {/* The reports of the day on the left; the CRM's own trail and the actions on the right. */}
+        <div role="group" aria-label="What to show" className="flex flex-wrap items-center gap-1.5">
+          {views.map(([key, label]) => <Chip key={key} on={current === key} onClick={() => setView(key)}>{label}</Chip>)}
+          <span aria-hidden="true" className="mx-1 h-5 w-px bg-cardline" />
+          <Chip on={current === 'saves'} onClick={() => setView('saves')}><History size={13} className="-mt-0.5 mr-1 inline" aria-hidden="true" />Activity log</Chip>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <StatePill state={data.eod.state} />
           {mayCheck && !eod && !data.off && <Button variant="outline" size="sm" onClick={() => leave(Boolean(data.leave))}>{data.leave ? 'Remove leave' : 'Mark on leave'}</Button>}
           <Button variant="outline" size="sm" disabled={!shown && current !== 'saves'} onClick={() => { if (!printPart(page.current, `${data.person.name}, ${dayLabel(data.day)}`)) showToast('The browser blocked the print window. Allow pop-ups for this site.', 'error'); }}><Printer size={14} />Print or save PDF</Button>
         </div>
       </div>
-      {error && <p role="alert" className={alertBox}>{error}</p>}
-      <div className="flex flex-wrap gap-1.5">{views.map(([key, label]) => <Chip key={key} on={current === key} onClick={() => setView(key)}>{label}</Chip>)}</div>
       {raising && <div ref={raiseBox}><FlagForm kind="red" people={[]} categories={{}} preset={raising} showToast={showToast} onClose={() => setRaising(null)} onDone={() => { setRaising(null); flagsOfDay.load(); }} /></div>}
       {current === 'eod' && mayCheck && <ReviewBox report={eod} ids={ids} send={send} onSelect={select} />}
 
       <div ref={page} className="space-y-4">
-        {current === 'saves' && <Section title="Every save in the CRM"><Saves personId={personId} day={data.day} /></Section>}
+        {current === 'saves' && (
+          <Section title="Activity log" icon={History}>
+            <p className={`${noteBox} mb-3`}>Every time {data.person.name} saved something in the CRM on this day, with the time and the page. The CRM writes this by itself, so it shows what was really done and when. Use it to cross-check the report.</p>
+            <Saves personId={personId} day={data.day} />
+          </Section>
+        )}
         {current !== 'saves' && !shown && <p className="text-[13px] text-charcoal/55">Loading the report…</p>}
         {current !== 'saves' && shown && (
           <>
             {current === 'eod' && <p className="text-[13px] text-charcoal/75">Sent {whenOf(eod.sentAt)}{eod.late ? <span className="font-semibold text-[#7C5B2E]">, {lateText(eod.lateByMinutes)}</span> : ''}.{data.eod.optional ? ' A report was not needed on this day.' : ''}</p>}
             {current === 'eod' && eod.remark && <p className={`${noteBox} whitespace-pre-wrap break-words`}>“{eod.remark}”</p>}
-            {slot && <p className="text-[13px] text-charcoal/75">Sent by itself. It holds the day up to {timeOf(shown.asOf)}.</p>}
+            {slot && <p className={noteBox}><b>{slot.label}, {clockLabel(slot.time)}.</b> Sent by the system by itself{shown.takenAt ? `, ${whenOf(shown.takenAt)}` : ''}. It holds the work up to {timeOf(shown.asOf)}.</p>}
             {current === 'live' && !eod && data.eod.optional && <p className="text-[13px] text-charcoal/75">{data.leave ? 'On leave on this day' : 'The clinic is closed on this day'}: a report is not needed, but it can be sent.</p>}
             {current === 'live' && !eod && data.eod.state === 'not_sent' && <p className="text-[13px] font-semibold text-[#9F1D1D]">No end-of-day report was sent. It was due by {clockLabel(data.eod.time)}.</p>}
             <DayNumbers content={shown} />
+            <CountSheet sheet={shown.sheet} />
             <DayParts key={current} title="Work done in the CRM" content={shown} live={current === 'live' && data.isToday} marks={shown.marks} role={role} check={check} />
             {shown.routine.length > 0 && <Checklist lines={shown.routine} marks={shown.marks} check={check} />}
           </>
@@ -311,12 +320,12 @@ const FILTERS = { waiting: 'Waiting for check', verified: 'Verified', returned: 
 const COLS = 'sm:grid sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(0,1.6fr)_minmax(0,0.6fr)_minmax(0,1.9fr)_16px]';
 
 function PersonRow({ person, onOpen }) {
-  const { eod } = person; const s = person.latest?.summary; const p = person.latest?.pending;
+  const { eod } = person; const s = person.latest?.summary; const p = person.latest?.pending; const c = person.latest?.count;
   return (
     <li>
       <button type="button" onClick={() => onOpen(person.id)} className={`flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-2 py-2.5 text-left text-[12.5px] text-charcoal/75 transition hover:bg-[#FBF7ED] ${COLS}`}>
         <span className="w-full min-w-0 truncate text-[13.5px] font-bold text-charcoal sm:w-auto">{person.name}</span>
-        <span>{s ? <><span className="font-bold tabular-nums text-charcoal">{s.done}</span> done{s.own ? ` + ${s.own} extra` : ''}</> : '–'}</span>
+        <span>{s ? <><span className="font-bold tabular-nums text-charcoal">{s.done}</span> done{s.own ? ` + ${s.own} extra` : ''}{c?.todo > 0 && <span className="block text-[11.5px] tabular-nums text-charcoal/60">today’s work {c.done}/{c.todo} · {c.pct}%</span>}</> : '–'}</span>
         <span className="tabular-nums">{!p ? '–' : p.before === undefined ? `${p.total} pending` : <><span className={p.today ? 'font-bold text-[#C2410C]' : ''}>{p.today} of today</span>, <span className={p.before ? 'font-bold text-[#9F1D1D]' : ''}>{p.before} from before</span></>}</span>
         <span className="tabular-nums">{s ? `${s.calls} calls` : ''}</span>
         <span className="flex flex-wrap items-center gap-1.5">
@@ -336,12 +345,20 @@ export default function DailyReports() {
   const senior = [ROLES.ADMIN, ROLES.DOCTOR].includes(user?.role);
   const boss = isAdminLike(user);
   const { toasts, showToast, dismissToast } = useToast();
-  const [tab, setTab] = useState(senior ? 'overview' : 'people');
+  const navigate = useNavigate(); const location = useLocation();
+  const [params, setParams] = useSearchParams();
+  const tabs = [...(senior ? ['overview'] : []), 'people', 'sheet', 'tasks', 'flags', ...(boss ? ['setup'] : [])];
+  const tab = tabs.includes(params.get('tab')) ? params.get('tab') : tabs[0];
+  // An open person is a page of its own in the browser's history: one Back returns to the list, on the same tab.
+  const person = params.get('person') ? { id: params.get('person'), day: /^\d{4}-\d{2}-\d{2}$/.test(params.get('day') || '') ? params.get('day') : '' } : null;
+  const setTab = (next) => setParams({ tab: next }, { replace: true });
+  const open = (id, onDay) => setParams({ tab, person: id, ...(onDay ? { day: onDay } : {}) }, { state: { fromList: true } });
+  const setPersonDay = (next) => setParams({ tab, person: person.id, ...(next ? { day: next } : {}) }, { replace: true, state: location.state });
+  const close = () => (location.state?.fromList ? navigate(-1) : setParams({ tab }, { replace: true }));
   const [day, setDay] = useState('');
   const [data, setData] = useStaleState(`daily-team|${day}`, null);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('');
-  const [person, setPerson] = useState(null); // { id, day }
 
   const load = useCallback(async () => {
     try { const { data: d } = await api.get('/daily/team', { params: day ? { day } : {}, skipCache: true }); setData(d); setError(''); }
@@ -349,20 +366,23 @@ export default function DailyReports() {
   }, [day, setData]);
   useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, [load]);
   useLiveEvent('daily:changed', () => load());
+  // A report the system sent by itself: said here, so nobody has to look for it.
+  useLiveEvent('daily:report', (sent) => { if (sent?.label) showToast(`${sent.label} (${clockLabel(sent.time)}) is in: sent by the system for ${sent.people} ${sent.people === 1 ? 'person' : 'people'}. See it under “Count sheet”.`); });
 
   const groups = useMemo(() => (data?.roles || []).map((g) => ({ ...g, people: g.people.filter((p) => !filter || p.eod.state === filter) })).filter((g) => g.people.length), [data, filter]);
   const pick = (state) => setFilter((old) => (old === state ? '' : state));
   const s = data?.summary;
-  const open = (id, onDay) => setPerson({ id, day: onDay || '' });
 
   return (
     <div className="space-y-4">
-      <PageHeader icon={FileCheck2} title="Daily reports" subtitle={boss ? 'Who did what, when and for whom. Open a person to check their report.' : 'Who did what, when and for whom.'}
-        actions={tab === 'people' && data && !person ? <DayPicker day={data.day} today={data.today} onChange={(d) => { setDay(d === data.today ? '' : d); setFilter(''); }} /> : null} />
-      <Tabs label="Daily reports" value={tab} onChange={(t) => { setTab(t); setPerson(null); }} tabs={[...(senior ? [['overview', 'Overview', 0]] : []), ['people', 'People', boss ? s?.waiting || 0 : 0], ['tasks', 'Tasks', 0], ['flags', 'Flags', 0], ...(boss ? [['setup', 'Setup', 0]] : [])]} />
+      {/* The list has the page's heading and tabs; an open person is shown alone, as a page of its own. */}
+      {!person && <PageHeader icon={FileCheck2} title="Daily reports" subtitle={boss ? 'Who did what, when and for whom. Open a person to check their report.' : 'Who did what, when and for whom.'}
+        actions={tab === 'people' && data ? <DayPicker day={data.day} today={data.today} onChange={(d) => { setDay(d === data.today ? '' : d); setFilter(''); }} /> : null} />}
+      {!person && <Tabs label="Daily reports" value={tab} onChange={setTab} tabs={[...(senior ? [['overview', 'Overview', 0]] : []), ['people', 'People', boss ? s?.waiting || 0 : 0], ['sheet', 'Count sheet', 0], ['tasks', 'Tasks', 0], ['flags', 'Flags', 0], ...(boss ? [['setup', 'Setup', 0]] : [])]} />}
 
-      {person && <PersonDay personId={person.id} day={person.day} setDay={(d) => setPerson({ id: person.id, day: d })} user={user} onBack={() => setPerson(null)} onChanged={load} showToast={showToast} />}
+      {person && <PersonDay key={person.id} personId={person.id} day={person.day} setDay={setPersonDay} user={user} onBack={close} onChanged={load} showToast={showToast} />}
       {!person && tab === 'overview' && <Overview role={user?.role} onPerson={open} showToast={showToast} />}
+      {!person && tab === 'sheet' && <TeamSheet onPerson={open} showToast={showToast} />}
       {!person && tab === 'tasks' && <TasksTab showToast={showToast} />}
       {!person && tab === 'flags' && <FlagsTab showToast={showToast} />}
       {!person && tab === 'setup' && <Setup showToast={showToast} />}

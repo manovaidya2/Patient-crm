@@ -74,6 +74,9 @@ const reportSchema = new Schema({
   tasks: { type: Schema.Types.Mixed, default: null },
   // The headline numbers (rules.summaryOf), so a list or an overview does not have to read the records again.
   summary: { type: Schema.Types.Mixed, default: null },
+  // The count sheet (sheet.js): every kind of work with to do / done / left / percent, and its total. Reports made
+  // before the sheet was kept have none; it is then worked out from what they hold.
+  sheet: { type: Schema.Types.Mixed, default: null },
   // Open work at that moment: { total, today, before, nodate, list: [{ group, page, title, detail, due ... }] },
   // or null when it could not be read then (never a made-up 0). Older reports have only { total, overdue }.
   pending: { type: Schema.Types.Mixed, default: null },

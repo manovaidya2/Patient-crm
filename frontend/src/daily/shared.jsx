@@ -207,7 +207,7 @@ export function Proof({ files = [], written = false, onRemove }) {
   );
 }
 // The same rule as the server: a photo or a file, or the details in words (not only the name of the work again).
-export const PROOF_HELP = 'Proof is needed: add a photo or PDF, or write the details of what you did.';
+export const PROOF_HELP = 'Proof is needed: add a photo or PDF, or write the details of what you did (10 letters or more). Any one of the two is enough.';
 const plain = (text) => String(text || '').replace(/\s+/g, ' ').trim().toLowerCase();
 export const hasProof = ({ files = 0, note = '', what = '' }) => files > 0 || (plain(note).length >= 10 && plain(note) !== plain(what));
 

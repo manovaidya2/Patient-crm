@@ -14,16 +14,35 @@ const settingsView = (doc) => ({
   weeklyOff: Array.isArray(doc?.weeklyOff) ? doc.weeklyOff : [3],
 });
 
+// When open work came or was due, seen from a day: 'today' | 'before' (left over from an earlier day) | 'later' | 'nodate'.
+const groupOf = (due, day) => { if (!due) return 'nodate'; const d = dayOf(due); return d < day ? 'before' : d > day ? 'later' : 'today'; };
+// Did a finished record belong to an earlier day (planned for it, or waiting since then)?
+const isOldWork = (row, day) => { const d = row.due || (row.wait ? row.came : null); return Boolean(d) && (/^\d{4}-\d{2}-\d{2}$/.test(d) ? d : dayOf(d)) < day; };
+
 // A short, stable name for one record of a line, so the manager's mark stays on it when the day is read again.
 const hash = (text) => { let h = 5381; for (const ch of String(text)) h = ((h * 33) ^ ch.codePointAt(0)) >>> 0; return h.toString(36); };
 const recordId = (key, r) => `${key}|${r.at ? new Date(r.at).getTime().toString(36) : '0'}|${hash(r.title)}`;
 
+// The records of a line counted by their kind (tag and own name of the work), each with how many of them were work of
+// an earlier day ("old"). The count sheet reads these, so it stays exact when the list itself is cut to the newest.
+const partsOf = (records, day = '') => {
+  const parts = new Map();
+  for (const r of records) {
+    const id = `${r.tag || ''}|${r.what || ''}`;
+    const part = parts.get(id) || { tag: r.tag || '', what: r.what || '', n: 0, old: 0 };
+    part.n += 1;
+    if (day && isOldWork(r, day)) part.old += 1;
+    parts.set(id, part);
+  }
+  return [...parts.values()];
+};
+
 // A metric's records as one line of a report: the count, the split by tag and the newest records.
-const lineOf = (metric, records) => {
+const lineOf = (metric, records, day = '') => {
   const sorted = [...records].sort((a, b) => new Date(b.at || 0) - new Date(a.at || 0));
   const tags = {};
   for (const r of sorted) if (r.tag) tags[r.tag] = (tags[r.tag] || 0) + 1;
-  return { key: metric.key, label: metric.label, what: metric.what || metric.label, group: metric.group || 'done', live: Boolean(metric.live), noLog: Boolean(metric.noLog), count: sorted.length, tags, items: sorted.slice(0, ITEM_LIMIT).map((r) => ({ ...r, id: recordId(metric.key, r) })), more: Math.max(0, sorted.length - ITEM_LIMIT) };
+  return { key: metric.key, label: metric.label, what: metric.what || metric.label, group: metric.group || 'done', live: Boolean(metric.live), noLog: Boolean(metric.noLog), count: sorted.length, tags, parts: partsOf(sorted, day), items: sorted.slice(0, ITEM_LIMIT).map((r) => ({ ...r, id: recordId(metric.key, r) })), more: Math.max(0, sorted.length - ITEM_LIMIT) };
 };
 // A source that could not be read: shown as "not available", never as 0.
 const unavailableLine = (metric) => ({ key: metric.key, label: metric.label, group: metric.group || 'done', live: Boolean(metric.live), count: null, unavailable: true, tags: {}, items: [], more: 0 });
@@ -42,12 +61,8 @@ const routineDone = (line) => (line.kind === 'count' ? line.count > 0 : Boolean(
 // done in words. A few letters, or the name of the work once more, is not a proof.
 const PROOF_WORDS = 10;
 const isProofText = (note, what = '') => { const text = String(note || '').replace(/\s+/g, ' ').trim(); return text.length >= PROOF_WORDS && text.toLowerCase() !== String(what).replace(/\s+/g, ' ').trim().toLowerCase(); };
-const proofProblem = ({ files = 0, note = '', what = '' }) => (files > 0 || isProofText(note, what) ? '' : `Proof is needed: add a photo or a file, or write the details of what you did (at least ${PROOF_WORDS} letters).`);
+const proofProblem = ({ files = 0, note = '', what = '' }) => (files > 0 || isProofText(note, what) ? '' : `Proof is needed: add a photo or a file, or write the details of what you did (at least ${PROOF_WORDS} letters). Any one of the two is enough.`);
 
-// When open work came or was due, seen from a day: 'today' | 'before' (left over from an earlier day) | 'later' | 'nodate'.
-const groupOf = (due, day) => { if (!due) return 'nodate'; const d = dayOf(due); return d < day ? 'before' : d > day ? 'later' : 'today'; };
-// Did a finished record belong to an earlier day (planned for it, or waiting since then)?
-const isOldWork = (row, day) => { const d = row.due || (row.wait ? row.came : null); return Boolean(d) && (/^\d{4}-\d{2}-\d{2}$/.test(d) ? d : dayOf(d)) < day; };
 
 // The day as one list, first to last: what was done, for whom, when, how long it took and how long it waited.
 //   source: 'crm' recorded by the CRM | 'self' written down or ticked by the person | 'task' a task given to them
@@ -118,4 +133,4 @@ const eodState = ({ report, day, settings, now, off, leave = false, before = fal
   return now.getTime() > limit ? 'not_sent' : 'due';
 };
 
-module.exports = { flagOf, allGreen, carryMarks, PROOF_WORDS, isProofText, proofProblem, groupOf, isOldWork, DEFAULT_SLOTS, ITEM_LIMIT, settingsView, lineOf, unavailableLine, entryAt, routineDone, logOf, summaryOf, recordId, lateness, eodOpensAt, totalsOf, eodState, clockOf };
+module.exports = { partsOf, flagOf, allGreen, carryMarks, PROOF_WORDS, isProofText, proofProblem, groupOf, isOldWork, DEFAULT_SLOTS, ITEM_LIMIT, settingsView, lineOf, unavailableLine, entryAt, routineDone, logOf, summaryOf, recordId, lateness, eodOpensAt, totalsOf, eodState, clockOf };

@@ -6,6 +6,7 @@ const { DailySettings, DailyItem, DailyEntry, DailyReport, DailyWork, DailyTask,
 const { METRICS, REPORTING_ROLES, CALL_KEYS } = require('./metrics');
 const { dayOf, atIst, rangeOf, weekdayOf, addDays } = require('./time');
 const { settingsView, lineOf, unavailableLine, entryAt, lateness, eodOpensAt, summaryOf, groupOf, logOf, carryMarks } = require('./rules');
+const { sheetOf } = require('./sheet');
 
 const loadSettings = async () => settingsView(await DailySettings.findOne({ key: 'main' }).lean());
 const isOff = (day, settings) => settings.weeklyOff.includes(weekdayOf(day));
@@ -28,7 +29,7 @@ const numbersOf = async (user, day, asOf = new Date()) => {
       // 'due' lists are about the whole day (what was due), whatever the hour of the report.
       // eslint-disable-next-line no-await-in-loop
       const records = await metric.run(metric.group === 'due' ? { ...ctx, to } : ctx);
-      if (records) lines.push(lineOf(metric, records)); // null: the line does not apply to this person
+      if (records) lines.push(lineOf(metric, records, day)); // null: the line does not apply to this person
     } catch (error) {
       console.error(`Daily numbers ${metric.key}: ${error.message}`);
       lines.push(unavailableLine(metric));
@@ -85,14 +86,16 @@ const openWorkOf = async (user, day = dayOf()) => {
   const { COLLECTORS, itemsOf } = require('../controllers/myDayController');
   const { splitSteps } = require('../controllers/pendingStepsController');
   const pages = Object.keys(PAGES).filter((page) => PAGES[page].includes(user.role) && COLLECTORS[page] && page !== CHAT);
-  const all = []; const unread = []; let unlisted = 0;
+  const all = []; const unread = []; const more = []; let unlisted = 0;
   for (const page of pages) {
     try {
       // eslint-disable-next-line no-await-in-loop
       const [items, count] = await Promise.all([itemsOf(page, user), countOf(page, user)]);
       for (const section of splitSteps({ page, count: Math.max(Number(count) || 0, items.length), items }, stepRole(user)).filter((x) => x.mine !== false)) {
-        unlisted += Math.max(0, section.count - section.items.length);
-        for (const i of section.items) all.push({ group: groupOf(i.due, day), page, step: section.title || '', key: i.key, title: i.title, detail: i.detail, due: i.due || null, since: Boolean(i.waitingSince), ...(i.dayOnly ? { dayOnly: true } : {}), href: i.href });
+        const extra = Math.max(0, section.count - section.items.length);
+        unlisted += extra;
+        if (extra) more.push({ page, step: section.title || '', stepKey: section.step || '', n: extra }); // counted on the page, not listed by name
+        for (const i of section.items) all.push({ group: groupOf(i.due, day), page, step: section.title || '', ...(section.step ? { stepKey: section.step } : {}), key: i.key, title: i.title, detail: i.detail, due: i.due || null, since: Boolean(i.waitingSince), ...(i.dayOnly ? { dayOnly: true } : {}), href: i.href });
       }
     } catch (error) {
       console.error(`Open work ${page} of ${user.name}: ${error.message}`);
@@ -102,32 +105,40 @@ const openWorkOf = async (user, day = dayOf()) => {
   const list = all.filter((i) => i.group !== 'later');
   list.sort((a, b) => (a.due ? new Date(a.due) : Infinity) - (b.due ? new Date(b.due) : Infinity));
   const count = (group) => list.filter((i) => i.group === group).length;
-  return { total: list.length + unlisted, today: count('today'), before: count('before'), nodate: count('nodate'), unlisted, unread, list };
+  return { total: list.length + unlisted, today: count('today'), before: count('before'), nodate: count('nodate'), unlisted, unread, list, more };
 };
 // What a report keeps of it: every count, and up to this many names of each kind.
 const PENDING_NAMES = 100;
-const pendingOf = async (user, day = dayOf()) => {
+const keptOf = (work) => { const seen = {}; const { more, ...rest } = work; return { ...rest, overdue: work.before, list: work.list.filter((i) => { seen[i.group] = (seen[i.group] || 0) + 1; return seen[i.group] <= PENDING_NAMES; }) }; };
+// The open work twice: `full` with every item (the count sheet is made from it), `kept` as a report stores it.
+const openOf = async (user, day = dayOf()) => {
   try {
-    const work = await openWorkOf(user, day);
-    const seen = {};
-    return { ...work, overdue: work.before, list: work.list.filter((i) => { seen[i.group] = (seen[i.group] || 0) + 1; return seen[i.group] <= PENDING_NAMES; }) };
+    const full = await openWorkOf(user, day);
+    return { full, kept: keptOf(full) };
   } catch (error) {
     console.error(`Daily pending for ${user.name}: ${error.message}`);
     return null;
   }
 };
+const pendingOf = async (user, day = dayOf()) => (await openOf(user, day))?.kept || null;
+// The count sheet of what a report holds. `pending` is the open work with its whole list when there is one.
+const sheetFor = (user, day, body, pending) => sheetOf({ role: user.role, day, numbers: body.numbers, routine: body.routine, work: body.work, tasks: body.tasks, pending });
 
 // Everything a report holds, as of a moment.
 const NEAR_NOW = 10 * 60000;
-const gather = async (user, day, asOf) => {
-  const isNow = Math.abs(Date.now() - new Date(asOf).getTime()) < NEAR_NOW;
-  const [numbers, routine, work, tasks, activity, pending] = await Promise.all([
-    numbersOf(user, day, asOf), routineOf(user, day, asOf), workOf(user, day, asOf), tasksOf(user, day, asOf), activityOf(user, day, asOf).catch(() => null), isNow ? pendingOf(user, day) : null,
+const gather = async (user, day, asOf, near = NEAR_NOW) => {
+  const isNow = Math.abs(Date.now() - new Date(asOf).getTime()) < near;
+  const [numbers, routine, work, tasks, activity, open] = await Promise.all([
+    numbersOf(user, day, asOf), routineOf(user, day, asOf), workOf(user, day, asOf), tasksOf(user, day, asOf), activityOf(user, day, asOf).catch(() => null), isNow ? openOf(user, day) : null,
   ]);
-  return { numbers, routine, work, tasks, activity, pending, summary: summaryOf({ numbers, routine, work, tasks }, CALL_KEYS, day) };
+  const body = { numbers, routine, work, tasks };
+  return { ...body, activity, pending: open?.kept || null, summary: summaryOf(body, CALL_KEYS, day), sheet: sheetFor(user, day, body, open?.full || null) };
 };
 
 // The system's own report of a slot for one person. Safe to run twice: the second run finds the first copy.
+// Told when the system has taken reports by itself, so the open screens can say so (server.js gives the sender).
+let tell = null;
+const onTaken = (fn) => { tell = fn; };
 const takeAuto = async (user, day, slot) => {
   const asOf = atIst(day, slot.time);
   const exists = await DailyReport.findOne({ user: user._id, day, slot: slot.key }).select('_id').lean();
@@ -157,10 +168,14 @@ const runDue = (now = new Date()) => {
     for (const slot of dueSlots) {
       // eslint-disable-next-line no-await-in-loop
       const have = new Set((await DailyReport.find({ day, slot: slot.key }).select('user').lean()).map((r) => String(r.user)));
+      let now1 = 0;
       for (const user of users.filter((u) => !have.has(String(u._id)))) {
         // eslint-disable-next-line no-await-in-loop
-        if (await takeAuto(user, day, slot)) taken += 1;
+        if (await takeAuto(user, day, slot)) now1 += 1;
       }
+      taken += now1;
+      // The whole team's report of this time is in: said once, when the last copy of it is made.
+      if (now1 && have.size === 0) { try { tell?.({ day, slot: slot.key, label: slot.label, time: slot.time, people: now1 }); } catch (error) { console.error(`Daily report notice: ${error.message}`); } }
     }
     return { taken };
   })().catch((error) => { console.error(`Daily reports could not be taken: ${error.message}`); return { taken: 0, error: true }; })
@@ -172,9 +187,12 @@ const runDue = (now = new Date()) => {
 // The last week is completed when copies are missing (the first start, or a server that was off).
 const CLOSE_BACK = 7;
 let closedFor = ''; let closing = null;
+// The copy is made in the night, when nobody works: what is open then is what was left when the day ended. A copy
+// made later (the server was off) cannot know it any more.
+const NIGHT = 8 * 3600000;
 const closeDay = async (user, day) => {
   const asOf = rangeOf(day).to;
-  const body = await gather(user, day, asOf);
+  const body = await gather(user, day, asOf, NIGHT);
   await DailyReport.findOneAndUpdate({ user: user._id, day, slot: 'close' }, { $set: { userName: user.name, role: user.role, slotLabel: 'The whole day', auto: true, asOf, takenAt: new Date(), ...body } }, { upsert: true, setDefaultsOnInsert: true });
 };
 const closeDays = (now = new Date()) => {
@@ -212,13 +230,15 @@ const sendEod = async (user, { day, remark = '', now = new Date() }) => {
   const existing = await DailyReport.findOne({ user: user._id, day, slot: 'eod' });
   if (existing?.reviewState === 'verified') return { error: 'This report is verified by the manager and can no longer be changed.', status: 409 };
   const [body, leave] = await Promise.all([gather(user, day, now), DailyLeave.exists({ user: user._id, day })]);
+  // A report of an earlier day sent now: what is open now is not what was open then, so it is not kept with it.
+  if (day !== today) { body.pending = null; body.sheet = sheetFor(user, day, body, null); }
   const stamp = { remark: String(remark || '').trim().slice(0, 2000), sentAt: now, asOf: now, takenAt: now, ...lateness(day, settings.eod, now, off || Boolean(leave)) };
   if (!existing) {
     const report = await DailyReport.create({ user: user._id, userName: user.name, role: user.role, day, slot: 'eod', slotLabel: 'End-of-day report', auto: false, ...body, ...stamp });
     return { report, first: true };
   }
   // Sent again: the copy that was there is kept as a revision; lateness stays as it was the first time.
-  existing.revisions.push({ numbers: existing.numbers, routine: existing.routine, work: existing.work, tasks: existing.tasks, summary: existing.summary, remark: existing.remark, sentAt: existing.sentAt, pending: existing.pending, reviewState: existing.reviewState, reviewNote: existing.reviewNote });
+  existing.revisions.push({ numbers: existing.numbers, routine: existing.routine, work: existing.work, tasks: existing.tasks, summary: existing.summary, sheet: existing.sheet, remark: existing.remark, sentAt: existing.sentAt, pending: existing.pending, reviewState: existing.reviewState, reviewNote: existing.reviewNote });
   if (existing.reviewState === 'returned') existing.returns.forEach((r) => { if (!r.resentAt) r.resentAt = now; });
   const before = existing.toObject();
   Object.assign(existing, body, { marks: carryMarks(before.marks, logOf(before), logOf(body), now), remark: stamp.remark, sentAt: now, asOf: now, takenAt: now, reviewState: '', reviewNote: '', reviewedBy: null, reviewedByName: '', reviewedAt: null });
@@ -227,4 +247,4 @@ const sendEod = async (user, { day, remark = '', now = new Date() }) => {
   return { report: existing, first: false };
 };
 
-module.exports = { openWorkOf, loadSettings, isOff, reporters, numbersOf, liveNumbers, routineOf, workOf, tasksOf, activityOf, pendingOf, gather, takeAuto, runDue, closeDays, closeDay, closeAgain, startDay, isBefore, sendEod };
+module.exports = { openOf, sheetFor, onTaken, openWorkOf, loadSettings, isOff, reporters, numbersOf, liveNumbers, routineOf, workOf, tasksOf, activityOf, pendingOf, gather, takeAuto, runDue, closeDays, closeDay, closeAgain, startDay, isBefore, sendEod };
