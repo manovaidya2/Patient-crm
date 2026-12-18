@@ -65,6 +65,8 @@ export default function PublicPurchaseOrder() {
   const show = (message) => { setError(message); window.setTimeout(() => errorBox.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); };
   const data = state.data;
   const items = data?.consentItems || [];
+  // The new purchase order (format 2) has one section fewer: the consent is section 3.
+  const consentNo = Number(data?.snapshot?.format) >= 2 ? 3 : 4;
   const allTicked = items.length > 0 && items.every((item) => ticks.includes(item.key));
 
   const pickPhoto = (file) => {
@@ -124,21 +126,21 @@ export default function PublicPurchaseOrder() {
     <>
       <p className="mx-auto mb-3 max-w-3xl rounded-xl bg-white/70 px-3 py-2 text-[13px] text-charcoal/70">कृपया purchase order ध्यान से पढ़ें, नीचे सहमति पर टिक करें और sign करके <b>Submit</b> करें। · Please read the purchase order, tick the consent below, sign and submit.</p>
       <DigitalPoPaper snapshot={data.snapshot} refNo={data.ref}>
-        <h2 className="mb-2 mt-6 flex items-baseline gap-2 border-b border-[#D9E2DC] pb-1 font-display text-[15px] font-bold text-[#173F33]"><span className="text-[#1F5F4A]">4.</span>Parent acknowledgement &amp; consent · सहमति</h2>
+        <h2 className="mb-2 mt-6 flex items-baseline gap-2 border-b border-[#D9E2DC] pb-1 font-display text-[15px] font-bold text-[#173F33]"><span className="text-[#1F5F4A]">{consentNo}.</span>Parent acknowledgement &amp; consent · सहमति</h2>
         <div className="space-y-2">
           {items.map((item) => {
             const on = ticks.includes(item.key);
             return (
               <label key={item.key} className={`flex cursor-pointer gap-3 rounded-xl border p-3 transition ${on ? 'border-[#1F5F4A] bg-[#F2F7F4]' : 'border-[#D9E2DC] bg-white'}`}>
                 <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-[#1F5F4A]" checked={on} onChange={() => setTicks((t) => (on ? t.filter((k) => k !== item.key) : [...t, item.key]))} />
-                <span className="text-[14px] leading-snug">{item.en}<span className="mt-0.5 block text-[13px] text-charcoal/65">{item.hi}</span></span>
+                <span className="text-[14px] leading-snug">{item.en}{item.hi && <span className="mt-0.5 block text-[13px] text-charcoal/65">{item.hi}</span>}</span>
               </label>
             );
           })}
           {items.length > 1 && <button type="button" onClick={() => setTicks(allTicked ? [] : items.map((i) => i.key))} className="text-[13px] font-bold text-[#1F5F4A] underline">{allTicked ? 'Untick all' : 'Tick all · सब पर टिक करें'}</button>}
         </div>
 
-        <h2 className="mb-2 mt-6 flex items-baseline gap-2 border-b border-[#D9E2DC] pb-1 font-display text-[15px] font-bold text-[#173F33]"><span className="text-[#1F5F4A]">5.</span>Signature · हस्ताक्षर</h2>
+        <h2 className="mb-2 mt-6 flex items-baseline gap-2 border-b border-[#D9E2DC] pb-1 font-display text-[15px] font-bold text-[#173F33]"><span className="text-[#1F5F4A]">{consentNo + 1}.</span>Signature · हस्ताक्षर</h2>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block text-[13px] font-bold">Your full name · आपका पूरा नाम
             <input value={signerName} maxLength={80} onChange={(e) => setSignerName(e.target.value)} className="mt-1 w-full rounded-xl border border-[#C9D5CD] bg-white px-3 py-2.5 text-[15px] outline-none focus:border-[#1F5F4A]" autoComplete="name" />

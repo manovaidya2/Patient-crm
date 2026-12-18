@@ -79,7 +79,24 @@ async function renderDigitalPoPdf({ refNo, snapshot, signed = null, consentItems
         y += boxH + gap;
       }
 
-      // 2. Components and their values.
+      const money = (label, value, { bold = false, fill = C.ink, band = false, size = 10.5 } = {}) => {
+        const rowH = 12 + Math.max(h(label, CW - 200, 10.5, bold), h(value, 170, size, bold));
+        ensure(rowH);
+        if (band) doc.save().rect(L, y, CW, rowH).fill(C.band).restore();
+        t(label, L + 8, y + 6, CW - 200, 10.5, bold, 'left', bold ? C.ink : C.muted);
+        t(value, R - 178, y + 6 - (size - 10.5) / 2, 170, size, bold, 'right', fill);
+        y += rowH; hr(y, band ? C.brand : C.line, band ? 1.2 : 0.7);
+      };
+
+      // Format 2 (from 2026-12-18): one section, the PO value, the first payment and the tentative payment (what is left after it).
+      if (s.format >= 2) {
+        heading(2, 'Program value & payment');
+        hr(y);
+        money('PO value', rupees(s.poValue), { bold: true });
+        money('First payment', rupees(s.firstPayment));
+        money('Tentative payment', rupees(s.tentativePayment), { bold: true, band: true, size: 13 });
+      } else {
+      // 2. Components and their values (purchase orders made before 2026-12-18).
       heading(2, 'Treatment & support components');
       const valueW = 110, nameW = CW - valueW - 24;
       hr(y);
@@ -102,14 +119,6 @@ async function renderDigitalPoPdf({ refNo, snapshot, signed = null, consentItems
 
       // 3. Program value & payment.
       heading(3, 'Program value & payment');
-      const money = (label, value, { bold = false, fill = C.ink, band = false, size = 10.5 } = {}) => {
-        const rowH = 12 + Math.max(h(label, CW - 200, 10.5, bold), h(value, 170, size, bold));
-        ensure(rowH);
-        if (band) doc.save().rect(L, y, CW, rowH).fill(C.band).restore();
-        t(label, L + 8, y + 6, CW - 200, 10.5, bold, 'left', bold ? C.ink : C.muted);
-        t(value, R - 178, y + 6 - (size - 10.5) / 2, 170, size, bold, 'right', fill);
-        y += rowH; hr(y, band ? C.brand : C.line, band ? 1.2 : 0.7);
-      };
       hr(y);
       money('Selected components value', rupees(s.referenceValue));
       if (s.concession > 0) money('Approved concession', `− ${rupees(s.concession)}`, { fill: C.green });
@@ -127,14 +136,16 @@ async function renderDigitalPoPdf({ refNo, snapshot, signed = null, consentItems
         y += rowH; hr(y);
       }
       if (s.note) { ensure(26); y += 6; t(s.note, L, y, CW, 8.5, false, 'left', C.muted); y += h(s.note, CW, 8.5) + 2; }
+      }
 
       if (signed) {
-        // 4. The consent the parent ticked (English + Hindi), as on the link.
-        heading(4, 'Parent acknowledgement & consent');
+        // The consent the parent ticked (English + Hindi on older ones), as on the link. Numbered after the sections.
+        const next = s.format >= 2 ? 3 : 4;
+        heading(next, 'Parent acknowledgement & consent');
         const textW = CW - 22;
         for (const item of consentItems) {
           const ticked = (signed.consents || []).includes(item.key);
-          const rowH = h(item.en, textW, 10) + h(item.hi, textW, 9) + 8;
+          const rowH = h(item.en, textW, 10) + (item.hi ? h(item.hi, textW, 9) : 0) + 8;
           ensure(rowH);
           const bx = L + 2, by = y + 3;
           if (ticked) {
@@ -144,12 +155,12 @@ async function renderDigitalPoPdf({ refNo, snapshot, signed = null, consentItems
             doc.save().strokeColor(C.muted).lineWidth(0.9).roundedRect(bx, by, 11, 11, 2).stroke().restore();
           }
           t(item.en, L + 22, y, textW, 10);
-          t(item.hi, L + 22, y + h(item.en, textW, 10), textW, 9, false, 'left', C.muted);
+          if (item.hi) t(item.hi, L + 22, y + h(item.en, textW, 10), textW, 9, false, 'left', C.muted);
           y += rowH;
         }
 
-        // 5. Signature: the image, who signed and when.
-        heading(5, 'Signature');
+        // Signature: the image, who signed and when.
+        heading(next + 1, 'Signature');
         ensure(130);
         const boxW = 270, boxH = 118;
         doc.save().strokeColor(C.line).lineWidth(0.9).roundedRect(L, y, boxW, boxH, 6).stroke().restore();

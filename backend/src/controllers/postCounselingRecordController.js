@@ -324,26 +324,37 @@ const restoreNotGiven = asyncHandler(async (req, res) => {
 // The visit's digital purchase order from the saved record: a public link the parent opens to tick the consent and
 // sign. One per visit: made the first time, updated after that (same number and link; a signed one that changed is
 // signed again, its signed version kept).
+// body.edits: what the Post Counselor changed in the preview (patient name, program, age, parent, PO value, part payment).
 const createDigitalPo = asyncHandler(async (req, res) => {
   const { entry, canEdit } = await loadAccessible(req);
   if (!canEdit) throw fail('Only the assigned Post Counselor can do this', 403);
   const registration = registrationView(entry);
   const existing = await existingOf(entry);
-  const { doc, action } = await require('./digitalPoController').saveForEntry({ entry, registration, phase: visitPhaseOf(registration, existing), user: req.user });
+  const { doc, action } = await require('./digitalPoController').saveForEntry({ entry, registration, phase: visitPhaseOf(registration, existing), user: req.user, edits: req.body?.edits || null });
   const what = { created: 'Digital purchase order created', updated: `Digital purchase order updated (version ${doc.version})`, extended: 'Digital purchase order link renewed (no change)', resign: `Digital purchase order updated after signing (version ${doc.version}) — to be signed again` }[action];
   await audit(req, entry, what, doc.ref);
   emitChanged(req, entry);
   res.status(action === 'created' ? 201 : 200).json({ success: true, created: { id: String(doc._id), ref: doc.ref, token: doc.token, version: doc.version || 1, action, expiresAt: doc.expiresAt }, ...(await fullView(entry, canEdit, existing)) });
 });
 
+// @route GET /api/post-counseling/patients/:id/digital-po/preview
+// What the link will show before it is made (or updated): the Post Counselor checks and corrects it, then makes the link.
+const previewDigitalPo = asyncHandler(async (req, res) => {
+  const { entry, canEdit } = await loadAccessible(req);
+  if (!canEdit) throw fail('Only the assigned Post Counselor can do this', 403);
+  const registration = registrationView(entry);
+  const preview = await require('./digitalPoController').previewForEntry({ entry, registration, phase: visitPhaseOf(registration, await existingOf(entry)) });
+  res.json({ success: true, ...preview });
+});
+
 // @route DELETE /api/post-counseling/patients/:id/digital-po
-// Takes the visit's digital purchase order back before the parent signs: the link stops working (the record is kept).
-// The visit's Post Counselor or the Admin (the Manager does not delete).
+// Takes the visit's digital purchase order back: the link stops working (the record is kept). Before the parent signs:
+// the visit's Post Counselor or the Admin (the Manager does not delete). After signing: only the Admin.
 const deleteDigitalPo = asyncHandler(async (req, res) => {
   const { entry, canEdit } = await loadAccessible(req);
   if (!canEdit || req.user.role === ROLES.MANAGER) throw fail('Only the Post Counselor of this visit or the Admin can delete the digital purchase order', 403);
-  const doc = await require('./digitalPoController').deleteForEntry({ entry, user: req.user });
-  await audit(req, entry, 'Digital purchase order deleted', `${doc.ref} — the link no longer works`);
+  const doc = await require('./digitalPoController').deleteForEntry({ entry, user: req.user, isAdmin: req.user.role === ROLES.ADMIN });
+  await audit(req, entry, doc.signed?.at ? 'Signed digital purchase order deleted' : 'Digital purchase order deleted', `${doc.ref} — the link no longer works`);
   emitChanged(req, entry);
   res.json({ success: true, deleted: { id: String(doc._id), ref: doc.ref }, ...(await fullView(entry, canEdit, await existingOf(entry))) });
 });
@@ -382,4 +393,4 @@ const listDone = asyncHandler(async (req, res) => {
   res.json({ success: true, patients });
 });
 
-module.exports = { getRecord, getRecordForPo, saveRecord, savePurchase, setVisitPhase, uploadScreenshots, convertToPatient, markNotPurchased, markNotGiven, restoreNotGiven, listDone, createDigitalPo, deleteDigitalPo };
+module.exports = { getRecord, getRecordForPo, saveRecord, savePurchase, setVisitPhase, uploadScreenshots, convertToPatient, markNotPurchased, markNotGiven, restoreNotGiven, listDone, previewDigitalPo, createDigitalPo, deleteDigitalPo };

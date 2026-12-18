@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, FileSignature, PackageX, Save, UserCheck } from 'lucide-react';
 import useLiveEvent from '../../api/useLiveEvent.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import DigitalPoPanel from './DigitalPoPanel.jsx';
+import DigitalPoPanel, { DigitalPoPreview } from './DigitalPoPanel.jsx';
 import api from '../../api/axios.js';
 import Button from '../ui/Button.jsx';
 import Modal from '../ui/Modal.jsx';
@@ -90,6 +90,8 @@ const PostCounselingRecordModal = ({ patient: given, onClose, onSaved, readOnly 
   const currentDpo = (data?.digitalPo?.items || []).find((item) => !['replaced', 'deleted'].includes(item.status)) || null;
   // Taking it back (before the parent signs): the visit's Post Counselor or the Admin, not the Manager.
   const canDeleteDpo = canMakeDpo && user?.role !== 'manager';
+  // A signed one (the parent's consent): only the Admin.
+  const canDeleteSignedDpo = canDeleteDpo && user?.role === 'admin';
   const deleteDpo = async () => {
     setError(''); setNotice('');
     try {
@@ -98,12 +100,17 @@ const PostCounselingRecordModal = ({ patient: given, onClose, onSaved, readOnly 
       setNotice(`Digital PO ${response.deleted?.ref || ''} deleted — its link no longer works`);
     } catch (err) { setError(err.response?.data?.message || 'Could not delete the digital PO'); }
   };
-  const createDpo = async () => {
-    if (currentDpo?.status === 'signed' && !window.confirm(`${currentDpo.signed?.signerName || 'The parent'} has already signed ${currentDpo.ref}. Updating it puts the record's current package on the same link, and the parent signs again (the signed version is kept). Update it?`)) return;
-    setDpoBusy(true); setError(''); setNotice('');
+  // "Create / Update digital PO" first opens the preview (what the link will show, editable); its "Make the link"
+  // calls createDpo with the changes. An error stays in the preview (thrown back to it).
+  const [dpoPreview, setDpoPreview] = useState(false);
+  const openDpoPreview = () => { setError(''); setNotice(''); setDpoPreview(true); };
+  const createDpo = async (edits) => {
+    if (currentDpo?.status === 'signed' && !window.confirm(`${currentDpo.signed?.signerName || 'The parent'} has already signed ${currentDpo.ref}. Updating it puts this purchase order on the same link, and the parent signs again (the signed version is kept). Update it?`)) return;
+    setDpoBusy(true);
     try {
-      const { data: response } = await api.post(`/post-counseling/patients/${given.id}/digital-po`);
+      const { data: response } = await api.post(`/post-counseling/patients/${given.id}/digital-po`, { edits });
       setData(response);
+      setDpoPreview(false);
       const c = response.created || {};
       setNotice({
         created: `Digital PO ${c.ref} made — send the link to the parent`,
@@ -112,8 +119,7 @@ const PostCounselingRecordModal = ({ patient: given, onClose, onSaved, readOnly 
         resign: `Digital PO ${c.ref} updated (v${c.version}) — the parent signs again on the same link`,
       }[c.action] || 'Digital PO saved');
       window.setTimeout(() => dpoPanel.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
-    } catch (err) { setError(err.response?.data?.message || 'Could not make the digital PO'); }
-    finally { setDpoBusy(false); }
+    } finally { setDpoBusy(false); }
   };
   // The delivery scope as the doctor approved it at the formulation step, else the standard one.
   const doctorChange = (component) => {
@@ -318,7 +324,7 @@ const PostCounselingRecordModal = ({ patient: given, onClose, onSaved, readOnly 
           </section>}
 
           {!only && data.saved && ((data.digitalPo?.items?.length || 0) > 0 || canMakeDpo) && (
-            <DigitalPoPanel panelRef={dpoPanel} digitalPo={data.digitalPo} fields={data.registration?.fields} patientName={patient.patientName} onReload={reloadData} canUpdate={canMakeDpo} onDelete={canDeleteDpo ? deleteDpo : null} />
+            <DigitalPoPanel panelRef={dpoPanel} digitalPo={data.digitalPo} fields={data.registration?.fields} patientName={patient.patientName} onReload={reloadData} canUpdate={canMakeDpo} onDelete={canDeleteDpo ? deleteDpo : null} canDeleteSigned={canDeleteSignedDpo} />
           )}
 
           {readOnly && data.saved && !only && (
@@ -333,7 +339,7 @@ const PostCounselingRecordModal = ({ patient: given, onClose, onSaved, readOnly 
             {notice && <span className="mr-auto text-sm font-semibold text-sage">{notice}</span>}
             {onClose && <Button variant="outline" onClick={onClose}>{asPage ? 'Back' : 'Close'}</Button>}
             {editable && <Button onClick={save} disabled={busy}><Save size={15} />{busy ? 'Saving...' : 'Save'}</Button>}
-            {canMakeDpo && !only && <Button variant="outline" onClick={createDpo} disabled={dpoBusy || !saved} title={saved ? (currentDpo ? 'Put the record\'s current package into the same digital PO (same link)' : 'A link for the parent to tick the consent and sign') : 'Save the record first'}><FileSignature size={15} />{dpoBusy ? 'Saving...' : currentDpo ? 'Update digital PO' : 'Create digital PO'}</Button>}
+            {canMakeDpo && !only && <Button variant="outline" onClick={openDpoPreview} disabled={dpoBusy || !saved} title={saved ? (currentDpo ? 'Put the record\'s current package into the same digital PO (same link)' : 'A link for the parent to tick the consent and sign') : 'Save the record first'}><FileSignature size={15} />{dpoBusy ? 'Saving...' : currentDpo ? 'Update digital PO' : 'Create digital PO'}</Button>}
             {saved && !readOnly && data.canEdit && !data.outcome && (
               <>
                 <Button variant="outline" onClick={openNotPurchased}><PackageX size={15} /> Package not purchased</Button>
@@ -343,6 +349,10 @@ const PostCounselingRecordModal = ({ patient: given, onClose, onSaved, readOnly 
           </div>
         </div>
       )}
+
+      <Modal open={dpoPreview} onClose={() => !dpoBusy && setDpoPreview(false)} title={currentDpo ? `Update digital PO ${currentDpo.ref} — preview` : 'Digital PO — preview'} className="max-w-4xl">
+        {dpoPreview && <DigitalPoPreview patientId={given.id} consentItems={data?.digitalPo?.consentItems || []} updating={Boolean(currentDpo)} onClose={() => setDpoPreview(false)} onMake={createDpo} />}
+      </Modal>
 
       <Modal open={dialog} onClose={() => !deciding && setDialog(false)} title="Package not purchased" className="max-w-lg">
         <div className="space-y-3">

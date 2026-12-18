@@ -27,7 +27,7 @@ function Row({ item, consentItems }) {
         </span>
         <span className="text-[12.5px]">
           <span className="block font-semibold text-charcoal">{item.ref}{item.version > 1 && <span className="ml-1.5 rounded bg-[#E6EEF8] px-1.5 text-[10.5px] font-bold text-[#24476F]">v{item.version}</span>}</span>
-          <span className="block text-charcoal/60">Fee {rupees(item.snapshot?.approvedFee)}{item.snapshot?.paymentPlan ? ` · ${item.snapshot.paymentPlan}` : ''}</span>
+          <span className="block text-charcoal/60">{item.snapshot?.format >= 2 ? `PO value ${rupees(item.snapshot.poValue)} · first ${rupees(item.snapshot.firstPayment)} · tentative ${rupees(item.snapshot.tentativePayment)}` : `Fee ${rupees(item.snapshot?.approvedFee)}`}{item.snapshot?.paymentPlan ? ` · ${item.snapshot.paymentPlan}` : ''}</span>
         </span>
         <span className="text-[12.5px] text-charcoal/75">
           {item.signed

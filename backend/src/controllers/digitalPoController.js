@@ -23,6 +23,7 @@ const signedView = (signed) => (signed?.at ? {
   at: signed.at, signerName: signed.signerName, relation: signed.relation, consents: signed.consents || [],
   signatureKind: signed.signatureKind, hasSignature: Boolean(signed.signatureFile),
 } : null);
+// consentItems: the wording each signed version was ticked with (older ones keep their own points).
 const staffView = (doc, now = new Date()) => {
   const status = D.statusOf(doc, now);
   return {
@@ -31,8 +32,8 @@ const staffView = (doc, now = new Date()) => {
     openedAt: doc.openedAt || null, openCount: doc.openCount || 0, replacedAt: doc.replacedAt || null, replacedByName: doc.replacedByName || '',
     version: doc.version || 1, editedAt: doc.editedAt || null, editedByName: doc.editedByName || '',
     deletedAt: doc.deletedAt || null, deletedByName: doc.deletedByName || '',
-    signed: signedView(doc.signed),
-    history: (doc.history || []).map((h) => ({ version: h.version, snapshot: h.snapshot, signed: signedView(h.signed), replacedAt: h.replacedAt || null, replacedByName: h.replacedByName || '' })),
+    signed: signedView(doc.signed), consentItems: D.consentItemsFor(doc.signed),
+    history: (doc.history || []).map((h) => ({ version: h.version, snapshot: h.snapshot, signed: signedView(h.signed), consentItems: D.consentItemsFor(h.signed), replacedAt: h.replacedAt || null, replacedByName: h.replacedByName || '' })),
   };
 };
 // The digital purchase orders of one post-counselling visit, newest first (with the consent wording for the paper).
@@ -47,13 +48,34 @@ const digitalPosOf = async (entryId) => {
 // one that changed goes back to "waiting" (the parent signs again on the same link); the signed version is kept in
 // `history`. Returns { doc, action: created | updated | extended | resign }.
 const sameContent = (a = {}, b = {}) => { const strip = ({ date, ...rest } = {}) => rest; return JSON.stringify(strip(a)) === JSON.stringify(strip(b)); };
-const saveForEntry = async ({ entry, registration, phase, user, now = new Date() }) => {
+const currentOf = (entryId) => DigitalPurchaseOrder.findOne({ entry: entryId, status: { $nin: ['replaced', 'deleted'] } }).sort({ createdAt: -1 }).lean();
+// The purchase order the saved record gives (before the Post Counselor's changes in the preview).
+const recordSnapshot = ({ entry, registration, phase, now = new Date() }) => {
   if (!entry.postCounseling?.savedAt || !entry.postCounseling?.record) fail('Save the post-counselling record first');
-  const snapshot = D.snapshotOf({ registration, record: entry.postCounseling.record, phase, now });
-  if (!snapshot.components.length) fail('Select the treatment components first');
-  if (!(snapshot.approvedFee > 0)) fail('The approved program fee is Rs 0');
+  if (!D.componentsChosen(entry.postCounseling.record).length) fail('Select the treatment components first');
+  return D.snapshotOf({ registration, record: entry.postCounseling.record, phase, purchase: entry.postCounseling.purchase, now });
+};
+
+// What the link will show, before it is made: the record's purchase order, and the current digital PO's (format 2)
+// when there is one, so the changes made in the preview last time are not lost.
+const previewForEntry = async ({ entry, registration, phase, now = new Date() }) => {
+  const fromRecord = recordSnapshot({ entry, registration, phase, now });
+  const current = dbUp() ? await currentOf(entry._id) : null;
+  const kept = current?.snapshot?.format === D.FORMAT ? current.snapshot : null;
+  return {
+    fromRecord,
+    current: kept ? { ...kept, date: fromRecord.date, patient: { ...kept.patient, patientId: fromRecord.patient.patientId, phase: fromRecord.patient.phase, counsellor: fromRecord.patient.counsellor } } : null,
+    currentRef: current?.ref || '', currentStatus: current ? D.statusOf(current, now) : '',
+  };
+};
+
+// edits: what the Post Counselor changed in the preview (D.applyEdits); none = the record's purchase order as it is.
+const saveForEntry = async ({ entry, registration, phase, user, edits = null, now = new Date() }) => {
+  const { value: snapshot, error } = D.applyEdits(recordSnapshot({ entry, registration, phase, now }), edits);
+  if (error) fail(error);
+  if (!(snapshot.poValue > 0)) fail('The PO value is Rs 0');
   const expiresAt = new Date(now.getTime() + D.LINK_DAYS * 86400000);
-  const current = await DigitalPurchaseOrder.findOne({ entry: entry._id, status: { $nin: ['replaced', 'deleted'] } }).sort({ createdAt: -1 }).lean();
+  const current = await currentOf(entry._id);
   if (!current) {
     const doc = await DigitalPurchaseOrder.create({
       entry: entry._id, postCounselor: entry.registration?.postCounselor || null, ref: D.newRef(now), token: D.newToken(), snapshot, expiresAt,
@@ -63,7 +85,7 @@ const saveForEntry = async ({ entry, registration, phase, user, now = new Date()
   }
   const unchanged = sameContent(current.snapshot, snapshot);
   const version = current.version || 1;
-  if (current.status === 'signed' && unchanged) fail('Nothing changed in the record since the parent signed: the signed purchase order stands. Change sections C / E and save first.');
+  if (current.status === 'signed' && unchanged) fail('Nothing changed since the parent signed: the signed purchase order stands. Change the record or the details in the preview first.');
   const update = { $set: { snapshot, expiresAt, editedAt: now, editedByName: user.name, ...(unchanged ? {} : { version: version + 1 }) } };
   if (current.status === 'signed') {
     Object.assign(update.$set, { status: 'sent', openedAt: null, openCount: 0 });
@@ -75,14 +97,15 @@ const saveForEntry = async ({ entry, registration, phase, user, now = new Date()
   return { doc, action: current.status === 'signed' ? 'resign' : unchanged ? 'extended' : 'updated' };
 };
 
-// The visit's digital purchase order is taken back before the parent signed: the link stops working at once (the
-// record is kept, marked deleted). A signed one is the parent's consent and is not deleted (Update changes it).
-const deleteForEntry = async ({ entry, user, now = new Date() }) => {
+// The visit's digital purchase order is taken back: the link stops working at once (the record is kept, marked
+// deleted). Before the parent signs: the Post Counselor or the Admin. A signed one is the parent's consent: only the
+// Admin deletes it (user 2026-12-18); for anyone else "Update digital PO" changes it.
+const deleteForEntry = async ({ entry, user, isAdmin = false, now = new Date() }) => {
   const current = await DigitalPurchaseOrder.findOne({ entry: entry._id, status: { $nin: ['replaced', 'deleted'] } }).sort({ createdAt: -1 }).lean();
   if (!current) fail('There is no digital purchase order to delete', 404);
-  if (current.status === 'signed') fail('The parent has signed this purchase order: it is their consent and is not deleted. Use "Update digital PO" to change it.', 409);
-  const doc = await DigitalPurchaseOrder.findOneAndUpdate({ _id: current._id, status: 'sent' }, { $set: { status: 'deleted', deletedAt: now, deletedByName: user.name } }, { new: true });
-  if (!doc) fail('The parent has just signed this purchase order. Press "Check again".', 409);
+  if (current.status === 'signed' && !isAdmin) fail('The parent has signed this purchase order: only the Admin can delete it. Use "Update digital PO" to change it.', 403);
+  const doc = await DigitalPurchaseOrder.findOneAndUpdate({ _id: current._id, status: current.status }, { $set: { status: 'deleted', deletedAt: now, deletedByName: user.name } }, { new: true });
+  if (!doc) fail(isAdmin ? 'This purchase order has just changed. Press "Check again".' : 'The parent has just signed this purchase order. Press "Check again".', 409);
   return doc;
 };
 
@@ -147,7 +170,7 @@ const downloadPdf = asyncHandler(async (req, res) => {
   const version = pick.version || 1;
   const refNo = version > 1 ? `${doc.ref} · v${version}` : doc.ref;
   const pdf = await renderDigitalPoPdf({
-    refNo, snapshot: pick.snapshot, signed: pick.signed, consentItems: D.CONSENT_ITEMS,
+    refNo, snapshot: pick.snapshot, signed: pick.signed, consentItems: D.consentItemsFor(pick.signed),
     signature: readSignature(DIR, pick.signed.signatureFile),
   });
   const name = pdfFileName(version > 1 ? `${doc.ref}-v${version}` : doc.ref, pick.snapshot?.patient?.name);
@@ -243,4 +266,4 @@ const signPublic = asyncHandler(async (req, res) => {
   res.json({ success: true, status: 'signed', signedAt: now, ref: doc.ref });
 });
 
-module.exports = { digitalPosOf, saveForEntry, deleteForEntry, listDigitalPos, signatureFile, downloadPdf, publicGuard, getPublic, takeSignature, signPublic, staffView, publicView, DIR };
+module.exports = { digitalPosOf, previewForEntry, saveForEntry, deleteForEntry, listDigitalPos, signatureFile, downloadPdf, publicGuard, getPublic, takeSignature, signPublic, staffView, publicView, DIR };
