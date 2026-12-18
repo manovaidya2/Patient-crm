@@ -127,6 +127,27 @@ function sheetChanges(f) {
 }
 const CHANGE_TONE = { added: 'border-emerald-300 bg-emerald-100/70 text-emerald-900', removed: 'border-[#8C3B2E]/30 bg-[#8C3B2E]/10 text-[#8C3B2E]', changed: 'border-amber-300 bg-amber-100/70 text-amber-900' };
 
+// The sheet changes the Admin made after this step was done (user, 2026-12-18): the step stays done and says so.
+function SheetChangesAfter({ job, stage }) {
+  const after = (job.sheetChanges || []).filter((c) => stage.doneAt && new Date(c.at) > new Date(stage.doneAt));
+  if (!after.length) return null;
+  return (
+    <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-950">
+      <p className="text-[11px] font-bold uppercase tracking-wide">Sheet changed by Admin after this step</p>
+      <ul className="mt-1 space-y-1.5">
+        {after.map((c, i) => (
+          <li key={`${c.at}-${i}`} className="text-xs">
+            <p className="font-semibold">{c.byName} · {dateTime(c.at)}{c.stageLabel ? ` · at "${c.stageLabel}"` : ''}</p>
+            {(c.changes || []).length > 0 && <p>{c.changes.join(' · ')}</p>}
+            {(c.stock || []).length > 0 && <p className="text-amber-900/80">Stock: {c.stock.join(' · ')}</p>}
+            {c.note && <p className="text-amber-900/70">{c.note}</p>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function DoneList({ stage, job }) {
   if (stage.snapshot?.oldFlow) return <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900">Done before the fulfilment timeline (old request). Nothing was recorded for this step.</p>;
   const items = [
@@ -479,6 +500,8 @@ export default function MedicineJobPage() {
   // below); the stage (and its formulation sheet) has the full width of the page.
   const [side, setSide] = useState(false);
   const done = (next, message) => { setJob(next); setNotice(message); setView(null); setHoldOpen(false); setHoldText(''); };
+  // The Admin changes the formulation sheet at any step (user, 2026-12-18): stays on the step being looked at.
+  const sheetSaved = (next, message) => { setJob(next); setNotice(message); setError(''); };
   const act = async (path, body) => { setError(''); try { const { data } = await api.post(`/medicine-jobs/${id}/${path}`, body); done(data.job, path === 'hold' ? 'Job put on hold.' : path === 'return' ? 'Sent back to In Transit with your note.' : path === 'ring-transit' ? 'Alarm rung.' : 'Job resumed.'); } catch (err) { setError(err.response?.data?.message || 'Could not save'); } };
   // Admin/Manager revert stages; the Doctor can reopen Prescription & formulation.
   const [revertKey, setRevertKey] = useState('');
@@ -515,6 +538,8 @@ export default function MedicineJobPage() {
   const ringFor = job.status === 'open' && !job.hold && user?.role === ROLES.MEDICINE_DEPARTMENT ? RING_FOR[job.currentKey] : null;
   const waitingForTransit = Boolean(ringFor);
   const lockedStep = (waitingForDoctor && shown?.key === 'formula') || (waitingForTransit && shown?.key === job.currentKey);
+  // The Admin (the Super Admin too; not the Manager) changes the formulation sheet at any step, ready / released too.
+  const canFixSheet = user?.role === ROLES.ADMIN && job.status !== 'cancelled' && Boolean(job.formulation);
   const canChangeSupply = canAct && ['accept', 'formula'].includes(job.currentKey) && job.status === 'open' && roleAllowed(job.stages.find((s) => s.key === 'formula')?.roles || [], user);
 
   return (
@@ -606,6 +631,14 @@ export default function MedicineJobPage() {
           {shown && (
             <Section tone={stageCanAct ? 'action' : undefined} title={`${shown.n} · ${shown.label}`} icon={shown.state === 'done' ? CheckCircle2 : shown.state === 'current' ? ShieldCheck : Clock3} action={<span className="text-xs text-charcoal/50">{shown.hi} · {shown.sop}</span>}>
               <p className="mb-3 text-sm text-charcoal/70">{shown.purpose}</p>
+              {/* The Admin changes the sheet from any later step too; it is the same sheet every step works from. */}
+              {canFixSheet && !['formula', 'review'].includes(shown.key) && job.stages.indexOf(shown) > job.stages.findIndex((st) => st.key === 'formula') && (
+                <details className="mb-3 rounded-lg border border-amber-200 bg-amber-50/50 px-3 py-2">
+                  <summary className="cursor-pointer text-sm font-bold text-charcoal">Formulation sheet · the Admin can change it here</summary>
+                  <p className="mt-1 text-xs text-charcoal/65">{(job.consumption || []).some((c) => c.txId) ? 'Stock is already drawn: saving draws the extra stock or gives back what is no longer needed (ledger: Admin correction).' : 'Stock is not drawn yet: preparation draws from the changed sheet.'} Steps already done stay done and show the change.</p>
+                  <div className="mt-2 overflow-x-auto"><FormulationSheet showSelectedGhrits remarks={doctorRemarksOf(job)} f={job.formulation} patientName={job.patientName} patientCode={job.patientCode} canEdit jobId={job.id} stockOptions={job.stockOptions || []} onSaved={sheetSaved} onError={setError} /></div>
+                </details>
+              )}
               {shown.state === 'done' ? (
                 <div className="space-y-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -615,7 +648,8 @@ export default function MedicineJobPage() {
                       : <button type="button" className="inline-flex items-center gap-1 text-xs font-semibold text-[#8C3B2E] hover:underline" title="Undo this stage and every stage after it" onClick={() => { setRevertKey(shown.key); setRevertReason(''); }}><RotateCcw size={12} />Revert</button>)}
                   </div>
                   <DoneList stage={shown} job={job} />
-                  {['review', 'formula'].includes(shown.key) && <FormulationSheet showSelectedGhrits remarks={doctorRemarksOf(job)} f={job.formulation} patientName={job.patientName} patientCode={job.patientCode} />}
+                  <SheetChangesAfter job={job} stage={shown} />
+                  {['review', 'formula'].includes(shown.key) && <FormulationSheet showSelectedGhrits remarks={doctorRemarksOf(job)} f={job.formulation} patientName={job.patientName} patientCode={job.patientCode} canEdit={canFixSheet} jobId={job.id} stockOptions={job.stockOptions || []} onSaved={sheetSaved} onError={setError} />}
                   {shown.key === 'formula' && <TreatmentScopeCard job={job} done />}
                   {shown.key === 'stock' && (
                     <div className="space-y-1.5">

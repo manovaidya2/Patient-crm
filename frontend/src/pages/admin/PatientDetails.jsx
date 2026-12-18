@@ -29,7 +29,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { ALL_PATIENT_CATEGORIES, CATEGORY_LABELS, PATIENT_CATEGORIES } from '../../constants/patientCategories.js';
 import { STAGES, STAGE_LABELS, STAGE_STATUS_OPTIONS } from '../../constants/treatmentStages.js';
 import { PAYMENT_MODES, PAYMENT_MODE_OPTIONS } from '../../constants/paymentModes.js';
-import { ASSIGN_DOCTOR_ROLES, ROLES, isAdminLike, roleAllowed } from '../../constants/roles.js';
+import { PATIENT_PCC_CHANGE_ROLES, ROLES, isAdminLike, roleAllowed } from '../../constants/roles.js';
 import { DISPLAY_STATUS_BADGE_TONE } from '../../constants/scheduleStatuses.js';
 import PatientCareCard from '../../components/care/PatientCareCard.jsx';
 import { CompactAttachments, SelectedAttachments, appendSelectedFiles, removeSelectedFile } from '../../components/ui/Attachments.jsx';
@@ -2212,7 +2212,9 @@ const PatientDetails = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
-  const canAssignDoctor = ASSIGN_DOCTOR_ROLES.includes(user?.role);
+  // Admin, Manager, Doctor, In Transit, and a PCC (who gives the patient to another PCC; not "Unassigned").
+  const canAssignDoctor = PATIENT_PCC_CHANGE_ROLES.includes(user?.role);
+  const pccChanger = user?.role === ROLES.ASSISTANT_DOCTOR;
   const isLimitedViewer = user?.role === ROLES.SALES_TEAM;
   const [patient, setPatient] = useStaleState(`patient:${id}`, null);
   // Optional "facing problem / improvement found" popup after a follow-up or family session is done.
@@ -3046,11 +3048,13 @@ const PatientDetails = () => {
                 layout="row"
                 label="Assigned PCC"
                 type="select"
-                options={[{ value: '', label: 'Unassigned' }, ...doctorOptions.map((d) => ({ value: d.id, label: d.name }))]}
+                options={[...(pccChanger ? [] : [{ value: '', label: 'Unassigned' }]), ...doctorOptions.map((d) => ({ value: d.id, label: d.name }))]}
                 value={patient.assignedDoctor?.id || ''}
                 onSave={(val) => saveField('assignedDoctor', val || null)}
               />
-            ) : (
+            ) : null}
+            {canAssignDoctor && <p className="px-2 pb-1 text-[11px] text-charcoal/55">A new PCC gets everything still to be done for this patient (open Care Schedule sessions, the medicine explanation not given yet); what was already done stays with who did it.</p>}
+            {canAssignDoctor ? null : (
               <div className="grid grid-cols-[minmax(0,140px)_minmax(0,1fr)] gap-3 px-2 py-1.5 text-[13px]"><span className="text-[12.5px] font-medium text-charcoal/60">Assigned PCC</span><span className="font-semibold text-charcoal">{patient.assignedDoctor?.name || 'Not assigned'}</span></div>
             )}
           </div>

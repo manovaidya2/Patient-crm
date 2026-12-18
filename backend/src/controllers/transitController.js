@@ -4,7 +4,7 @@ const mongoose = require('mongoose');
 const Patient = require('../models/Patient');
 const PurchaseOrder = require('../models/PurchaseOrder');
 const User = require('../models/User');
-const { ROLES, isAdminLike, ASSIGN_DOCTOR_ROLES } = require('../constants/roles');
+const { ROLES, isAdminLike, PCC_PICK_ROLES } = require('../constants/roles');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { buildTransitCase, isInTransit, pickRequest, paymentSummary, SHIPPED_MODES, MODE_LABEL, refillOpen, roundTransit, beginSupplyRound, ensureSupplyRound, startRequestOf, pendingStart, requestKey } = require('../utils/transitFlow');
 const { parseUtrEntries, resolveUtrs } = require('../utils/utrEntries');
@@ -411,9 +411,9 @@ const ACTIONS = {
     if (body.explanationAt) assertWorkingDay(explanationAt);
     if (!explanationAt) fail('Set the medicine explanation date and time');
     // The PCC (asked 2026-11-27): the patient's own PCC stays; a patient without one (or whose PCC left) gets the PCC
-    // with the fewest patients (an equal count in turn). The Admin, Manager, Doctor and In Transit may pick another
-    // (their dropdown comes filled with that choice); for anyone else a PCC sent is ignored.
-    const canChoose = ASSIGN_DOCTOR_ROLES.includes(req.user.role);
+    // with the fewest patients (an equal count in turn). Only the Admin may pick another (user, 2026-12-17: not In
+    // Transit; the dropdown comes filled with that choice); for anyone else a PCC sent is ignored.
+    const canChoose = PCC_PICK_ROLES.includes(req.user.role);
     let doctor = canChoose && body.assistantDoctorId ? await staffMember(body.assistantDoctorId, ROLES.ASSISTANT_DOCTOR, 'PCC') : null;
     let autoPicked = Boolean(doctor) && (body.autoPicked === true || body.autoPicked === 'true');
     if (!doctor) {
@@ -595,6 +595,32 @@ const rescheduleExplanation = asyncHandler(async (req, res) => {
   t.explanationReschedules.push({ from, to, reason, note, at: new Date(), byName: req.user.name });
   stage.medicineExplainDate = to;
   const summary = `Medicine explanation rescheduled (${RESCHEDULE_REASONS[reason]}): ${clinicDay(from)} -> ${new Date(to).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}${note ? ` | ${note}` : ''}`;
+  logActivity(patient, req.user, stage.number, summary);
+  await respondWithCase(res, patient, stage.number);
+  await notePoEvent(stage, req.user, summary);
+  require('../realtime/salesSheetSocket').emitTransitChanged(req.app, patient._id, stage.number);
+});
+
+// @route POST /api/transit/:patientId/:number/assign-explanation  { pccId, reason }  Admin / Manager (user, 2026-12-18)
+// The medicine explanation of this phase is given to another PCC (they acknowledge it again). Only the explanation
+// moves: the patient's own PCC stays (a handover of the patient is done on the patient's page).
+const assignExplanation = asyncHandler(async (req, res) => {
+  if (!isAdminLike(req.user)) fail('Only the Admin or Manager gives the medicine explanation to another PCC', 403);
+  const { patient, stage } = await loadStage(req);
+  const t = stage.transit;
+  if (t.holdActive || t.removedAt) fail('This case is on hold or removed');
+  if (!t.explanationScheduledAt) fail('The explanation is not scheduled yet');
+  if (t.explanationCompletedAt || t.activatedAt) fail('The explanation is already completed', 409);
+  const reason = String(req.body?.reason || '').trim();
+  if (reason.length < 3) fail('Write why it goes to another PCC');
+  if (reason.length > 500) fail('Keep the reason under 500 characters');
+  const pcc = await staffMember(req.body?.pccId, ROLES.ASSISTANT_DOCTOR, 'PCC');
+  if (!pcc) fail('Choose the PCC');
+  const from = explanationOwner(patient, stage);
+  if (from === String(pcc._id)) fail(`${pcc.name} already has this explanation`);
+  const fromName = from ? (await User.findById(from).select('name').lean())?.name || '' : '';
+  Object.assign(t, { explanationDoctor: pcc._id, explanationAckAt: null, explanationAckByName: '' });
+  const summary = `Medicine explanation given to ${pcc.name}${fromName ? ` (was ${fromName})` : ''}: ${reason}`;
   logActivity(patient, req.user, stage.number, summary);
   await respondWithCase(res, patient, stage.number);
   await notePoEvent(stage, req.user, summary);
@@ -808,4 +834,4 @@ const getTransitReminders = asyncHandler(async (req, res) => {
   res.json({ success: true, count: reminders.length, reminders });
 });
 
-module.exports = { explanationOwner, listTransit, getTransitCase, listStaff, pccWorkload, getPccCalendar, runAction, removeFromTransit, restoreToTransit, ackExplanation, getTransitReminders, listExplanations, completeExplanation, rescheduleExplanation, listFollowUps, setMedicineStart };
+module.exports = { assignExplanation, explanationOwner, listTransit, getTransitCase, listStaff, pccWorkload, getPccCalendar, runAction, removeFromTransit, restoreToTransit, ackExplanation, getTransitReminders, listExplanations, completeExplanation, rescheduleExplanation, listFollowUps, setMedicineStart };

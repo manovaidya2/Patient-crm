@@ -32,7 +32,7 @@ const {
   STAGE_STATUS_LABELS,
 } = require('../constants/treatmentStages');
 const { PAYMENT_MODES, ALL_PAYMENT_MODES, PAYMENT_MODE_LABELS } = require('../constants/paymentModes');
-const { ROLES, ASSIGN_DOCTOR_ROLES, isAdminLike } = require('../constants/roles');
+const { ROLES, PATIENT_PCC_CHANGE_ROLES, isAdminLike } = require('../constants/roles');
 const { ALL_SCHEDULE_STATUSES, DISPLAY_STATUS_LABELS, getDisplayStatus } = require('../constants/scheduleStatuses');
 
 const MEDICINE_STATUSES = {
@@ -886,6 +886,35 @@ const getPatients = asyncHandler(async (req, res) => {
     filter.approvalStatus = { $ne: 'pending' }; // treat missing (pre-existing patients) as approved
   }
 
+  // Admin (the Super Admin works as one): which PCC each patient is assigned to, how many each has (with the other
+  // filters on), and ?pcc=<user id> / ?pcc=none (not assigned) for one PCC's patients (user, 2026-12-17).
+  const pccView = req.user.role === ROLES.ADMIN;
+  let pccInfo = null;
+  if (pccView) {
+    const pcc = String(req.query.pcc || '');
+    if (pcc && pcc !== 'none' && !mongoose.Types.ObjectId.isValid(pcc)) return res.status(400).json({ success: false, message: 'Invalid PCC filter' });
+    if (!res.locals?.patientExport) {
+      const [assigned, pccUsers] = await Promise.all([
+        Patient.find(filter).select('assignedDoctor').lean(),
+        User.find({ role: ROLES.ASSISTANT_DOCTOR }).select('name isActive').lean(),
+      ]);
+      const counts = new Map();
+      assigned.forEach((p) => { const key = p.assignedDoctor ? String(p.assignedDoctor) : 'none'; counts.set(key, (counts.get(key) || 0) + 1); });
+      pccInfo = {
+        names: new Map(pccUsers.map((u) => [String(u._id), u.name])),
+        counts: {
+          all: assigned.length,
+          none: counts.get('none') || 0,
+          // Every active PCC (also with 0), and an inactive one only while patients are still assigned to them.
+          pccs: pccUsers.filter((u) => u.isActive !== false || counts.get(String(u._id)))
+            .map((u) => ({ id: String(u._id), name: u.name, active: u.isActive !== false, count: counts.get(String(u._id)) || 0 }))
+            .sort((a, b) => String(a.name).localeCompare(String(b.name))),
+        },
+      };
+    }
+    if (pcc) filter.assignedDoctor = pcc === 'none' ? null : pcc;
+  }
+
   // Download CSV (exportPatients below): the same filters, every page.
   if (res.locals?.patientExport) return sendPatientsCsv(res, filter);
 
@@ -897,7 +926,7 @@ const getPatients = asyncHandler(async (req, res) => {
     'patientCode patientName centerName centerId category age number guardianName alternateNumber relativeName currentStage',
     'approvalStatus isActive inactiveReason inactivatedByName inactivatedAt createdAt',
     'stages.number stages.age stages.totalAmount stages.consultationDate stages.medicineNextConnectDate stages.medicineConnectDone',
-    'stages.followUps.status stages.familySessions.status',
+    'stages.followUps.status stages.familySessions.status assignedDoctor',
   ].join(' ');
   const [patients, total] = await Promise.all([
     Patient.find(filter)
@@ -914,7 +943,11 @@ const getPatients = asyncHandler(async (req, res) => {
     total,
     page: pageNum,
     pages: Math.max(Math.ceil(total / limitNum), 1),
-    patients: patients.map((patient) => formatPatientListItem(patient, req.user)),
+    patients: patients.map((patient) => ({
+      ...formatPatientListItem(patient, req.user),
+      ...(pccInfo ? { pccName: patient.assignedDoctor ? pccInfo.names.get(String(patient.assignedDoctor)) || 'PCC not found' : '' } : {}),
+    })),
+    ...(pccInfo ? { pccCounts: pccInfo.counts } : {}),
   });
 });
 
@@ -2084,7 +2117,10 @@ const updatePatient = asyncHandler(async (req, res) => {
     return res.status(404).json({ success: false, message: 'Patient not found' });
   }
 
-  if (!canAccessPatient(req.user, patient)) {
+  // A PCC may give any approved patient to another PCC (only the PCC is sent then), not only their own.
+  const pccHandover = req.user.role === ROLES.ASSISTANT_DOCTOR && Object.keys(req.body || {}).length === 1 && req.body.assignedDoctor !== undefined
+    && (patient.approvalStatus || 'approved') !== 'pending';
+  if (!pccHandover && !canAccessPatient(req.user, patient)) {
     return res.status(403).json({ success: false, message: 'This patient is not assigned to you' });
   }
   const nameBefore = patient.patientName;
@@ -2186,8 +2222,11 @@ const updatePatient = asyncHandler(async (req, res) => {
   }
 
   if (assignedDoctor !== undefined) {
-    if (!ASSIGN_DOCTOR_ROLES.includes(req.user.role)) {
-      return res.status(403).json({ success: false, message: 'Only the Admin, Manager, Doctor or In Transit can change the PCC' });
+    if (!PATIENT_PCC_CHANGE_ROLES.includes(req.user.role)) {
+      return res.status(403).json({ success: false, message: 'Only the Admin, Manager, Doctor, In Transit or a PCC can change the PCC' });
+    }
+    if (!assignedDoctor && req.user.role === ROLES.ASSISTANT_DOCTOR) {
+      return res.status(400).json({ success: false, message: 'Choose the PCC to give this patient to' });
     }
     if (!assignedDoctor) {
       if (patient.assignedDoctor) {
@@ -2200,7 +2239,12 @@ const updatePatient = asyncHandler(async (req, res) => {
         return res.status(400).json({ success: false, message: 'Select a valid, active PCC (Patient Care Coordinator)' });
       }
       if (!sameValue(patient.assignedDoctor, doctor._id)) {
-        addActivity(patient, req.user, 'PCC assigned', doctor.name);
+        // Everything still to be done for the patient goes to the new PCC; what was done keeps who did it.
+        const from = patient.assignedDoctor ? await User.findById(patient.assignedDoctor).select('name').lean() : null;
+        patient.assignedDoctor = doctor._id;
+        const moved = await require('../utils/pccHandover').handOverPatient({ patient, from, to: doctor, user: req.user });
+        const parts = [moved.sessions ? `${moved.sessions} open Care Schedule session${moved.sessions === 1 ? '' : 's'}` : '', moved.explanations ? `${moved.explanations} medicine explanation${moved.explanations === 1 ? '' : 's'}` : ''].filter(Boolean);
+        addActivity(patient, req.user, 'PCC assigned', `${from?.name ? `From ${from.name} to ` : ''}${doctor.name}${parts.length ? ` · moved to them: ${parts.join(', ')}` : ''}`);
       }
       patient.assignedDoctor = doctor._id;
     }

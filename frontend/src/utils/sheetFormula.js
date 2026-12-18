@@ -122,7 +122,8 @@ export function sheetStockNeeds({ lines = [], draft = {}, adds = [], options = [
   const rows = [...merged.values()].map((row) => {
     const { item } = row;
     if (!item) return { ...row, status: 'missing', stockUnit: '', available: null, needInStock: null, after: null };
-    const factor = row.unit === item.unit ? 1 : row.unit === 'spoon' && item.unit === 'g' && Number(item.gramsPerSpoon) > 0 ? Number(item.gramsPerSpoon) : row.unit === 'drop' && item.unit === 'ml' && Number(item.dropsPerMl) > 0 ? 1 / Number(item.dropsPerMl) : null;
+    // The same unit, spoon / drop by the item's size, or one that converts by itself (kg -> g, litre -> ml).
+    const factor = sheetFactor(row.unit, item);
     const available = Number(item.available) || 0;
     // Like the stock check: a unit that cannot be turned into the stock unit is entered by hand at preparation.
     if (factor == null || row.mixedUnits) return { ...row, status: 'manual', stockUnit: item.unit, available, needInStock: null, after: null };

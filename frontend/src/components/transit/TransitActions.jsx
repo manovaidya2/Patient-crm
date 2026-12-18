@@ -7,7 +7,7 @@ import PccCalendar, { pccSlotProblem } from './PccCalendar.jsx';
 import UtrRows, { emptyUtrRow, isMultiUtr, utrTotal, utrEntriesPayload } from '../payments/UtrRows.jsx';
 import Button from '../ui/Button.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { ASSIGN_DOCTOR_ROLES, isAdminLike } from '../../constants/roles.js';
+import { PCC_PICK_ROLES, isAdminLike } from '../../constants/roles.js';
 import { FixedNote } from '../medicine/MedicineDelay.jsx';
 
 // The In Transit handover / treatment-start actions (calls, delivery mode, pickup or dispatch, receipt, explanation).
@@ -185,11 +185,11 @@ export function ActionForm({ formKey, item, onDone, onCancel, compact }) {
 // patient record is pre-selected so they can be kept or changed; the explanation date fixed earlier can be adjusted.
 // The PCC is picked automatically for a patient who has none yet: the one with the fewest active patients now (an
 // equal count in turn — GET /transit/pcc-workload). A patient who already has a PCC keeps them (the same person for
-// the whole treatment). The Admin, Manager, Doctor and In Transit get the dropdown (filled with that choice) to change
-// it; anyone else sees the PCC without a dropdown (the server makes the same choice for them).
+// the whole treatment). Only the Admin gets the dropdown (filled with that choice) to change it (user, 2026-12-17);
+// In Transit and anyone else see the PCC without a dropdown (the server makes the same choice for them).
 export function AssignPccForm({ item, onDone }) {
   const { user } = useAuth();
-  const canChoose = ASSIGN_DOCTOR_ROLES.includes(user?.role);
+  const canChoose = PCC_PICK_ROLES.includes(user?.role);
   const [staff, setStaff] = useState([]);
   const [workload, setWorkload] = useState(null);
   const recorded = item.assignments.assistantDoctor;
@@ -220,7 +220,7 @@ export function AssignPccForm({ item, onDone }) {
     </label>
   );
   const pccName = existing?.name || suggested?.name || '';
-  // The Admin / Manager / Doctor dropdown: no empty "Select" line (the PCC is always filled in), each PCC with their count.
+  // The Admin's dropdown: no empty "Select" line (the PCC is always filled in), each PCC with their count.
   const pccSelect = (
     <label className="block space-y-1 text-sm font-medium text-charcoal"><span>PCC (Patient Care Coordinator)<span className="text-red-700"> *</span></span>
       <select className={inputClass} required value={values.assistantDoctorId} onChange={(e) => set('assistantDoctorId', e.target.value)}>
@@ -242,10 +242,10 @@ export function AssignPccForm({ item, onDone }) {
   return (
     <form onSubmit={submit} className="space-y-3">
       <h3 className="text-base font-bold text-charcoal">Medicine explanation date & PCC (Patient Care Coordinator)</h3>
-      {existing && !item.pcc?.assigned && <p className="rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-900"><b>{existing.name}</b> is already the PCC on this patient's record — the explanation goes to them. {canChoose ? 'Pick another below only if needed.' : 'Only the Admin, Manager, Doctor or In Transit can change the PCC.'}</p>}
+      {existing && !item.pcc?.assigned && <p className="rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-900"><b>{existing.name}</b> is already the PCC on this patient's record — the explanation goes to them. {canChoose ? 'Pick another below only if needed.' : 'Only the Admin can change the PCC.'}</p>}
       {item.pcc?.assigned && !recordedInactive && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900">PCC for this phase: <b>{item.pcc.name || existing?.name}</b> (assigned by {item.pcc.byName}).</p>}
       {recordedInactive && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900"><b>{recorded.name || 'The recorded PCC'}</b>'s account is inactive, so a new PCC is filled in below. Saving gives this patient to the new PCC.</p>}
-      {autoPicked && <p className="rounded-lg bg-[#EEF3F0] px-3 py-2 text-sm text-[#1F4F3D]">Picked automatically: <b>{suggested.name}</b> — fewest patients now ({loadText(suggested)}). An equal count goes to each PCC in turn. {canChoose ? 'Change it below if needed.' : 'Only the Admin, Manager, Doctor or In Transit can change the PCC.'}</p>}
+      {autoPicked && <p className="rounded-lg bg-[#EEF3F0] px-3 py-2 text-sm text-[#1F4F3D]">Picked automatically: <b>{suggested.name}</b> — fewest patients now ({loadText(suggested)}). An equal count goes to each PCC in turn. {canChoose ? 'Change it below if needed.' : 'Only the Admin can change the PCC.'}</p>}
       {workload?.pccs?.length > 0 && (
         <details className="rounded-lg border border-cardline bg-white px-3 py-2 text-xs text-charcoal/75">
           <summary className="cursor-pointer font-semibold text-charcoal">Patients of every PCC (workload)</summary>

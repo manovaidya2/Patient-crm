@@ -168,13 +168,70 @@ const applyFormulation = async (job, sheet) => {
 // asking the doctor; the doctor verifies it in the next step as usual.
 // The doctor makes the formulation at step 2 (custom ones too); the Medicine Department works from it as sent.
 const canEditSheet = (user) => SHEET_EDIT_ROLES.includes(stepRole(user));
+// The Admin (the Super Admin works as one; not the Manager) changes the sheet at any later step too (user, 2026-12-18).
+const isAdminOnly = (user) => user?.role === ROLES.ADMIN;
+const round3 = (n) => Math.round(Number(n) * 1000) / 1000;
+
+// The chits of the changed sheet: a chit whose medicine, timing, dose and days did not change keeps its confirmation.
+const keepChitConfirmations = (fresh, old = []) => fresh.map((c) => {
+  const was = old.find((o) => o.key === c.key && o.name === c.name && o.when === c.when && o.dose === c.dose && Number(o.days) === Number(c.days));
+  return was?.confirmed ? { ...c, confirmed: true, confirmedByName: was.confirmedByName, confirmedAt: was.confirmedAt } : c;
+});
+
+// The sheet changed after preparation drew the stock (user, 2026-12-18): each Stocks item gets what the new sheet
+// needs, in its own unit - the difference to what was drawn is drawn now (more) or given back (less), each with its
+// ledger row "Admin correction". Nothing moves unless all of it can. The medicines the preparer picked for a sheet line
+// with no Stocks item (rows with a key) stay as they are. Returns ["CODE +2 g", ...] and sets job.consumption.
+const redrawForSheet = async (job, sheet, user) => {
+  const { sheetToStock } = require('../utils/stockUnits');
+  const needs = stockNeeds(sheet);
+  const kept = (job.consumption || []).filter((c) => c.key);
+  const drawnRows = (job.consumption || []).filter((c) => !c.key && !c.outside && (c.txId || Number(c.actual) > 0));
+  const items = await StockItem.find({ ...stockCodeQuery([...needs.map((n) => n.code), ...drawnRows.map((c) => c.code)]) });
+  const byCode = stockCodeMap(items);
+  const target = new Map(); // item code -> what the new sheet needs, in the item's unit
+  const rows = needs.map((n) => {
+    const item = byCode.get(n.code);
+    if (!item) fail(`Stock item ${n.code} (for ${n.for}) is not in Stocks`);
+    const factor = sheetToStock(n.unit, item);
+    if (factor == null) fail(`${n.name}: ${n.unit} cannot be turned into ${item.unit} (the unit of ${item.code} in Stocks). Write it in ${item.unit} on the sheet.`);
+    const need = round3(n.qty * factor);
+    target.set(item.code, round3((target.get(item.code) || 0) + need));
+    return { n, item, need };
+  });
+  const drawn = new Map();
+  for (const c of drawnRows) { const item = byCode.get(c.code); if (item) drawn.set(item.code, round3((drawn.get(item.code) || 0) + Number(c.actual || 0))); }
+  const itemOf = new Map(items.map((i) => [i.code, i]));
+  const moves = [...new Set([...target.keys(), ...drawn.keys()])]
+    .map((code) => ({ item: itemOf.get(code), delta: round3((target.get(code) || 0) - (drawn.get(code) || 0)) }))
+    .filter((m) => m.item && m.delta !== 0);
+  const short = moves.filter((m) => m.delta > Number(m.item.currentStock || 0));
+  if (short.length) fail(`Not enough stock for the changed sheet: ${short.map((m) => `${m.item.name} (${m.item.code}) needs ${m.delta} ${m.item.unit} more, only ${m.item.currentStock} ${m.item.unit} in stock`).join('; ')}. Nothing was changed.`);
+  const txOf = new Map();
+  const ref = `${job.poNumber || job.requestId} ${job.patientName}`;
+  for (const m of moves) {
+    const more = m.delta > 0;
+    // eslint-disable-next-line no-await-in-loop
+    const tx = await moveStock(m.item, { type: more ? 'consume' : 'return', quantity: Math.abs(m.delta), delta: -m.delta, user, refType: 'job', job: job._id, ref, note: `Admin correction: formulation sheet changed after preparation (${job.patientName} Phase ${job.phase})` });
+    txOf.set(m.item.code, tx._id);
+  }
+  const oldTx = new Map(drawnRows.map((c) => [byCode.get(c.code)?.code, c.txId]));
+  job.consumption = [
+    ...rows.map(({ n, item, need }) => ({ code: n.code, name: n.name, unit: item.unit, planned: n.qty, actual: need, txId: txOf.get(item.code) || oldTx.get(item.code) || null, ...(n.formulaOf ? { for: n.for, formulaOf: n.formulaOf } : {}) })),
+    ...kept,
+  ];
+  job.markModified('consumption');
+  return moves.map((m) => `${m.item.code} ${m.delta > 0 ? '+' : '−'}${Math.abs(m.delta)} ${m.item.unit} (${m.delta > 0 ? 'drawn' : 'returned'})`);
+};
 const editFormulation = asyncHandler(async (req, res) => {
   const job = await MedicineJob.findById(req.params.id);
   if (!job) fail('Job not found', 404);
   await assertPatientOpen(job);
   if (!canEditSheet(req.user, job)) fail('Only the doctor or the admin corrects the formulation sheet', 403);
-  if (job.status !== 'open') fail('The sheet cannot change once the medicine is ready');
-  if ((job.currentStage || 0) > STAGE_INDEX.stock) fail('The sheet cannot change after preparation has started (stock is already drawn)');
+  // Until preparation the doctor or the Admin corrects it; at any later step (ready / released too) the Admin.
+  const late = job.status !== 'open' || (job.currentStage || 0) > STAGE_INDEX.stock;
+  if (job.status === 'cancelled') fail('This request is cancelled');
+  if (late && !isAdminOnly(req.user)) fail(job.status !== 'open' ? 'The sheet cannot change once the medicine is ready (the Admin can still change it)' : 'The sheet cannot change after preparation has started (the Admin can still change it)');
   if (job.hold?.active) fail('Resume the job first', 409);
   // Optional: the event already records who changed what.
   const note = clean(req.body?.note, 500);
@@ -197,11 +254,34 @@ const editFormulation = asyncHandler(async (req, res) => {
   if (!changed.length && !dropped.length) fail('Nothing was changed');
   // A new medicine not in Stocks is added there (100 units) and linked, so preparation draws it like the rest.
   const linked = await linkNewMedicines(sheet, { user: req.user, job });
-  const formulaNotes = await applyFormulation(job, sheet);
+  // Stock already drawn: the difference is drawn / given back, the rest of the job keeps what was done.
+  const drawnAlready = (job.consumption || []).some((c) => c.txId) || (job.stages || []).some((st) => st.key === 'prepare' && st.doneAt);
+  const oldChits = job.chits || [];
+  let formulaNotes;
+  let stockMoves = [];
+  if (late && drawnAlready) {
+    formulaNotes = await attachStockFormulas(sheet);
+    stockMoves = await redrawForSheet(job, sheet, req.user);
+    job.formulation = sheet;
+    job.markModified('formulation');
+    job.chits = chitsFor(sheet, job.patientName);
+  } else {
+    formulaNotes = await applyFormulation(job, sheet);
+  }
+  job.chits = keepChitConfirmations(job.chits || [], oldChits);
+  job.markModified('chits');
   // A medicine only moved down by one (a medicine added at its serial number) says so.
   const what = (l) => (l.edited && l.edited !== before.find((b) => b.key === l.key)?.edited ? l.edited.changes.join(', ') : `now number ${l.displayNumber}`);
   event(job, req.user, 'Formulation sheet corrected', `${[...changed.map((l) => `${l.name}: ${what(l)}`), ...dropped.map((l) => `${l.name}: removed`)].join(' | ')}${note ? ` - ${note}` : ''}`);
   if (formulaNotes.length) event(job, req.user, 'Formula from Stocks put on the sheet', formulaNotes.join(' | '));
+  // A change at a later step: the steps done before stay done and show it (MedicineJob page).
+  if (late) {
+    const at = job.status === 'open' ? STAGES[job.currentStage || 0] : null;
+    const changes = [...changed.map((l) => `${l.name}: ${what(l)}`), ...dropped.map((l) => `${l.name}: removed`)];
+    job.sheetChanges = [...(job.sheetChanges || []), { at: new Date(), byName: req.user.name, stageKey: at?.key || job.status, stageLabel: at?.label || (job.status === 'released' ? 'Released' : 'Ready'), status: job.status, changes, stock: stockMoves, note }];
+    job.markModified('sheetChanges');
+    if (stockMoves.length) event(job, req.user, 'Stock corrected for the changed sheet', stockMoves.join(' | '));
+  }
   linked.forEach((l) => event(job, req.user, l.created ? 'New medicine added to Stocks' : 'Medicine linked to Stocks', l.created ? `${l.name}: added to Stocks as ${l.code} with ${NEW_MEDICINE_OPENING} units` : `${l.name}: drawn from ${l.code}`));
   await job.save();
   await respond(res, job);
@@ -562,9 +642,9 @@ const completeStage = asyncHandler(async (req, res) => {
       const entered = line.key ? keyed.get(line.key) : byCode.get(line.code);
       let actual = entered && entered.actual !== '' && entered.actual != null ? Number(entered.actual) : null;
       if (actual == null) {
-        if (item.unit === line.unit) actual = line.planned;
-        else if (line.unit === 'spoon' && item.unit === 'g' && item.gramsPerSpoon) actual = line.planned * item.gramsPerSpoon;
-        else if (line.unit === 'drop' && item.unit === 'ml' && item.dropsPerMl) actual = line.planned / item.dropsPerMl;
+        // The same unit, spoon / drop by the item's size, or one that converts by itself (kg -> g, litre -> ml).
+        const factor = require('../utils/stockUnits').sheetToStock(line.unit, item);
+        if (factor != null) actual = line.planned * factor;
         else fail(`Enter the actual ${item.unit} used for ${line.name} (${line.code}): the ${line.unit} to ${item.unit} conversion is not set`);
       }
       if (!Number.isFinite(actual) || actual < 0) fail(`Enter a valid quantity for ${line.code}`);

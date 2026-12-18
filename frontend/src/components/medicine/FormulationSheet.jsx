@@ -17,7 +17,10 @@ const COMPONENT_UNITS = [...UNITS, 'kg', 'mg', 'litre', 'capsule', 'packet'];
 // When the medicine is taken (as on the Formulation Master); "Other" lets the doctor type it.
 export const TIMINGS = ['सुबह -- शाम', 'सुबह (खाली पेट)', 'रात को खाने के बाद', 'सुबह -- दोपहर', 'सुबह -- दोपहर -- शाम', 'सुबह', 'दोपहर', 'शाम', 'रात', 'दोपहर -- शाम', 'सुबह -- रात', 'सुबह (खाली पेट) -- शाम', 'खाने के बाद'];
 const OTHER = '__other';
-const emptyAdd = () => ({ name: '', when: '', qty: '', unit: 'g', dose: '', containers: '', stockCode: '' });
+// `source`: which list "Add medicine" picks from (user, 2026-12-17): a Combined Formulation or a component (a medicine
+// or raw material). Its stock goes down by the Total quantity at preparation.
+const emptyAdd = () => ({ name: '', when: '', qty: '', unit: 'g', dose: '', containers: '', stockCode: '', source: 'formulation' });
+const SOURCES = [['formulation', 'Formulation'], ['component', 'Component']];
 const GHRIT_VARIANTS = Array.from({ length: 6 }, (_, n) => ({ key: `ghritNm${n}`, code: `GH-NM-${n}`, name: `मेध्य घृत (GH-NM-${n})` }));
 const isVariant = (line, variant) => {
   const code = line.ghritVariantCode || GHRIT_VARIANTS.find((v) => v.key === line.key)?.code || (/^GH-NM-[0-5]$/.test(line.stockCode || '') ? line.stockCode : '');
@@ -65,7 +68,9 @@ function StockPick({ value, onChange, options }) {
   );
 }
 
-export default function FormulationSheet({ f, patientName, patientCode, remarks = '', canEdit = false, jobId = '', stockOptions = [], onSaved, onError, onUnsavedChange, showSelectedGhrits = false, ghritSelection, ghritSelectionPending = false, onGhritSelectionChange, onSaveGhritSelection, savingGhritSelection = false }) {
+// `namesAndDoses`: only each medicine's name, timing and dose (Medicine Explanations, user 2026-12-17): no quantities, stock
+// codes, components, notes or "पुष्टि बाकी" lines.
+export default function FormulationSheet({ f, patientName, patientCode, remarks = '', namesAndDoses = false, canEdit = false, jobId = '', stockOptions = [], onSaved, onError, onUnsavedChange, showSelectedGhrits = false, ghritSelection, ghritSelectionPending = false, onGhritSelectionChange, onSaveGhritSelection, savingGhritSelection = false }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState({});
   const [busy, setBusy] = useState(false);
@@ -110,8 +115,12 @@ export default function FormulationSheet({ f, patientName, patientCode, remarks 
     const line = current[key] || {};
     return { ...current, [key]: { ...line, formulaComponents: { ...line.formulaComponents, [code]: qty } } };
   });
-  // "Add medicine" picks from the medicines in Stocks (not components or packing material), by name.
-  const medicineOptions = stockOptions.filter((s) => (s.kind || 'medicine') === 'medicine').sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  // "Add medicine" picks from the Combined Formulations or from the Components (medicines and raw material), by name.
+  const byName = (a, b) => String(a.name).localeCompare(String(b.name));
+  const pickOptions = {
+    formulation: stockOptions.filter((s) => s.kind === 'formulation').sort(byName),
+    component: stockOptions.filter((s) => ['component', 'medicine'].includes(s.kind || 'medicine')).sort(byName),
+  };
   const availableStock = [...stockOptions, ...createdStock.filter((item) => !stockOptions.some((stock) => stock.code === item.code))];
   const createComponentStock = async (item) => {
     setCreatingStock(true);
@@ -151,7 +160,7 @@ export default function FormulationSheet({ f, patientName, patientCode, remarks 
     try {
       const lines = [
         ...Object.entries(draft).map(([key, v]) => ({ key, ...v, components: v.components ? Object.entries(v.components).map(([code, patch]) => ({ code, ...patch })) : undefined, formulaComponents: v.formulaComponents ? Object.entries(v.formulaComponents).map(([code, qty]) => ({ code, qty })) : undefined, extraComponents: extraComponentValues(v.extraComponents) })),
-        ...adds.filter((a) => a.name.trim()).map(({ otherTiming, doseTemplate, doseSpoons, doseWaterCups, dosePattern, doseQuantities, customDose, extraComponents, pickedCode, formulaComponents, ...a }) => ({ add: true, ...a, extraComponents: extraComponentValues(extraComponents), formulaComponents: formulaComponents ? Object.entries(formulaComponents).filter(([, qty]) => qty !== null && qty !== '' && qty !== undefined).map(([code, qty]) => ({ code, qty })) : undefined })),
+        ...adds.filter((a) => a.name.trim()).map(({ otherTiming, doseTemplate, doseSpoons, doseWaterCups, dosePattern, doseQuantities, customDose, extraComponents, pickedCode, formulaComponents, source, ...a }) => ({ add: true, ...a, extraComponents: extraComponentValues(extraComponents), formulaComponents: formulaComponents ? Object.entries(formulaComponents).filter(([, qty]) => qty !== null && qty !== '' && qty !== undefined).map(([code, qty]) => ({ code, qty })) : undefined })),
       ];
       const { data } = await api.patch(`/medicine-jobs/${jobId}/formulation`, { lines });
       setEditing(false); setDraft({}); setAdds([]); onSaved?.(data.job, 'Formulation sheet corrected.');
@@ -252,14 +261,24 @@ export default function FormulationSheet({ f, patientName, patientCode, remarks 
           const setAdd = (patch) => setAdds((list) => list.map((x, n) => (n === i ? { ...x, ...patch } : x)));
           return (
             <div key={i} className="grid gap-2 rounded-lg border border-cardline bg-white/70 p-3 sm:grid-cols-2">
+              {!a.ghritVariantCode && (
+                <div className="flex flex-wrap items-center gap-2 sm:col-span-2" role="group" aria-label="Pick from">
+                  <span className="text-sm font-medium text-charcoal">Pick from</span>
+                  {SOURCES.map(([key, label]) => {
+                    const on = (a.source || 'formulation') === key;
+                    return <button key={key} type="button" aria-pressed={on} onClick={() => !on && setAdd({ source: key, ...(a.pickedCode ? { name: '', pickedCode: '', stockCode: '', formulaComponents: undefined } : {}) })} className={`rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${on ? 'border-sage bg-sage text-white' : 'border-cardline bg-white text-charcoal/75 hover:border-sage/60'}`}>{label} <span className={on ? 'text-white/80' : 'text-charcoal/45'}>({pickOptions[key].length})</span></button>;
+                  })}
+                  <span className="text-[11px] text-charcoal/55">{(a.source || 'formulation') === 'formulation' ? 'Combined Formulation: its own stock goes down.' : 'A medicine or raw material: its stock goes down directly.'}</span>
+                </div>
+              )}
               <div>
                 <div className="grid grid-cols-[96px_minmax(0,1fr)] gap-2">
                   <FieldLabel label="Serial no."><input className={poInput} type="number" min="1" step="1" value={a.serialNumber ?? ''} onChange={(e) => setAdd({ serialNumber: e.target.value })} placeholder={String(displayLines.length + i + 1)} aria-describedby={`serial-hint-${i}`} /></FieldLabel>
                   {a.ghritVariantCode ? <FieldLabel label="Medicine name" required><input className={poInput} value={a.name} onChange={(e) => setAdd({ name: e.target.value })} /></FieldLabel>
                     // Picked from Stocks: its name, item and unit come with it. A typed name drops the item picked before.
-                    : <MedicineNamePicker value={a.name} pickedCode={a.stockCode || ''} medicines={medicineOptions}
+                    : <MedicineNamePicker value={a.name} pickedCode={a.stockCode || ''} medicines={pickOptions[a.source || 'formulation']} noun={a.source || 'formulation'}
                       onType={(name) => setAdd({ name, ...(a.pickedCode ? { pickedCode: '', stockCode: a.stockCode === a.pickedCode ? '' : a.stockCode, formulaComponents: undefined } : {}) })}
-                      onPick={(m) => setAdd({ name: m.name, pickedCode: m.code, stockCode: m.code, unit: UNITS.includes(m.unit) ? m.unit : a.unit, formulaComponents: undefined })} />}
+                      onPick={(m) => setAdd({ name: m.name, pickedCode: m.code, stockCode: m.code, unit: COMPONENT_UNITS.includes(m.unit) ? m.unit : a.unit, formulaComponents: undefined })} />}
                 </div>
                 <p id={`serial-hint-${i}`} className="mt-1 text-[11px] text-charcoal/55">{Number(a.serialNumber) >= 1 ? `Goes in at number ${Math.floor(Number(a.serialNumber))}: the medicine at ${Math.floor(Number(a.serialNumber))} and every one below it move down one.` : 'Leave the serial number blank to add it last.'}</p>
               </div>
@@ -273,7 +292,7 @@ export default function FormulationSheet({ f, patientName, patientCode, remarks 
               </FieldLabel>
               <div className="grid grid-cols-[minmax(0,1fr)_110px] gap-2">
                 <FieldLabel label="Total quantity" required><input className={poInput} type="number" step="0.001" min="0" value={a.qty} onChange={(e) => setAdd({ qty: e.target.value })} /></FieldLabel>
-                <FieldLabel label="Unit"><select className={poInput} disabled={Boolean(a.ghritVariantCode)} value={a.unit} onChange={(e) => setAdd({ unit: e.target.value })}>{UNITS.map((u) => <option key={u} value={u}>{u}</option>)}</select></FieldLabel>
+                <FieldLabel label="Unit"><select className={poInput} disabled={Boolean(a.ghritVariantCode)} value={a.unit} onChange={(e) => setAdd({ unit: e.target.value })}>{COMPONENT_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}</select></FieldLabel>
               </div>
               {(() => {
                 // The components of the picked medicine's formula, for the quantity typed above.
@@ -315,10 +334,10 @@ export default function FormulationSheet({ f, patientName, patientCode, remarks 
   return (
     <div className="rounded-lg border border-cardline bg-offwhite-100 p-4 sm:p-6">
       {canEdit && <div className="mb-2 flex justify-end"><Button size="sm" variant={f.custom && !f.lines.length ? 'primary' : 'outline'} onClick={startEditing}>{f.custom && !f.lines.length ? <><Plus size={13} />Create formulation</> : f.custom ? <><Pencil size={13} />Edit formulation</> : <><Pencil size={13} />Edit sheet</>}</Button></div>}
-      {f.custom && <p className="mb-2 rounded bg-sky-50 px-2 py-1.5 text-[11px] font-semibold text-sky-900">{customLengthOf(f.plan) ? `Custom supply of ${lengthText(f.days)}` : f.ageBandLabel}: {f.blank ? 'new sheet (blank), not from the Formulation Master.' : 'no Formulation Master for this age group.'} {f.lines.length ? 'This formulation was made for this child.' : 'No medicines yet - the formulation is made for this child.'}</p>}
-      {f.sampleFrom && <p className="mb-2 rounded bg-sky-50 px-2 py-1.5 text-[11px] font-semibold text-sky-900">Development sheet: {f.ageBandLabel} has no Formulation Master of its own, so this sheet starts from the {f.sampleFrom.label} master. Check every medicine, dose and quantity for this child.</p>}
-      {f.edited && <p className="mb-2 rounded bg-amber-100 px-2 py-1 text-[11px] font-semibold text-amber-900">This sheet was corrected for this patient only (the Formulation Master is unchanged); master values are shown struck through.</p>}
-      <div className="border-b border-charcoal pb-2 text-center"><p className="text-xs font-bold tracking-wide">AUTISM, ADHD &amp; CHILD DEVELOPMENT</p><p className="text-base font-bold">{f.title}</p><p className="text-xs text-charcoal/60">आयु: {f.ageBandLabel} · आपूर्ति: {f.months} महीने ({f.days} दिन) · गणना: 1 महीना = 30 दिन, माप-चम्मच = 5 ml</p></div>
+      {f.custom && !namesAndDoses && <p className="mb-2 rounded bg-sky-50 px-2 py-1.5 text-[11px] font-semibold text-sky-900">{customLengthOf(f.plan) ? `Custom supply of ${lengthText(f.days)}` : f.ageBandLabel}: {f.blank ? 'new sheet (blank), not from the Formulation Master.' : 'no Formulation Master for this age group.'} {f.lines.length ? 'This formulation was made for this child.' : 'No medicines yet - the formulation is made for this child.'}</p>}
+      {f.sampleFrom && !namesAndDoses && <p className="mb-2 rounded bg-sky-50 px-2 py-1.5 text-[11px] font-semibold text-sky-900">Development sheet: {f.ageBandLabel} has no Formulation Master of its own, so this sheet starts from the {f.sampleFrom.label} master. Check every medicine, dose and quantity for this child.</p>}
+      {f.edited && !namesAndDoses && <p className="mb-2 rounded bg-amber-100 px-2 py-1 text-[11px] font-semibold text-amber-900">This sheet was corrected for this patient only (the Formulation Master is unchanged); master values are shown struck through.</p>}
+      <div className="border-b border-charcoal pb-2 text-center"><p className="text-xs font-bold tracking-wide">AUTISM, ADHD &amp; CHILD DEVELOPMENT</p><p className="text-base font-bold">{f.title}</p><p className="text-xs text-charcoal/60">आयु: {f.ageBandLabel} · आपूर्ति: {f.months} महीने ({f.days} दिन){namesAndDoses ? '' : ' · गणना: 1 महीना = 30 दिन, माप-चम्मच = 5 ml'}</p></div>
       <p className="mt-2 text-xs text-charcoal/60">मरीज: <b className="text-charcoal">{patientName}</b> · ID {patientCode}</p>
       {canEdit && !ghritSelection && <fieldset className="mt-3 rounded-lg border border-sage/30 bg-white p-3" disabled={busy}>
         <legend className="px-1 text-sm font-bold text-charcoal">Ghrit medicine</legend>
@@ -340,7 +359,12 @@ export default function FormulationSheet({ f, patientName, patientCode, remarks 
       </fieldset>}
       {!displayLines.length && <p className="mt-3 rounded-lg border border-dashed border-cardline px-3 py-4 text-center text-sm text-charcoal/55">No medicines on this sheet yet.</p>}
       <ol className="mt-3 divide-y divide-dashed divide-cardline">
-        {displayLines.map((l, index) => (
+        {displayLines.map((l, index) => (namesAndDoses ? (
+          <li key={l.key} className="py-2.5">
+            <p className="text-sm font-bold text-charcoal">{l.displayNumber ?? index + 1}. {medicineName(l)} {l.when && <span className="font-normal text-charcoal/55">· {l.when}</span>}</p>
+            {l.dose ? <p className="whitespace-pre-line text-sm text-charcoal/80">{l.dose}</p> : l.fromHome ? <p className="text-sm text-charcoal/60">घर से</p> : null}
+          </li>
+        ) : (
           <li key={l.key} className={`grid gap-x-4 py-2.5 sm:grid-cols-[minmax(0,1fr)_auto] ${l.removed ? 'bg-[#8C3B2E]/5 opacity-70' : l.added ? 'bg-emerald-50/70' : l.edited ? 'bg-amber-50/60' : ''}`}>
             <div>
               <p className={`text-sm font-bold text-charcoal ${l.removed ? 'line-through' : ''}`}><MedicineNameEditor name={String(l.displayNumber ?? index + 1)} fieldLabel="medicine number" inputType="number" canEdit={canEdit && !l.removed} disabled={busy} onSave={(number) => renameNumber(l.key, number)} />. <MedicineNameEditor name={medicineName(l)} canEdit={canEdit && !l.removed} disabled={busy} onSave={(name) => renameMedicine(l.key, name)} /> <span className="font-normal text-charcoal/55">· {l.when}</span>{l.removed ? <span className="ml-2 rounded bg-[#8C3B2E]/10 px-1.5 py-0.5 text-[10px] font-bold text-[#8C3B2E] no-underline">removed for this patient by {l.edited?.byName}</span> : l.added ? <span className="ml-2 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">added for this patient by {l.added.byName}</span> : l.edited && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">corrected by {l.edited.byName}</span>}</p>
@@ -356,7 +380,7 @@ export default function FormulationSheet({ f, patientName, patientCode, remarks 
             </div>
             <div className="text-right text-xs text-charcoal/55">टोटल मात्रा<br />{l.edited && l.original && l.original.qty !== l.qty && <span className="block font-mono text-xs text-charcoal/45 line-through">{num(l.original.qty)} {l.original.unit}</span>}<b className="font-mono text-sm text-charcoal">{l.removed ? 'हटाई गई' : l.packed ? `${num(l.qty)} ${l.unit}` : l.fromHome ? 'घर से' : 'पैक नहीं'}</b>{hasFormula(l) && l.packed && !l.removed && Number(l.baseQty) !== Number(l.qty) && <span className="block text-[10px] text-amber-900">formula for {num(l.baseQty)} {l.unit}</span>}{l.bottles && !l.removed ? <><br />{l.bottles} × BT-100{l.bottlesBy?.byName && <span className="block text-[10px] text-charcoal/55">changed by {l.bottlesBy.byName}</span>}</> : null}</div>
           </li>
-        ))}
+        )))}
       </ol>
       <p className="mt-3 text-xs"><b>साथ जाने वाले Treatment Papers:</b> {f.papers.length ? f.papers.join(' · ') : f.papersNote}</p>
       {/* The doctor's remarks (step 2) go with the sheet. */}

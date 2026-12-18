@@ -32,13 +32,14 @@ const applyVoice = async (entry, req) => {
     if (oldUrl) await dropFile(oldUrl);
   }
 };
-const adviceSummary = (entry) => [entry.advice, entry.adviceVoice?.url ? 'Voice advice recorded' : ''].filter(Boolean).join(' | ');
+// The query's timeline (shared with the Care Schedule, whose Query Follow-ups write on it) and its QFs.
+const { adviceSummary, timelineOf, track, followUpsOfQueries } = require('../utils/queryTimeline');
 // A rejected request should not leave its recording behind.
 const discardUpload = (req) => (req.file ? fsp.unlink(req.file.path).catch(() => {}) : null);
 
-const ADVICE_PATIENT_SELECT = 'patientName patientCode number stages.number stages.recordFileUrl stages.recordFileName stages.recordFiles';
+const ADVICE_PATIENT_SELECT = 'patientName patientCode number assignedDoctor approvalStatus stages.number stages.recordFileUrl stages.recordFileName stages.recordFiles';
 // The PCC's query list only needs who the patient is.
-const QUERY_PATIENT_SELECT = 'patientName patientCode number';
+const QUERY_PATIENT_SELECT = 'patientName patientCode number assignedDoctor approvalStatus';
 const { FOLLOW_UP_OUTCOMES, SENT_VIA } = AdviceRequest;
 const SENT_VIA_LABEL = { whatsapp: 'WhatsApp', call: 'On call', in_person: 'In person', other: 'Other' };
 const OUTCOME_LABEL = { satisfied: 'Patient satisfied', not_satisfied: 'Patient not satisfied', not_reachable: 'Not reachable', call_back: 'Asked to call back' };
@@ -53,18 +54,6 @@ const voiceView = (v) => (v?.url ? { url: v.url, durationSec: v.durationSec ?? n
 
 // Where the query is: with the doctor -> answer to send -> follow-up -> solved.
 const progressOf = (e) => (e.resolvedAt ? 'solved' : e.status === 'requested' ? 'with_doctor' : !e.sentToPatientAt ? 'to_send' : 'follow_up');
-// Every step with its time. Queries made before the timeline existed get theirs from the saved fields.
-const timelineOf = (e) => {
-  if (e.timeline?.length) return e.timeline.map((t) => ({ at: t.at, action: t.action, details: t.details || '', byName: t.byName || '', byRole: t.byRole || '' }));
-  const out = [{ at: e.createdAt || new Date(), action: 'Query raised', details: e.query || '', byName: e.requestedByName || '', byRole: e.requestedByRole || '' }];
-  if (e.adviceGivenAt) out.push({ at: e.adviceGivenAt, action: 'Doctor answered', details: adviceSummary(e), byName: e.adviceGivenByName || '', byRole: 'doctor' });
-  return out;
-};
-// Writes one step (with its time) on the query.
-const track = (entry, user, action, details = '') => {
-  if (!entry.timeline?.length) entry.timeline = timelineOf(entry);
-  entry.timeline.push({ at: new Date(), action, details: clean(details, 1000), byName: user?.name || 'System', byRole: user?.role || '' });
-};
 const followUpView = (f) => ({ id: f._id ? String(f._id) : '', at: f.at, outcome: f.outcome, outcomeLabel: OUTCOME_LABEL[f.outcome] || f.outcome, note: f.note || '', nextAt: f.nextAt || null, byName: f.byName || '' });
 const io = (req) => req.app?.get?.('io');
 // The doctors' lists, the PCC who raised it and the admins / managers refresh at once.
@@ -100,6 +89,8 @@ const getStageRecordAttachments = (entry) => {
 
 const formatAdvice = (entry) => ({
   id: entry._id,
+  // The Query ID (Q-000123).
+  ref: entry.ref || '',
   patientId: entry.patient?._id || entry.patient,
   patientName: entry.patient?.patientName || '',
   patientCode: entry.patient?.patientCode || '',
@@ -136,6 +127,8 @@ const formatAdvice = (entry) => ({
   // Earlier questions and answers (the PCC asked the doctor again).
   rounds: (entry.rounds || []).map((r) => { const x = plain(r); return { query: x.query, askedAt: x.askedAt, askedByName: x.askedByName, isUrgent: Boolean(x.isUrgent), advice: x.advice || '', adviceVoice: voiceView(x.adviceVoice), adviceGivenAt: x.adviceGivenAt, adviceGivenByName: x.adviceGivenByName || '', sentToPatientAt: x.sentToPatientAt, sentToPatientByName: x.sentToPatientByName || '', sentViaLabel: SENT_VIA_LABEL[x.sentVia] || '', sentNote: x.sentNote || '', followUps: (x.followUps || []).map(followUpView) }; }),
   timeline: timelineOf(entry),
+  // Its Query Follow-ups (filled by withFollowUps where the PCC works on it).
+  queryFollowUps: [],
   createdAt: entry.createdAt,
   updatedAt: entry.updatedAt,
 });
@@ -224,13 +217,14 @@ const listPatientAdvice = asyncHandler(async (req, res) => {
     query.requestedBy = req.user._id;
   }
 
+  await require('../utils/queryRef').ensureQueryRefs();
   const rows = await AdviceRequest.find(query)
     .populate('patient', ADVICE_PATIENT_SELECT)
     .sort({ createdAt: -1 })
     .limit(50)
     .lean();
 
-  res.status(200).json({ success: true, rows: rows.map(formatAdvice) });
+  res.status(200).json({ success: true, rows: await withFollowUps(rows, req.user) });
 });
 
 const listAdviceRequests = asyncHandler(async (req, res) => {
@@ -414,6 +408,16 @@ const updateAdviceAnswer = asyncHandler(async (req, res) => {
 // ---- The PCC's side: send the answer, follow up, solve, ask again, ring the doctor ----
 
 // The PCC who raised it, the PCC the patient is assigned to, or the admin / manager.
+// The queries as the Patient Queries page shows them: each with its Query Follow-ups (QF), and (with `user`) whether
+// that user works on it (canAct: the PCC who raised it, the patient's PCC, or the Admin / Manager).
+const withFollowUps = async (rows, user = null) => {
+  const map = await followUpsOfQueries(rows.map((r) => r._id));
+  return rows.map((r) => ({
+    ...formatAdvice(r), queryFollowUps: map.get(String(r._id)) || [],
+    ...(user ? { canAct: canRequestAdvice(user) && (isAdminLike(user) || String(r.requestedBy) === String(user._id) || (user.role === ROLES.ASSISTANT_DOCTOR && Boolean(r.patient?.assignedDoctor) && canAccessPatient(user, r.patient))) } : {}),
+  }));
+};
+
 const canWorkOn = (user, entry, patient) => isAdminLike(user)
   || String(entry.requestedBy) === String(user._id)
   || (user.role === ROLES.ASSISTANT_DOCTOR && canAccessPatient(user, patient));
@@ -436,7 +440,7 @@ const saveAndSend = async (req, res, entry, patient, activity, details = '') => 
   }
   notify(req, entry);
   await entry.populate('patient', ADVICE_PATIENT_SELECT);
-  res.status(200).json({ success: true, advice: formatAdvice(entry) });
+  res.status(200).json({ success: true, advice: (await withFollowUps([entry], req.user))[0] });
 };
 
 const solve = (entry, user, note, now) => {
@@ -552,14 +556,27 @@ const doctorAdviceAlarms = asyncHandler(async (req, res) => {
 });
 
 // @route GET /api/advice/queries?view=open|solved   The PCC's patient queries (the admin / manager: everyone's).
+// ?ref=Q-000123: that one query, whatever its status (anyone who works on queries can look one up by its ID; only its
+// PCC / the Admin act on it - canAct).
 const listPatientQueries = asyncHandler(async (req, res) => {
   if (!canRequestAdvice(req.user)) fail('Only the PCC or the admin sees patient queries', 403);
+  await require('../utils/queryRef').ensureQueryRefs();
+  if (req.query.ref !== undefined) {
+    const ref = require('../utils/queryRef').parseRef(req.query.ref);
+    if (!ref) fail('Enter a Query ID like Q-000123');
+    const rows = await AdviceRequest.find({ ref }).populate('patient', QUERY_PATIENT_SELECT).limit(1).lean();
+    return res.json({ success: true, rows: await withFollowUps(rows, req.user) });
+  }
   const solved = req.query.view === 'solved';
   const filter = solved ? { resolvedAt: { $ne: null } } : { resolvedAt: null };
-  if (!isAdminLike(req.user)) filter.requestedBy = req.user._id;
+  // A PCC: the queries they raised and every query of their own patients (raised by the Admin too).
+  if (!isAdminLike(req.user)) {
+    const mine = req.user.role === ROLES.ASSISTANT_DOCTOR ? await Patient.find({ assignedDoctor: req.user._id }).distinct('_id') : [];
+    filter.$or = [{ requestedBy: req.user._id }, ...(mine.length ? [{ patient: { $in: mine } }] : [])];
+  }
   const rows = await AdviceRequest.find(filter).populate('patient', QUERY_PATIENT_SELECT)
     .sort(solved ? { resolvedAt: -1 } : { updatedAt: -1 }).limit(solved ? 200 : 400).lean();
-  res.json({ success: true, rows: rows.map(formatAdvice) });
+  res.json({ success: true, rows: await withFollowUps(rows, req.user) });
 });
 
 // Open work of the PCC (My Day, sidebar count): answers to send, follow-ups due in the next 24 hours or late, and
@@ -582,6 +599,8 @@ const pccQueryWork = async (user, now = new Date()) => {
 };
 
 module.exports = {
+  withFollowUps,
+  ADVICE_PATIENT_SELECT,
   markSentToPatient,
   addQueryFollowUp,
   resolveQuery,

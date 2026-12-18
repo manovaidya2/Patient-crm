@@ -40,8 +40,10 @@ const RETIRED_ROLE_MESSAGES = {
   [ROLES.HR]: 'The HR system has been removed from this CRM. Ask the admin to give your account a new role.',
 };
 const retiredRoleMessage = (role) => RETIRED_ROLE_MESSAGES[role] || 'This role has been retired. Ask the admin to give your account a new role.';
-// Every value a stored user may carry (active roles + retired ones).
-const STORED_ROLES = [...ALL_ROLES, ...RETIRED_ROLES];
+// The HR business system has its own roles (HR Admin, HR). They are not Operation roles: its code is in src/hr.
+const { HR_ROLE_LIST, HR_ROLE_LABELS } = require('../hr/constants');
+// Every value a stored user may carry (active roles + retired ones + the roles of the other business systems).
+const STORED_ROLES = [...ALL_ROLES, ...RETIRED_ROLES, ...HR_ROLE_LIST];
 
 // Roles that can open All Patients / Patient Details and see every patient, same as Admin.
 const PATIENT_FULL_ACCESS_ROLES = [ROLES.ADMIN, ROLES.MANAGER, ROLES.POST_COUNSELOR, ROLES.DOCTOR, ROLES.RECEPTIONIST, ROLES.IN_TRANSIT];
@@ -53,6 +55,13 @@ const PATIENT_ACCESS_ROLES = [...PATIENT_FULL_ACCESS_ROLES, ROLES.ASSISTANT_DOCT
 // Who may change a patient's PCC (asked 2026-11-27): the Admin, the Manager, the Doctor and In Transit. A new patient
 // gets one automatically at "Schedule explanation & assign PCC" (fewest patients, utils/pccWorkload.js).
 const ASSIGN_DOCTOR_ROLES = [ROLES.ADMIN, ROLES.MANAGER, ROLES.DOCTOR, ROLES.IN_TRANSIT];
+// Who picks the PCC by hand at "Schedule explanation & assign PCC" in the purchase order flow (user, 2026-12-17): only
+// the Admin (the Super Admin works as one). For everyone else, In Transit too, it is automatic: the patient's own PCC,
+// or for a patient without one the PCC with the fewest patients (utils/pccWorkload.js).
+const PCC_PICK_ROLES = [ROLES.ADMIN];
+// Who gives a patient to another PCC from the patient details page (user, 2026-12-17): those above, and a PCC too (any
+// approved patient). What is still to be done for the patient moves to the new PCC (utils/pccHandover.js).
+const PATIENT_PCC_CHANGE_ROLES = [...ASSIGN_DOCTOR_ROLES, ROLES.ASSISTANT_DOCTOR];
 
 // The Manager works like the Admin everywhere (sees and fills every role's work), except deleting anything and
 // reading other people's private Team Chat - those stay with the Admin only.
@@ -75,6 +84,7 @@ const ROLE_LABELS = {
   [ROLES.SALES_TEAM]: 'Sales Team',
   [ROLES.RECEPTIONIST]: 'Receptionist',
   [ROLES.HR]: 'HR (retired role)',
+  ...HR_ROLE_LABELS,
 };
 
 module.exports = {
@@ -89,6 +99,8 @@ module.exports = {
   PATIENT_FULL_ACCESS_ROLES,
   PATIENT_ACCESS_ROLES,
   ASSIGN_DOCTOR_ROLES,
+  PCC_PICK_ROLES,
+  PATIENT_PCC_CHANGE_ROLES,
   ADMIN_LIKE_ROLES,
   isAdminLike,
   MANAGER_DEPARTMENTS,

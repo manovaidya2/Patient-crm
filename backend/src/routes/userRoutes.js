@@ -7,8 +7,9 @@ const router = express.Router();
 router.use(protect);
 
 // Used to populate the "Assigned Doctor" dropdown — not full Team Members access
-// Active PCCs only (an inactive account is never offered). The Doctor changes a patient's PCC too (ASSIGN_DOCTOR_ROLES).
-router.get('/assistant-doctors', authorize('admin', 'manager', 'doctor', 'post_counselor', 'in_transit'), getAssistantDoctors);
+// Active PCCs only (an inactive account is never offered). The Doctor changes a patient's PCC too (ASSIGN_DOCTOR_ROLES),
+// and a PCC gives a patient to another PCC (PATIENT_PCC_CHANGE_ROLES, 2026-12-17).
+router.get('/assistant-doctors', authorize('admin', 'manager', 'doctor', 'post_counselor', 'in_transit', 'assistant_doctor'), getAssistantDoctors);
 router.get('/psychologists', authorize('admin', 'manager', 'post_counselor', 'in_transit'), getPsychologists);
 router.get('/post-counselors', authorize('admin', 'manager', 'post_counselor'), getPostCounselors);
 

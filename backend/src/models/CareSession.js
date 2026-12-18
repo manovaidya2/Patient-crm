@@ -112,6 +112,8 @@ const careSessionSchema = new mongoose.Schema(
         note: { type: String, trim: true, default: '' },
         fromSession: { type: mongoose.Schema.Types.ObjectId, ref: 'CareSession', default: null },
         fromCode: { type: String, trim: true, default: '' },
+        // The patient query (Patient Queries page) this follow-up checks on; its steps go on that query's timeline.
+        advice: { type: mongoose.Schema.Types.ObjectId, ref: 'AdviceRequest', default: null, index: true },
         at: { type: Date, default: Date.now },
         byName: { type: String, trim: true, default: '' },
       }, { _id: false }),

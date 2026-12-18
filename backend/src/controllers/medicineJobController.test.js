@@ -1012,7 +1012,11 @@ test('step 2: the doctor approves the treatment components as ticked, or unticks
   await assert.rejects(call(controller.approveScope, { params: { id: job.id }, body: {}, user: doctor }), /approved at "Prescription & formulation/);
 });
 
-test('a medicine with a formula in Stocks: its components come on the sheet and are drawn and returned with it', async () => {
+test('a medicine with a formula in Stocks: its components come on the sheet and are drawn and returned with it', async (t) => {
+  // The old way (retired 2026-12-17), switched on for this test only.
+  const { oldFormulas } = require('../utils/stockFormula');
+  oldFormulas.on = true;
+  t.after(() => { oldFormulas.on = false; });
   const { patient, stocks, txs, jobs } = setup();
   mock.method(require('../utils/stockFormula').db, 'ready', () => true);
   mock.method(StockItem, 'findOne', async (filter) => stocks.find((s) => (filter.$or || [filter]).some((f) => (f.code?.$in || [f.code]).includes(s.code))) || null);
@@ -1049,4 +1053,86 @@ test('a medicine with a formula in Stocks: its components come on the sheet and 
   assert.deepEqual([ghrit.currentStock, ghee.currentStock, ry40.currentStock], [start.ghrit, start.ghee, start.ry40]);
   assert.equal(txs.find((t) => t.code === 'RY-40' && t.type === 'return').via, 'मेध्य घृत (formula of MEDHYA-GHRIT)');
   assert.equal(jobs[0].events.some((e) => e.action === 'Formula from Stocks put on the sheet'), false, 'the doctor only changed a component');
+});
+
+test('step 3 (2026-12-17): the doctor picks a Combined Formulation or a component on the sheet; preparation draws that item\'s own stock', async () => {
+  const { patient, stage, stocks, txs } = setup();
+  stage.medicineRequests[0].ageBand = '0-3';
+  const add = (fields) => { const doc = new StockItem(fields); doc.save = async () => doc; stocks.push(doc); return doc; };
+  const ghee = add({ code: 'GO-GHRIT', name: 'Go-Ghrit', kind: 'component', unit: 'ml', currentStock: 5000 });
+  const mix = add({ code: 'MEDHYA-MIX', name: 'Medhya Mix', kind: 'formulation', unit: 'ml', currentStock: 1000, recipe: { made: 1000, ingredients: [{ item: ghee._id, qty: 1000 }] } });
+  const ash = add({ code: 'ASH-KG', name: 'Ashwagandha', kind: 'component', unit: 'kg', currentStock: 2 });
+  const vati = add({ code: 'BRAHMI-VATI', name: 'Brahmi Vati', kind: 'medicine', unit: 'capsule', currentStock: 300 });
+  const { job } = await open(patient);
+  const id = job.id;
+  // The sheet offers the formulations and the components to pick from.
+  assert.deepEqual(['MEDHYA-MIX', 'ASH-KG', 'BRAHMI-VATI'].map((code) => job.stockOptions.find((o) => o.code === code)?.kind), ['formulation', 'component', 'medicine']);
+  await complete(id, 'accept', { readyByDate: '2026-11-02' });
+  const edit = (lines) => call(controller.editFormulation, { params: { id }, body: { lines }, user: doctor });
+  // A formulation in ml, a kg component written in g (converts by itself), a medicine in capsules (a unit of its own).
+  const v = (await edit([
+    { add: true, name: 'Medhya Mix', unit: 'ml', qty: 150, stockCode: 'MEDHYA-MIX', dose: '5 ml' },
+    { add: true, name: 'Ashwagandha', unit: 'g', qty: 250, stockCode: 'ASH-KG', dose: '1 चुटकी' },
+    { add: true, name: 'Brahmi Vati', unit: 'capsule', qty: 60, stockCode: 'BRAHMI-VATI', dose: '1 capsule' },
+  ])).job;
+  assert.deepEqual(v.formulation.lines.map((l) => [l.stockCode, l.unit]), [['MEDHYA-MIX', 'ml'], ['ASH-KG', 'g'], ['BRAHMI-VATI', 'capsule']]);
+  assert.deepEqual(v.stockTable.map((r) => [r.code, r.needInStock, r.status]), [['MEDHYA-MIX', 150, 'ok'], ['ASH-KG', 0.25, 'ok'], ['BRAHMI-VATI', 60, 'ok']]);
+  await complete(id, 'formula', {}, {}, doctor);
+  await complete(id, 'review');
+  await complete(id, 'stock', {});
+  await complete(id, 'prepare', {});
+  // The formulation's own stock goes down (not its components); the components go down directly.
+  assert.deepEqual([mix.currentStock, ghee.currentStock, ash.currentStock, vati.currentStock], [850, 5000, 1.75, 240]);
+  assert.deepEqual(txs.filter((t) => t.refType === 'job').map((t) => [t.code, t.delta]), [['MEDHYA-MIX', -150], ['ASH-KG', -0.25], ['BRAHMI-VATI', -60]]);
+});
+
+test('the Admin changes the sheet after preparation: the stock difference is drawn / given back, done steps stay done (user, 2026-12-18)', async () => {
+  const { patient, stage, stocks, txs, jobs } = setup();
+  stage.medicineRequests[0].ageBand = '0-3';
+  const admin = { _id: new mongoose.Types.ObjectId(), name: 'Owner', role: 'admin' };
+  const { job } = await open(patient);
+  const id = job.id;
+  await complete(id, 'accept', { readyByDate: '2026-11-02' });
+  const edit = (lines, user = admin) => call(controller.editFormulation, { params: { id }, body: { lines, note: 'Doctor called' }, user });
+  let v = (await edit([
+    { add: true, name: 'Medhya ghrit', when: 'सुबह', unit: 'ml', qty: 20, stockCode: 'MEDHYA-GHRIT', dose: '1 ml' },
+    { add: true, name: 'Medhya oil', when: 'रात', unit: 'ml', qty: 50, stockCode: 'MEDHYA-OIL', dose: 'massage' },
+  ], doctor)).job;
+  await complete(id, 'formula', {}, {}, doctor);
+  await complete(id, 'review');
+  await complete(id, 'stock', {});
+  v = (await complete(id, 'prepare', {})).job;
+  const item = (code) => stocks.find((s) => s.code === code);
+  assert.deepEqual([item('MEDHYA-GHRIT').currentStock, item('MEDHYA-OIL').currentStock], [4980, 3950]);
+  const ghrit = v.formulation.lines.find((l) => l.stockCode === 'MEDHYA-GHRIT');
+  const oil = v.formulation.lines.find((l) => l.stockCode === 'MEDHYA-OIL');
+  // A chit already confirmed (packing) keeps its confirmation when its medicine's chit does not change.
+  const doc = jobs.find((j) => String(j._id) === String(id));
+  doc.chits.forEach((c) => { c.confirmed = true; c.confirmedByName = 'Meena'; c.confirmedAt = new Date(); });
+  // After preparation only the Admin changes it (the doctor and the Medicine Department are refused).
+  await assert.rejects(edit([{ key: ghrit.key, qty: 30 }], doctor), /the Admin can still change it/);
+  await assert.rejects(edit([{ key: ghrit.key, qty: 30 }], { ...admin, role: 'manager' }), /the Admin can still change it/);
+  // Ghrit 20 -> 30 ml, oil removed, syrup 10 ml added.
+  const before = txs.length;
+  v = (await edit([{ key: ghrit.key, qty: 30 }, { key: oil.key, removed: true }, { add: true, name: 'Medhya syrup', when: 'रात', unit: 'ml', qty: 10, stockCode: 'MEDHYA-SIRUP', dose: '2 ml' }])).job;
+  assert.deepEqual([item('MEDHYA-GHRIT').currentStock, item('MEDHYA-OIL').currentStock, item('MEDHYA-SIRUP').currentStock], [4970, 4000, 4990]);
+  const moved = txs.slice(before);
+  assert.deepEqual(moved.map((t) => [t.code, t.type, t.delta]).sort(), [['MEDHYA-GHRIT', 'consume', -10], ['MEDHYA-OIL', 'return', 50], ['MEDHYA-SIRUP', 'consume', -10]].sort());
+  assert.ok(moved.every((t) => /^Admin correction: formulation sheet changed after preparation/.test(t.note) && t.refType === 'job'));
+  // What is drawn now (a later revert gives back exactly this).
+  assert.deepEqual(v.consumption.filter((c) => c.txId).map((c) => [c.code, c.actual]).sort(), [['MEDHYA-GHRIT', 30], ['MEDHYA-SIRUP', 10]]);
+  // The job stays where it was; the change is on record for the steps done before it.
+  assert.equal(v.currentKey, 'fill');
+  assert.equal(v.sheetChanges.length, 1);
+  assert.deepEqual([v.sheetChanges[0].byName, v.sheetChanges[0].stageKey], ['Owner', 'fill']);
+  assert.ok(v.sheetChanges[0].stock.includes('MEDHYA-OIL −50 ml (returned)'));
+  assert.ok(v.sheetChanges[0].changes.some((c) => /Medhya oil: removed/.test(c)));
+  // Ghrit's chit did not change: still confirmed. The new syrup's chit waits for packing.
+  assert.equal(v.chits.find((c) => c.itemKey === ghrit.key).confirmed, true);
+  assert.equal(v.chits.find((c) => c.name === 'Medhya syrup').confirmed, false);
+  assert.equal(v.chits.some((c) => c.itemKey === oil.key), false);
+  // More than is in stock: nothing moves.
+  const left = txs.length;
+  await assert.rejects(edit([{ key: ghrit.key, qty: 99999 }]), /Not enough stock for the changed sheet: .*MEDHYA-GHRIT.*Nothing was changed/);
+  assert.deepEqual([txs.length, item('MEDHYA-GHRIT').currentStock], [left, 4970]);
 });

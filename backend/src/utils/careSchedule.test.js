@@ -38,7 +38,7 @@ test('the foundation week: one a day on consecutive working days from the start 
   assert.deepEqual(week('2026-11-23'), ['FCF-01 2026-11-23', 'FCF-02 2026-11-24', 'FCF-03 2026-11-26', 'FCF-04 2026-11-27', 'FCF-05 2026-11-28', 'FCF-06 2026-11-29', 'FCF-07 2026-11-30']);
   // A start date on a Wednesday: day 1 is the Thursday.
   assert.equal(week('2026-11-25')[0], 'FCF-01 2026-11-26');
-  // FCF-04 does not apply (no nasya / oil): FCF-05 takes its day, the week ends a day earlier.
+  // A foundation session closed as not applicable (here FCF-04): FCF-05 takes its day, the week ends a day earlier.
   assert.deepEqual(week('2026-11-23', ['FCF-04']), ['FCF-01 2026-11-23', 'FCF-02 2026-11-24', 'FCF-03 2026-11-26', 'FCF-05 2026-11-27', 'FCF-06 2026-11-28', 'FCF-07 2026-11-29']);
   assert.deepEqual(C.itemsForPart({ startDate: '2026-11-23', offsetDays: 0, days: 30, skip: ['FU-01'] }).map((i) => i.code).slice(-1), ['FU-01'], 'only foundation codes can be skipped');
 });

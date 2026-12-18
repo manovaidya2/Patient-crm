@@ -354,7 +354,8 @@ function addedLine(o, formulation, n, byName) {
   const name = String(o.name || '').trim().slice(0, 120);
   if (!name) fail('Enter the name of the medicine to add');
   const unit = String(o.unit || '').trim();
-  if (!ADD_UNITS.includes(unit)) fail(`Select the unit of ${name}`);
+  // A formulation or component from Stocks can also be in kg, mg, litre, capsule or packet (user, 2026-12-17).
+  if (!COMPONENT_ADD_UNITS.includes(unit)) fail(`Select the unit of ${name}`);
   if (variant && unit !== 'ml') fail('Keep the selected ghrit variant ml unit');
   const qty = numberOf(o.qty, `${name} quantity`);
   if (!(qty > 0)) fail(`Enter the total quantity of ${name}`);

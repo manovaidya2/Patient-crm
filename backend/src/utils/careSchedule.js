@@ -2,8 +2,8 @@
 // sessions and development trackers of a phase, laid out from the medicine start date the PCC fills after the
 // explanation. The plan of 2026-11-26 (the clinic's new templates):
 //   Foundation sessions  FCF-01 ... FCF-07  day 1-7: one a day on consecutive working days from the start date (day 1 =
-//                        the start date); a session that does not apply (FCF-04 with no nasya / oil / abhyang, FCF-05
-//                        closed as not prescribed) gives its day to the next one; FCF-08 (8th day, call + upload)
+//                        the start date); a session closed as not applicable (e.g. FCF-05 not prescribed) gives its
+//                        day to the next one (FCF-04 is made for every phase since 2026-12-17); FCF-08 (8th day, call + upload)
 //                        only when the doctor recommended an additional component (DOCTOR_DAY)
 //   Family sessions      FS-01 ... FS-03  day 15, 105, 165
 //   Medical follow-ups   FU-01 ... FU-06  day 20, 50, 80, 110, 140, 170

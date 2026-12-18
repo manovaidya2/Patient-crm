@@ -153,6 +153,9 @@ const medicineJobSchema = new mongoose.Schema(
     // The doctor approved the treatment scope (section C) at step 2: { at, byName, byRole, edited, poNumber }.
     scopeApproval: { type: mongoose.Schema.Types.Mixed, default: undefined },
     reverts: { type: [revertSchema], default: [] },
+    // The Admin changed the formulation sheet at a later step (user, 2026-12-18): [{ at, byName, stageKey, stageLabel,
+    // status, changes, stock: ["CODE -2 g (returned)", ...] }]. The steps done before it stay done and show this.
+    sheetChanges: { type: [mongoose.Schema.Types.Mixed], default: [] },
   },
   { timestamps: true }
 );

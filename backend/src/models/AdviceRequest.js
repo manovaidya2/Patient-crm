@@ -69,6 +69,8 @@ const adviceRequestSchema = new mongoose.Schema(
       index: true,
     },
     stage: { type: Number, default: null },
+    // The Query ID, Q-000123 (utils/queryRef): given when the query is first saved; searchable.
+    ref: { type: String, trim: true, default: '', index: true },
     query: {
       type: String,
       required: [true, 'Query is required'],
@@ -127,6 +129,17 @@ const adviceRequestSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+// A new query gets the next Query ID (the older ones without one are numbered first, in the order they were made).
+// An older one saved again keeps the number it got in that order (read back after the numbering), never a new one.
+adviceRequestSchema.pre('save', async function giveQueryRef() {
+  if (this.ref || mongoose.connection.readyState !== 1) return;
+  const refs = require('../utils/queryRef');
+  if (this.isNew) { this.ref = await refs.newQueryRef(); return; }
+  await refs.ensureQueryRefs();
+  const saved = await this.constructor.findById(this._id).select('ref').lean();
+  if (saved?.ref) this.ref = saved.ref;
+});
 
 module.exports = mongoose.model('AdviceRequest', adviceRequestSchema);
 module.exports.FOLLOW_UP_OUTCOMES = FOLLOW_UP_OUTCOMES;

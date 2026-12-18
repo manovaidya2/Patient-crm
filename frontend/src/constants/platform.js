@@ -9,6 +9,9 @@ export const OPERATION_KEY = 'operation';
 export const OPERATION_SYSTEM = { id: OPERATION_KEY, key: OPERATION_KEY, name: 'Operation', builtIn: true, isActive: true };
 
 export const isSuperAdmin = (user) => Boolean(user?.isSuperAdmin);
+// A login of another business system (HR ...) carries that system's code name and works only inside it. Everyone
+// else, the Super Admin included, works in Operation.
+export const worksInOperation = (user) => !user?.system || user.system === OPERATION_KEY || Boolean(user.isSuperAdmin);
 
 // The Super Admin's session works as the Operation Admin: every page, menu and button that checks for the Admin opens
 // for them. Their real account role stays in accountRole.

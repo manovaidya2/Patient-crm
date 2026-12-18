@@ -57,6 +57,8 @@ const CLOSE_REASONS = [
 const closeReasonsFor = (session) => CLOSE_REASONS.filter((r) => !r.kinds || r.kinds.includes(session?.kind));
 // Query follow-up (QF-01 ..., asked 2026-12-04, the earlier "short follow-up"): the PCC makes one by hand with what to
 // confirm on a call. It has the call (call time, reschedule, call details) and the confirmation, no form.
+// A Query Follow-up of a patient query writes its steps on that query (utils/queryTimeline).
+const { noteOnQuery, qfWhen } = require('../utils/queryTimeline');
 const QUERY_TOPICS = { advice: 'Query / advice being followed', medicine: 'Stopped medicine started again', other: 'Other' };
 const QUERY_RESULTS = {
   advice: { yes: 'Yes — being followed', partly: 'Partly', no: 'No — not being followed' },
@@ -221,9 +223,13 @@ const mayAddQuery = (user, patient, stage, sessions = []) => {
 const createQuery = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.patientId)) fail('Patient not found', 404);
   const Patient = require('../models/Patient');
-  const patient = await Patient.findById(req.params.patientId).select('patientName patientCode assignedDoctor stages.number stages.carePlan stages.transit.explanationDoctor').lean();
+  const patient = await Patient.findById(req.params.patientId).select('patientName patientCode assignedDoctor currentStage stages.number stages.carePlan stages.transit.explanationDoctor').lean();
   if (!patient) fail('Patient not found', 404);
-  const phase = Number(req.body?.phase);
+  // Made from a patient query (Patient Queries page, user 2026-12-18): linked to it, in the query's phase.
+  const advice = req.body?.advice ? (mongoose.isValidObjectId(req.body.advice) ? await require('../models/AdviceRequest').findOne({ _id: req.body.advice, patient: patient._id }).select('stage query resolvedAt').lean() : null) : null;
+  if (req.body?.advice && !advice) fail('Query not found for this patient', 404);
+  if (advice?.resolvedAt) fail('This query is already solved');
+  const phase = Number(req.body?.phase) || Number(advice?.stage) || Number(patient.currentStage);
   const stage = (patient.stages || []).find((s) => s.number === phase);
   if (!stage) fail('Choose the phase');
   const sessions = await CareSession.find({ patient: patient._id, phase }).select('kind seq code owner ownerName assignee').lean();
@@ -249,10 +255,11 @@ const createQuery = asyncHandler(async (req, res) => {
     kind: 'query', seq, code: `QF-${String(seq).padStart(2, '0')}`, title: `${C.KIND_LABEL.query} ${String(seq).padStart(2, '0')}`,
     day: start ? Math.max(1, C.diffDays(day, start) + 1) : 0, supplyKey: '', targetDate: day, callAt, status: callAt ? 'scheduled' : 'pending',
     owner: owner.id || assignee.id, ownerName: owner.id ? owner.name : assignee.name, assignee: assignee.id, assigneeName: assignee.name,
-    query: { topic, topicLabel: QUERY_TOPICS[topic], note: said, fromSession: from?._id || null, fromCode: from?.code || '', at: now, byName: req.user.name },
-    log: [{ at: now, byName: req.user.name, text: `Query follow-up made${from ? ` (from ${from.code})` : ''} for ${day}: ${QUERY_TOPICS[topic]} — ${said}` }],
+    query: { topic, topicLabel: QUERY_TOPICS[topic], note: said, fromSession: from?._id || null, fromCode: from?.code || '', advice: advice?._id || null, at: now, byName: req.user.name },
+    log: [{ at: now, byName: req.user.name, text: `Query follow-up made${from ? ` (from ${from.code})` : advice ? ' (from the patient query)' : ''} for ${day}: ${QUERY_TOPICS[topic]} — ${said}` }],
   });
   if (callAt) syncCallReminder(session, req.user.name);
+  if (advice) await noteOnQuery(advice._id, req.user, 'Query follow-up set', `${qfWhen(session)} — ${said}`);
   res.status(201);
   await respond(req, res, session);
 });
@@ -273,6 +280,7 @@ const confirmQuery = asyncHandler(async (req, res) => {
   Object.assign(session, { status: 'completed', completedAt: now, completedBy: req.user._id, completedByName: req.user.name });
   if (!session.callAt) session.callAt = now;
   note(session, req.user, `Confirmed: ${labels[result]}${said ? ` — ${said.slice(0, 200)}` : ''}`);
+  await noteOnQuery(session.query?.advice, req.user, 'Query follow-up done', `${session.code}: ${labels[result]}${said ? ` — ${said}` : ''}`);
   await respond(req, res, session);
 });
 
@@ -506,6 +514,7 @@ const closeSession = asyncHandler(async (req, res) => {
   if (picked.missed) Object.assign(session, { status: 'missed', missedAt: now, missedReason: line, missedByName: req.user.name });
   else Object.assign(session, { status: 'cancelled', cancelledAt: now, cancelReason: line, cancelledByName: req.user.name });
   note(session, req.user, `Closed: ${line} (${notConnected} call${notConnected === 1 ? '' : 's'} not connected)`);
+  if (isQuery(session)) await noteOnQuery(session.query?.advice, req.user, 'Query follow-up closed', `${session.code}: ${line}`);
   if (!C.notApplicable(session)) return respond(req, res, session);
   await session.save();
   const moved = await require('../utils/careService').repackFoundation({ session, user: req.user });
@@ -577,30 +586,25 @@ const assignSession = asyncHandler(async (req, res) => {
 const requestReassign = asyncHandler(async (req, res) => {
   const session = await loadSession(req, { act: true });
   openOnly(session);
-  if (session.reassignRequest?.status === 'open') fail('A reassign request is already waiting for the Manager');
+  if (session.reassignRequest?.status === 'open') fail('A session reassign request is already waiting for the Manager');
   const reason = text(req.body?.reason, 500);
   if (!reason) fail('Write why it should go to someone else');
-  let suggested = null;
-  if (req.body?.suggestedUserId) {
-    if (!mongoose.isValidObjectId(req.body.suggestedUserId)) fail('Choose a valid person');
-    suggested = await User.findById(req.body.suggestedUserId).select('name role').lean();
-    if (!suggested) fail('That person was not found');
-    if (!STAFF_ROLES.includes(suggested.role)) fail('Suggest a PCC');
-  }
-  session.reassignRequest = { at: new Date(), by: req.user._id, byName: req.user.name, reason, suggested: suggested?._id || null, suggestedName: suggested?.name || '', status: 'open' };
-  note(session, req.user, `Reassign requested${suggested ? ` (suggested: ${suggested.name})` : ''}: ${reason}`);
+  // The PCC only asks, with why; the Manager / Admin chooses who gets it (user, 2026-12-18). A person sent is ignored;
+  // the "suggested" of older requests stays in their history.
+  session.reassignRequest = { at: new Date(), by: req.user._id, byName: req.user.name, reason, suggested: null, suggestedName: '', status: 'open' };
+  note(session, req.user, `Session reassign request: ${reason}`);
   await respond(req, res, session);
 });
 // @route POST /api/care/sessions/:id/reassign-request/decline  { note }  - Admin / Manager.
 const declineReassign = asyncHandler(async (req, res) => {
-  if (!manages(req.user)) fail('Only the Admin or Manager answers a reassign request', 403);
+  if (!manages(req.user)) fail('Only the Admin or Manager answers a session reassign request', 403);
   const session = await loadSession(req);
-  if (session.reassignRequest?.status !== 'open') fail('No reassign request is waiting');
+  if (session.reassignRequest?.status !== 'open') fail('No session reassign request is waiting');
   const reply = text(req.body?.note, 500);
   if (!reply) fail('Write why it stays with the same person');
   Object.assign(session.reassignRequest, { status: 'declined', decidedAt: new Date(), decidedByName: req.user.name, note: reply });
   session.markModified('reassignRequest');
-  note(session, req.user, `Reassign request declined: ${reply}`);
+  note(session, req.user, `Session reassign request declined: ${reply}`);
   await respond(req, res, session);
 });
 
@@ -779,19 +783,25 @@ const updateReminder = asyncHandler(async (req, res) => {
 });
 
 // ---- Doctor advice --------------------------------------------------------------------------------------------------
-// @route GET /api/care/sessions/:id/advice  - the patient's queries to the doctor (newest first), those from this session marked.
+// @route GET /api/care/sessions/:id/advice  - the patient's queries to the doctor (newest first), those from this session
+// marked. Each query is the whole one, as on Patient Queries (user, 2026-12-18): its Query ID, the thread, the doctor's
+// answer (written and / or voice), its Query Follow-ups, and what the PCC can do next on the same query (send it, follow
+// up, ask the doctor again ...) - so asking more about an answer does not need a new query.
 const sessionAdvice = asyncHandler(async (req, res) => {
   const session = await loadSession(req);
   const AdviceRequest = require('../models/AdviceRequest');
-  const rows = await AdviceRequest.find({ patient: session.patient }).sort({ createdAt: -1 }).limit(50)
-    .select('stage query askedAt createdAt status isUrgent requestedByName advice adviceGivenAt adviceGivenByName adviceVoice.url sentToPatientAt resolvedAt rounds alarms lastAlarmAt').lean();
+  const advice = require('./adviceController');
+  await require('../utils/queryRef').ensureQueryRefs();
+  const rows = await AdviceRequest.find({ patient: session.patient }).populate('patient', advice.ADVICE_PATIENT_SELECT).sort({ createdAt: -1 }).limit(50).lean();
   const mineIds = new Set((session.doctorRequests || []).map((d) => String(d.advice)));
+  const full = await advice.withFollowUps(rows, req.user);
   res.json({
     success: true,
+    queries: full.map((q) => ({ ...q, fromThisSession: mineIds.has(String(q.id)) })),
     advice: rows.map((a) => ({
       id: String(a._id), phase: a.stage, query: a.query, askedAt: a.askedAt || a.createdAt, urgent: Boolean(a.isUrgent), by: a.requestedByName || '',
       status: a.resolvedAt ? 'solved' : a.status === 'advice_given' ? (a.sentToPatientAt ? 'sent to patient' : 'answered') : 'waiting for the doctor',
-      advice: a.advice || '', adviceAt: a.adviceGivenAt, adviceBy: a.adviceGivenByName || '', voice: a.adviceVoice?.url || '', fromThisSession: mineIds.has(String(a._id)), rounds: (a.rounds || []).length,
+      advice: a.advice || '', adviceAt: a.adviceGivenAt, adviceBy: a.adviceGivenByName || '', voice: a.adviceVoice?.url || '', voiceSeconds: a.adviceVoice?.durationSec ?? null, fromThisSession: mineIds.has(String(a._id)), rounds: (a.rounds || []).length,
       // Still with the doctor: the PCC can ring the doctor's alarm (POST /api/advice/:id/alarm).
       canRing: !a.resolvedAt && a.status === 'requested', rings: (a.alarms || []).length, lastAlarmAt: a.lastAlarmAt || null, lastAlarmBy: (a.alarms || []).slice(-1)[0]?.byName || '',
     })),
