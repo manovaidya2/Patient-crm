@@ -7,6 +7,7 @@ import Button from '../ui/Button.jsx';
 import Modal from '../ui/Modal.jsx';
 import { FieldLabel, poInput } from '../purchaseOrders/CreatePurchaseOrderModal.jsx';
 import { formatDateTime, PROGRESS, ProgressSteps, QueryThread, QueryTimeline, waitedFor, WaitingForDoctor } from './adviceParts.jsx';
+import { QueryImagePicker, queryForm, queryImageCount } from './QueryImages.jsx';
 
 // One patient query for the PCC: where it stands, the question and the doctor's answer, sending it to the patient,
 // the follow-ups, and the PCC's next action (ring the doctor / mark sent / follow-up / solve / ask the doctor again).
@@ -33,6 +34,8 @@ function ActionModal({ kind, row, onClose, onDone }) {
     // Query Follow-up: its day, an optional call time, and what to confirm on the call.
     qfDay: nextWorkingDay(), qfTime: '', qfNote: kind === 'qf' ? "Is the doctor's answer being followed? Ask the parents how the child is now." : '',
   }));
+  // Photos sent with the new question (Ask doctor again).
+  const [files, setFiles] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
@@ -47,7 +50,7 @@ function ActionModal({ kind, row, onClose, onDone }) {
       if (kind === 'sent') res = await api.post(`/advice/${row.id}/sent`, { via: form.via, note: form.note, followUpAt: at(form.followUpAt) });
       if (kind === 'followup') res = await api.post(`/advice/${row.id}/follow-up`, { outcome: form.outcome, note: form.note, nextAt: needsNext || (form.outcome === 'not_satisfied' && form.nextAt) ? at(form.nextAt) : '', solve: form.outcome === 'satisfied' && form.solve, solveNote: form.solveNote });
       if (kind === 'solve') res = await api.post(`/advice/${row.id}/resolve`, { note: form.note });
-      if (kind === 'again') res = await api.post(`/advice/${row.id}/ask-again`, { query: form.query, isUrgent: form.isUrgent });
+      if (kind === 'again') res = await api.post(`/advice/${row.id}/ask-again`, queryForm({ query: form.query, isUrgent: form.isUrgent, files }));
       // A Query Follow-up (QF) in the Care Schedule, linked to this query: no query comes back, so the list reloads.
       if (kind === 'qf') await api.post(`/care/patients/${row.patientId}/query`, { advice: row.id, phase: row.stage || undefined, topic: 'advice', note: form.qfNote, ...(form.qfTime ? { callAt: new Date(`${form.qfDay}T${form.qfTime}`).toISOString() } : { dueDate: form.qfDay }) });
       onDone(res?.data?.advice);
@@ -85,6 +88,7 @@ function ActionModal({ kind, row, onClose, onDone }) {
         {kind === 'solve' && <FieldLabel label="Closing note (optional)"><textarea className={poInput} rows={2} value={form.note} onChange={(e) => set({ note: e.target.value })} /></FieldLabel>}
         {kind === 'again' && <>
           <FieldLabel label="What to ask the doctor now" required><textarea className={poInput} rows={4} value={form.query} onChange={(e) => set({ query: e.target.value })} placeholder="The patient's new question / what did not work" /></FieldLabel>
+          <QueryImagePicker files={files} setFiles={setFiles} disabled={busy} />
           <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-[#B42318]" checked={form.isUrgent} onChange={(e) => set({ isUrgent: e.target.checked })} /><span className="font-semibold text-[#B42318]">Mark as emergency</span></label>
           <p className="text-xs text-charcoal/55">The earlier question, answer and follow-ups stay on this query.</p>
         </>}
@@ -115,6 +119,7 @@ export default function QueryCard({ row, number = 0, canAct = false, showPatient
   const lastFollowUp = row.followUps?.[row.followUps.length - 1];
   const late = row.nextFollowUpAt && new Date(row.nextFollowUpAt) < new Date();
   const asked = (row.rounds?.length || 0) + 1;
+  const imageCount = queryImageCount(row);
   const firstQuestion = row.rounds?.[0]?.query || row.query;
   const lastAnswer = row.advice || (row.adviceVoice?.url ? 'Voice answer' : '');
   // Its Query Follow-ups: the next one still to do shows on the card's head.
@@ -134,6 +139,7 @@ export default function QueryCard({ row, number = 0, canAct = false, showPatient
             {row.isUrgent && row.progress !== 'solved' && <Badge tone="danger">Emergency</Badge>}
             <Badge tone={tone}>{label}</Badge>
             {asked > 1 && <Badge tone="default">Asked {asked} times</Badge>}
+            {imageCount > 0 && <Badge tone="default">{imageCount === 1 ? '1 image' : `${imageCount} images`}</Badge>}
             {nextQf && <Badge tone={qfState(nextQf).tone}><CalendarClock size={11} className="mr-0.5 inline" />{nextQf.code} · {qfState(nextQf).text}</Badge>}
             <ChevronDown size={15} className={`text-charcoal/45 transition-transform ${expanded ? 'rotate-180' : ''}`} />
           </div>

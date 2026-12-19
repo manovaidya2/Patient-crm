@@ -149,3 +149,25 @@ test('audio becomes a small Opus WebM and video a smaller MP4; uploads that comp
   const saved = await compressSavedFile(own, { originalname: 'recording.mp3' });
   assert.deepEqual([saved.mimetype, saved.filename, saved.originalname], ['audio/webm', '333-voice-c.webm', 'recording.webm']);
 });
+
+// Query images (photos a PCC sends the doctor) ask for tighter limits than the common ones.
+test('an upload with its own image limits is stored smaller, and the common rule is unchanged', async () => {
+  const sharp = require('sharp');
+  const { compressImageBuffer, needsCompression } = require('./uploadCompress');
+  const tight = { maxSide: 1800, quality: 75, smallBytes: 150 * 1024, heavyJpegBytes: 400 * 1024 };
+  // A phone-like photo: 2000 x 1500, detailed, about 1 MB as a JPG. The common rule keeps it as sent.
+  const photo = await sharp({ create: { width: 2000, height: 1500, channels: 3, background: '#808080', noise: { type: 'gaussian', mean: 128, sigma: 45 } } }).blur(1.2).jpeg({ quality: 90 }).toBuffer();
+  assert.ok(photo.length > 400 * 1024 && photo.length < 1200 * 1024, `the sample photo is ${Math.round(photo.length / 1024)} KB`);
+  assert.equal(await compressImageBuffer(photo, 'image/jpeg'), null, 'common rule: a JPG within 2200 px and 1.2 MB stays');
+  const smaller = await compressImageBuffer(photo, 'image/jpeg', tight);
+  assert.ok(smaller && smaller.buffer.length < photo.length, 'tight rule: the same photo is stored smaller');
+  const meta = await sharp(smaller.buffer).metadata();
+  assert.equal(Math.max(meta.width, meta.height), 1800);
+  assert.equal(smaller.mimetype, 'image/jpeg');
+  // The rule itself.
+  assert.equal(needsCompression({ type: 'image/jpeg', size: 500 * 1024, width: 1600, height: 1200 }), false);
+  assert.equal(needsCompression({ type: 'image/jpeg', size: 500 * 1024, width: 1600, height: 1200 }, tight), true);
+  assert.equal(needsCompression({ type: 'image/jpeg', size: 300 * 1024, width: 1600, height: 1200 }, tight), false, 'already small enough: not compressed twice');
+  assert.equal(needsCompression({ type: 'image/png', size: 160 * 1024, width: 800, height: 600 }, tight), true);
+  assert.equal(needsCompression({ type: 'image/png', size: 100 * 1024, width: 800, height: 600 }, tight), false);
+});

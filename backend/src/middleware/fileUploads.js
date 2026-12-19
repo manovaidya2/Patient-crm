@@ -35,6 +35,8 @@ const createUpload = (folder, {
   maxFileSize = 10 * 1024 * 1024,
   // Audio / video compression: true, false (the upload compresses them itself) or 'audio' (everything is sound).
   compressMedia = true,
+  // Tighter image limits for this upload (utils/uploadCompress imageLimits); null = the common ones.
+  image = null,
 } = {}) => {
   const uploadDir = path.join(__dirname, '../../uploads', folder);
   fs.mkdirSync(uploadDir, { recursive: true });
@@ -75,7 +77,7 @@ const createUpload = (folder, {
     storage,
     fileFilter,
     limits: { fileSize: maxFileSize },
-  }), { media: compressMedia });
+  }), { media: compressMedia, image });
 };
 
 const removeUploadedFiles = async (files) => Promise.all((files || []).map((file) => fs.promises.unlink(file.path).catch(() => {})));
@@ -128,6 +130,14 @@ module.exports = {
     allowedTypeMessage: 'Only an audio recording can be sent as voice advice',
     maxFileSize: 25 * 1024 * 1024,
     compressMedia: false, // adviceController compresses the voice (utils/audioCompress)
+  }),
+  // Photos a PCC adds to a patient query for the doctor. Storage matters here (many queries, photos kept for good),
+  // so they are stored smaller than other uploads: longest side 1800 px (a photographed A4 report stays readable),
+  // JPEG quality 75, and only a photo already under 150 KB (or a JPG within 1800 px and 400 KB) is kept as sent.
+  uploadQueryImages: createUpload('advice-images', {
+    allowedTypes: ['image/jpeg', 'image/png', 'image/webp'],
+    allowedTypeMessage: 'Only JPG, PNG or WebP images can be added to a query',
+    image: { maxSide: 1800, quality: 75, smallBytes: 150 * 1024, heavyJpegBytes: 400 * 1024 },
   }),
   uploadScheduleCompletion: createUpload('schedule'),
   uploadFollowUpVideo: createUpload('followup-videos', {

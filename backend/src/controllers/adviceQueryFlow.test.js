@@ -22,9 +22,10 @@ const setup = () => {
   AdviceRequest.create = async (d) => { entry = new AdviceRequest(d); entry.save = async () => entry; entry.populate = async () => entry; return entry; };
   AdviceRequest.findById = async () => entry;
   Patient.findById = async () => patient;
-  const run = async (handler, user, body = {}, params = { id: 'x' }) => {
+  // `files`: what multer puts on the request for the photos sent with a question.
+  const run = async (handler, user, body = {}, params = { id: 'x' }, files = undefined) => {
     let out = null; let status = 200; let failure = null;
-    await handler({ params, body, user, query: {}, app: { get: () => io } }, { status(c) { status = c; return this; }, json(b) { out = b; } }, (e) => { failure = e; });
+    await handler({ params, body, user, files, query: {}, app: { get: () => io } }, { statusCode: 200, status(c) { status = c; this.statusCode = c; return this; }, json(b) { out = b; } }, (e) => { failure = e; });
     if (failure) throw failure;
     return { status, ...out };
   };
@@ -97,5 +98,130 @@ test('not satisfied: the PCC asks the doctor again; the earlier answer stays in 
     assert.equal(again.advice.advice, '');
     assert.deepEqual(again.advice.rounds.map((r) => [r.query, r.advice, r.sentViaLabel, r.followUps.length]), [['Rash on the arm', 'Apply coconut oil', 'On call', 1]]);
     assert.equal(again.advice.timeline.at(-1).action, 'Asked the doctor again (emergency)');
+  } finally { s.undo(); }
+});
+
+// ---- Photos sent with a question ----
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+// A photo as multer hands it over. `real`: a file that is really on the disk (to see whether it is removed).
+const photo = (name, { real = false } = {}) => {
+  const filename = `${Date.now()}-${Math.round(Math.random() * 1e9)}-${name}`;
+  const filePath = path.join(os.tmpdir(), filename);
+  if (real) fs.writeFileSync(filePath, 'x');
+  return { filename, path: filePath, originalname: name, mimetype: 'image/jpeg', size: 1234 };
+};
+
+test('photos sent with a query reach the doctor with it, and a form\'s "false" is not an emergency', async () => {
+  const s = setup();
+  try {
+    const files = [photo('rash.jpg'), photo('report.jpg')];
+    // A form sends every value as text.
+    const raised = await s.run(controller.createAdviceRequest, pcc, { query: 'Rash on the arm, photo attached', stage: '1', isUrgent: 'false' }, { patientId: 'p' }, files);
+    assert.equal(raised.status, 201);
+    assert.equal(raised.advice.isUrgent, false);
+    assert.deepEqual(raised.advice.queryImages.map((i) => [i.url, i.fileName, i.byName]), files.map((f) => [`/uploads/advice-images/${f.filename}`, f.originalname, 'Aditi']));
+    assert.ok(raised.advice.queryImages.every((i) => i.id), 'each photo has an id (to take it off while editing)');
+    assert.match(raised.advice.timeline[0].details, /Rash on the arm, photo attached\n\[2 images attached\]/);
+    assert.match(s.patient.activityLog.at(-1).details, /\[2 images attached\]/);
+    // What the doctor's list shows is the same record.
+    assert.equal(s.entry().queryImages.length, 2);
+
+    const urgent = setup();
+    try {
+      const again = await urgent.run(controller.createAdviceRequest, pcc, { query: 'High fever', stage: '1', isUrgent: 'true' }, { patientId: 'p' }, [photo('thermometer.jpg')]);
+      assert.equal(again.advice.isUrgent, true);
+      assert.equal(again.advice.timeline[0].action, 'Query raised (emergency)');
+      assert.match(again.advice.timeline[0].details, /\[1 image attached\]/);
+    } finally { urgent.undo(); }
+  } finally { s.undo(); }
+});
+
+test('a query without photos works as before', async () => {
+  const s = setup();
+  try {
+    const raised = await s.run(controller.createAdviceRequest, pcc, { query: 'Plain question', stage: 1, isUrgent: true }, { patientId: 'p' });
+    assert.deepEqual(raised.advice.queryImages, []);
+    assert.equal(raised.advice.isUrgent, true);
+    assert.equal(raised.advice.timeline[0].details, 'Plain question');
+  } finally { s.undo(); }
+});
+
+test('editing a query: photos can be taken off and added, never more than five', async () => {
+  const s = setup();
+  const folder = path.join(__dirname, '../../uploads/advice-images');
+  fs.mkdirSync(folder, { recursive: true });
+  const stored = `test-${Date.now()}-${Math.round(Math.random() * 1e9)}.jpg`;
+  fs.writeFileSync(path.join(folder, stored), 'x');
+  try {
+    const first = { ...photo('one.jpg'), filename: stored };
+    const raised = await s.run(controller.createAdviceRequest, pcc, { query: 'See the photos', stage: 1 }, { patientId: 'p' }, [first, photo('two.jpg')]);
+    const [one, two] = raised.advice.queryImages;
+    // The first photo is taken off and a new one added, in one save.
+    const edited = await s.run(controller.updateAdviceRequest, pcc, { query: 'See the new photo', removeImages: JSON.stringify([one.id]) }, { id: 'x' }, [photo('three.jpg')]);
+    assert.deepEqual(edited.advice.queryImages.map((i) => i.fileName), ['two.jpg', 'three.jpg']);
+    assert.equal(edited.advice.queryImages[0].id, two.id, 'a kept photo keeps its id');
+    assert.equal(fs.existsSync(path.join(folder, stored)), false, 'the photo taken off is deleted from the disk');
+    assert.match(edited.advice.timeline.at(-1).details, /See the new photo\n\[1 image added, 1 image removed\]/);
+    // Text only: the photos stay.
+    const text = await s.run(controller.updateAdviceRequest, pcc, { query: 'Only the words changed', isUrgent: true });
+    assert.equal(text.advice.queryImages.length, 2);
+    assert.equal(text.advice.isUrgent, true);
+    assert.equal(text.advice.timeline.at(-1).details, 'Only the words changed');
+    // Two saved + four new = six: refused, and the four new files do not stay on the disk.
+    const extra = ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg'].map((n) => photo(n, { real: true }));
+    const refused = await s.run(controller.updateAdviceRequest, pcc, { query: 'Too many' }, { id: 'x' }, extra);
+    assert.equal(refused.status, 400);
+    assert.match(refused.message, /up to 5 images/);
+    assert.ok(extra.every((f) => !fs.existsSync(f.path)), 'refused photos are removed');
+    assert.equal(s.entry().queryImages.length, 2);
+    assert.equal(s.entry().query, 'Only the words changed');
+  } finally { s.undo(); fs.rmSync(path.join(folder, stored), { force: true }); }
+});
+
+test('asked again: the earlier photos stay with the earlier question, the new ones go with the new question', async () => {
+  const s = setup();
+  try {
+    await s.run(controller.createAdviceRequest, pcc, { query: 'Rash on the arm', stage: 1 }, { patientId: 'p' }, [photo('day1.jpg')]);
+    await s.run(controller.respondToAdviceRequest, doctor, { advice: 'Apply coconut oil' });
+    const again = await s.run(controller.askDoctorAgain, pcc, { query: 'It spread, see today\'s photos', isUrgent: 'true' }, { id: 'x' }, [photo('day3-a.jpg'), photo('day3-b.jpg')]);
+    assert.equal(again.advice.isUrgent, true);
+    assert.deepEqual(again.advice.queryImages.map((i) => i.fileName), ['day3-a.jpg', 'day3-b.jpg']);
+    assert.deepEqual(again.advice.rounds.map((r) => [r.query, r.queryImages.map((i) => i.fileName)]), [['Rash on the arm', ['day1.jpg']]]);
+    assert.match(again.advice.timeline.at(-1).details, /\[2 images attached\]/);
+    // Asked once more with no photo: the question has none, the rounds keep theirs.
+    await s.run(controller.respondToAdviceRequest, doctor, { advice: 'Bring the child in' });
+    const third = await s.run(controller.askDoctorAgain, pcc, { query: 'When can they come?' });
+    assert.deepEqual(third.advice.queryImages, []);
+    assert.deepEqual(third.advice.rounds.map((r) => r.queryImages.length), [1, 2]);
+  } finally { s.undo(); }
+});
+
+test('a refused query does not leave its photos on the disk', async () => {
+  const s = setup();
+  try {
+    // No phase: refused.
+    const noPhase = [photo('x.jpg', { real: true })];
+    const refused = await s.run(controller.createAdviceRequest, pcc, { query: 'No phase' }, { patientId: 'p' }, noPhase);
+    assert.equal(refused.status, 400);
+    assert.equal(fs.existsSync(noPhase[0].path), false);
+    // Another PCC's patient: refused.
+    const notMine = [photo('y.jpg', { real: true })];
+    const other = await s.run(controller.createAdviceRequest, otherPcc, { query: 'Not my patient', stage: 1 }, { patientId: 'p' }, notMine);
+    assert.equal(other.status, 403);
+    assert.equal(fs.existsSync(notMine[0].path), false);
+    // Asking again before the doctor answered: an error is thrown, the photo still goes.
+    await s.run(controller.createAdviceRequest, pcc, { query: 'First', stage: 1 }, { patientId: 'p' });
+    const early = [photo('z.jpg', { real: true })];
+    await assert.rejects(s.run(controller.askDoctorAgain, pcc, { query: 'Again' }, { id: 'x' }, early), /not answered the current question/);
+    assert.equal(fs.existsSync(early[0].path), false);
+    // A query that is accepted keeps its photo.
+    const good = [photo('ok.jpg', { real: true })];
+    try {
+      const ok = await s.run(controller.createAdviceRequest, pcc, { query: 'Good one', stage: 1 }, { patientId: 'p' }, good);
+      assert.equal(ok.status, 201);
+      assert.equal(fs.existsSync(good[0].path), true);
+    } finally { fs.rmSync(good[0].path, { force: true }); }
   } finally { s.undo(); }
 });

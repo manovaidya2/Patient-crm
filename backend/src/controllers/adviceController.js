@@ -34,8 +34,30 @@ const applyVoice = async (entry, req) => {
 };
 // The query's timeline (shared with the Care Schedule, whose Query Follow-ups write on it) and its QFs.
 const { adviceSummary, timelineOf, track, followUpsOfQueries } = require('../utils/queryTimeline');
-// A rejected request should not leave its recording behind.
-const discardUpload = (req) => (req.file ? fsp.unlink(req.file.path).catch(() => {}) : null);
+// A rejected request should not leave its recording or its photos behind.
+const discardUpload = (req) => Promise.all([req.file, ...(Array.isArray(req.files) ? req.files : [])].filter((f) => f?.path).map((f) => fsp.unlink(f.path).catch(() => {})));
+
+// ---- Photos sent with a question (multipart "images", up to QUERY_IMAGE_LIMIT a question) ----
+const { QUERY_IMAGE_LIMIT } = AdviceRequest;
+const sentImages = (req) => (Array.isArray(req.files) ? req.files : []);
+const imageOf = (file, user, now) => ({ url: `/uploads/advice-images/${file.filename}`, fileName: file.originalname || 'image', mimeType: file.mimetype || '', size: file.size || 0, at: now, byName: user.name });
+const imagesView = (list) => (list || []).filter((i) => i?.url).map((i) => ({ id: i._id ? String(i._id) : '', url: i.url, fileName: i.fileName || 'Image', mimeType: i.mimeType || '', at: i.at || null, byName: i.byName || '' }));
+const dropImage = (url) => (url && /^\/uploads\/advice-images\/[\w.-]+$/.test(url) ? fsp.unlink(pathLib.join(__dirname, '../..', url)).catch(() => {}) : null);
+const imagesNote = (n) => (n ? `[${n} image${n === 1 ? '' : 's'} attached]` : '');
+const withNote = (text, note) => [text, note].filter(Boolean).join('\n');
+// A multipart form sends "true" / "false" as text; a JSON request sends a real boolean.
+const flag = (v) => (typeof v === 'string' ? v === 'true' : Boolean(v));
+// The ids of saved photos to take off (a JSON list in a multipart form, or a real list in JSON).
+const idList = (v) => {
+  if (Array.isArray(v)) return v.map(String);
+  if (typeof v !== 'string' || !v.trim()) return [];
+  try { const parsed = JSON.parse(v); return Array.isArray(parsed) ? parsed.map(String) : [String(parsed)]; } catch { return v.split(',').map((x) => x.trim()).filter(Boolean); }
+};
+// A question that was refused, or that failed, must not leave its photos on the disk.
+const keepingImages = (handler) => asyncHandler(async (req, res, next) => {
+  try { await handler(req, res, next); } catch (error) { await discardUpload(req); throw error; }
+  if (res.statusCode >= 400) await discardUpload(req);
+});
 
 const ADVICE_PATIENT_SELECT = 'patientName patientCode number assignedDoctor approvalStatus stages.number stages.recordFileUrl stages.recordFileName stages.recordFiles';
 // The PCC's query list only needs who the patient is.
@@ -98,6 +120,8 @@ const formatAdvice = (entry) => ({
   patientRecordFiles: getStageRecordAttachments(entry),
   stage: entry.stage,
   query: entry.query,
+  // The photos sent with the current question.
+  queryImages: imagesView(entry.queryImages),
   status: entry.status,
   isUrgent: Boolean(entry.isUrgent),
   requestedByName: entry.requestedByName,
@@ -125,7 +149,7 @@ const formatAdvice = (entry) => ({
   alarms: (entry.alarms || []).map((a) => ({ at: a.at, note: a.note || '', byName: a.byName || '' })),
   lastAlarmAt: entry.lastAlarmAt || null,
   // Earlier questions and answers (the PCC asked the doctor again).
-  rounds: (entry.rounds || []).map((r) => { const x = plain(r); return { query: x.query, askedAt: x.askedAt, askedByName: x.askedByName, isUrgent: Boolean(x.isUrgent), advice: x.advice || '', adviceVoice: voiceView(x.adviceVoice), adviceGivenAt: x.adviceGivenAt, adviceGivenByName: x.adviceGivenByName || '', sentToPatientAt: x.sentToPatientAt, sentToPatientByName: x.sentToPatientByName || '', sentViaLabel: SENT_VIA_LABEL[x.sentVia] || '', sentNote: x.sentNote || '', followUps: (x.followUps || []).map(followUpView) }; }),
+  rounds: (entry.rounds || []).map((r) => { const x = plain(r); return { query: x.query, queryImages: imagesView(x.queryImages), askedAt: x.askedAt, askedByName: x.askedByName, isUrgent: Boolean(x.isUrgent), advice: x.advice || '', adviceVoice: voiceView(x.adviceVoice), adviceGivenAt: x.adviceGivenAt, adviceGivenByName: x.adviceGivenByName || '', sentToPatientAt: x.sentToPatientAt, sentToPatientByName: x.sentToPatientByName || '', sentViaLabel: SENT_VIA_LABEL[x.sentVia] || '', sentNote: x.sentNote || '', followUps: (x.followUps || []).map(followUpView) }; }),
   timeline: timelineOf(entry),
   // Its Query Follow-ups (filled by withFollowUps where the PCC works on it).
   queryFollowUps: [],
@@ -142,13 +166,14 @@ const addPatientActivity = (patient, user, action, details = '') => {
   });
 };
 
-const createAdviceRequest = asyncHandler(async (req, res) => {
+const createAdviceRequest = keepingImages(async (req, res) => {
   if (!canRequestAdvice(req.user)) {
     return res.status(403).json({ success: false, message: 'You do not have permission to request advice' });
   }
 
   const { patientId } = req.params;
-  const { query, stage, isUrgent } = req.body;
+  const { query, stage } = req.body;
+  const isUrgent = flag(req.body.isUrgent);
   const stageNumber = Number(stage);
   if (!String(query || '').trim()) {
     return res.status(400).json({ success: false, message: 'Query is required' });
@@ -169,16 +194,18 @@ const createAdviceRequest = asyncHandler(async (req, res) => {
   }
 
   const now = new Date();
+  const images = sentImages(req).map((file) => imageOf(file, req.user, now));
   const adviceRequest = await AdviceRequest.create({
     patient: patient._id,
     stage: stageNumber,
     query: String(query).trim(),
+    queryImages: images,
     askedAt: now,
     isUrgent: Boolean(isUrgent),
     requestedBy: req.user._id,
     requestedByName: req.user.name,
     requestedByRole: req.user.role,
-    timeline: [{ at: now, action: Boolean(isUrgent) ? 'Query raised (emergency)' : 'Query raised', details: String(query).trim().slice(0, 1000), byName: req.user.name, byRole: req.user.role }],
+    timeline: [{ at: now, action: Boolean(isUrgent) ? 'Query raised (emergency)' : 'Query raised', details: withNote(String(query).trim().slice(0, 950), imagesNote(images.length)), byName: req.user.name, byRole: req.user.role }],
   });
   notify(req, adviceRequest);
 
@@ -186,7 +213,7 @@ const createAdviceRequest = asyncHandler(async (req, res) => {
     patient,
     req.user,
     Boolean(isUrgent) ? `Urgent advice requested from doctor for Phase ${stageNumber}` : `Advice requested from doctor for Phase ${stageNumber}`,
-    String(query).trim()
+    withNote(String(query).trim(), imagesNote(images.length))
   );
   await patient.save();
   await adviceRequest.populate('patient', ADVICE_PATIENT_SELECT);
@@ -319,12 +346,13 @@ const respondToAdviceRequest = asyncHandler(async (req, res) => {
   res.status(200).json({ success: true, advice: formatAdvice(entry) });
 });
 
-const updateAdviceRequest = asyncHandler(async (req, res) => {
+const updateAdviceRequest = keepingImages(async (req, res) => {
   if (!canRequestAdvice(req.user)) {
     return res.status(403).json({ success: false, message: 'You do not have permission to edit advice requests' });
   }
 
-  const { query, isUrgent } = req.body;
+  const { query } = req.body;
+  const isUrgent = req.body.isUrgent === undefined ? undefined : flag(req.body.isUrgent);
   if (!String(query || '').trim()) {
     return res.status(400).json({ success: false, message: 'Query is required' });
   }
@@ -348,10 +376,23 @@ const updateAdviceRequest = asyncHandler(async (req, res) => {
     return res.status(403).json({ success: false, message: 'This patient is not assigned to you' });
   }
 
+  // Photos: the saved ones the PCC took off go, the new ones are added; never more than the limit on one question.
+  const takeOff = idList(req.body.removeImages);
+  const saved = entry.queryImages || [];
+  const removed = saved.filter((image) => takeOff.includes(String(image._id)));
+  const kept = saved.filter((image) => !takeOff.includes(String(image._id)));
+  const added = sentImages(req).map((file) => imageOf(file, req.user, new Date()));
+  if (kept.length + added.length > QUERY_IMAGE_LIMIT) {
+    return res.status(400).json({ success: false, message: `A question can have up to ${QUERY_IMAGE_LIMIT} images` });
+  }
+
   entry.query = String(query).trim();
-  if (isUrgent !== undefined) entry.isUrgent = Boolean(isUrgent);
-  track(entry, req.user, 'Query edited', entry.query);
+  if (isUrgent !== undefined) entry.isUrgent = isUrgent;
+  if (removed.length || added.length) entry.queryImages = [...kept.map(plain), ...added];
+  const imageChange = [added.length ? `${added.length} image${added.length === 1 ? '' : 's'} added` : '', removed.length ? `${removed.length} image${removed.length === 1 ? '' : 's'} removed` : ''].filter(Boolean).join(', ');
+  track(entry, req.user, 'Query edited', withNote(entry.query.slice(0, 950), imageChange ? `[${imageChange}]` : ''));
   await entry.save();
+  await Promise.all(removed.map((image) => dropImage(image.url)));
   notify(req, entry);
 
   addPatientActivity(
@@ -505,26 +546,27 @@ const resolveQuery = asyncHandler(async (req, res) => {
 // @route POST /api/advice/:id/ask-again   { query, isUrgent }
 // The patient is not satisfied (or has more to ask): the same query goes back to the doctor with the new question;
 // the earlier question, answer, sending and follow-ups are kept in rounds.
-const askDoctorAgain = asyncHandler(async (req, res) => {
+const askDoctorAgain = keepingImages(async (req, res) => {
   const { entry, patient } = await loadForPcc(req);
   if (entry.resolvedAt) fail('This query is already solved');
   if (entry.status !== 'advice_given') fail('The doctor has not answered the current question yet');
   const query = clean(req.body?.query, 4000);
   if (!query) fail('Write what to ask the doctor');
   const now = new Date();
+  const images = sentImages(req).map((file) => imageOf(file, req.user, now));
   entry.rounds.push({
-    query: entry.query, askedAt: entry.askedAt || entry.createdAt, askedByName: entry.requestedByName, isUrgent: entry.isUrgent,
+    query: entry.query, queryImages: (entry.queryImages || []).map(plain), askedAt: entry.askedAt || entry.createdAt, askedByName: entry.requestedByName, isUrgent: entry.isUrgent,
     advice: entry.advice, adviceVoice: plain(entry.adviceVoice), adviceGivenAt: entry.adviceGivenAt, adviceGivenByName: entry.adviceGivenByName,
     sentToPatientAt: entry.sentToPatientAt, sentToPatientByName: entry.sentToPatientByName, sentVia: entry.sentVia, sentNote: entry.sentNote,
     followUps: entry.followUps.map(plain),
   });
   Object.assign(entry, {
-    query, askedAt: now, isUrgent: req.body?.isUrgent === true || req.body?.isUrgent === 'true', status: 'requested', doctorReadAt: null,
+    query, queryImages: images, askedAt: now, isUrgent: req.body?.isUrgent === true || req.body?.isUrgent === 'true', status: 'requested', doctorReadAt: null,
     advice: '', adviceVoice: undefined, adviceGivenAt: null, adviceGivenBy: null, adviceGivenByName: '',
     sentToPatientAt: null, sentToPatientBy: null, sentToPatientByName: '', sentVia: '', sentNote: '', followUps: [], nextFollowUpAt: null, alarms: [], lastAlarmAt: null,
   });
-  track(entry, req.user, entry.isUrgent ? 'Asked the doctor again (emergency)' : 'Asked the doctor again', query);
-  await saveAndSend(req, res, entry, patient, 'Doctor asked again about the patient query', query);
+  track(entry, req.user, entry.isUrgent ? 'Asked the doctor again (emergency)' : 'Asked the doctor again', withNote(query.slice(0, 950), imagesNote(images.length)));
+  await saveAndSend(req, res, entry, patient, 'Doctor asked again about the patient query', withNote(query, imagesNote(images.length)));
 });
 
 // @route POST /api/advice/:id/alarm   { note }   The doctor has not answered: the PCC rings the doctor's alarm.

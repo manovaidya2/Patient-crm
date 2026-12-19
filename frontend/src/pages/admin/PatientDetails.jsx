@@ -21,6 +21,7 @@ import EditableField from '../../components/ui/EditableField.jsx';
 import Drawer from '../../components/ui/Drawer.jsx';
 import DictationButton from '../../components/ui/DictationButton.jsx';
 import QueryCard from '../../components/advice/QueryCard.jsx';
+import { QueryImagePicker, queryForm } from '../../components/advice/QueryImages.jsx';
 import RefundImages from '../../components/RefundImages.jsx';
 import PatientBillPanel from '../../components/PatientBillPanel.jsx';
 import PatientPhoneCalls from '../../components/calls/PatientPhoneCalls.jsx';
@@ -2015,9 +2016,14 @@ const AdvicePanel = ({ rows = [], canRequest, onRequest, onEditRequest, onChange
   const [editUrgent, setEditUrgent] = useState(false);
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState('');
+  // Photos sent with the question: new ones, and (while editing) the saved ones taken off.
+  const [images, setImages] = useState([]);
+  const [editImages, setEditImages] = useState([]);
+  const [editRemoved, setEditRemoved] = useState([]);
 
   const openModal = () => {
     setQuery('');
+    setImages([]);
     setIsUrgent(false);
     setError('');
     setModalOpen(true);
@@ -2032,7 +2038,7 @@ const AdvicePanel = ({ rows = [], canRequest, onRequest, onEditRequest, onChange
     setSaving(true);
     setError('');
     try {
-      await onRequest({ query: query.trim(), isUrgent });
+      await onRequest({ query: query.trim(), isUrgent, images });
       setModalOpen(false);
     } catch (err) {
       setError(err.response?.data?.message || 'Could not send advice request.');
@@ -2044,6 +2050,8 @@ const AdvicePanel = ({ rows = [], canRequest, onRequest, onEditRequest, onChange
   const openEditModal = (row) => {
     setEditTarget(row);
     setEditQuery(row.query || '');
+    setEditImages([]);
+    setEditRemoved([]);
     setEditUrgent(Boolean(row.isUrgent));
     setEditError('');
   };
@@ -2057,7 +2065,7 @@ const AdvicePanel = ({ rows = [], canRequest, onRequest, onEditRequest, onChange
     setEditSaving(true);
     setEditError('');
     try {
-      await onEditRequest(editTarget.id, { query: editQuery.trim(), isUrgent: editUrgent });
+      await onEditRequest(editTarget.id, { query: editQuery.trim(), isUrgent: editUrgent, images: editImages, removeImages: editRemoved });
       setEditTarget(null);
     } catch (err) {
       setEditError(err.response?.data?.message || 'Could not edit advice request.');
@@ -2134,6 +2142,7 @@ const AdvicePanel = ({ rows = [], canRequest, onRequest, onEditRequest, onChange
               <DictationButton value={query} onChange={setQuery} className="absolute bottom-2 right-2" />
             </div>
           </div>
+          <QueryImagePicker files={images} setFiles={setImages} disabled={saving} />
           <label className="flex items-start gap-2 rounded-lg border border-[#B42318]/25 bg-[#B42318]/5 px-3.5 py-3 text-sm text-charcoal">
             <input
               type="checkbox"
@@ -2177,6 +2186,7 @@ const AdvicePanel = ({ rows = [], canRequest, onRequest, onEditRequest, onChange
               <DictationButton value={editQuery} onChange={setEditQuery} className="absolute bottom-2 right-2" />
             </div>
           </div>
+          <QueryImagePicker files={editImages} setFiles={setEditImages} saved={(editTarget?.queryImages || []).filter((image) => !editRemoved.includes(image.id))} onRemoveSaved={(image) => setEditRemoved((now) => [...now, image.id])} disabled={editSaving} />
           <label className="flex items-start gap-2 rounded-lg border border-[#B42318]/25 bg-[#B42318]/5 px-3.5 py-3 text-sm text-charcoal">
             <input
               type="checkbox"
@@ -2649,14 +2659,14 @@ const PatientDetails = () => {
     return data.notes;
   };
 
-  const handleRequestAdvice = async ({ query, isUrgent }) => {
+  const handleRequestAdvice = async ({ query, isUrgent, images = [] }) => {
     if (!activeStageTab) return;
-    await api.post(`/advice/patients/${id}`, { query, isUrgent, stage: activeStageTab });
+    await api.post(`/advice/patients/${id}`, queryForm({ query, isUrgent, stage: activeStageTab, files: images }));
     await loadPatientData({ silent: true });
   };
 
-  const handleEditAdviceRequest = async (requestId, payload) => {
-    await api.patch(`/advice/${requestId}/request`, payload);
+  const handleEditAdviceRequest = async (requestId, { query, isUrgent, images = [], removeImages = [] }) => {
+    await api.patch(`/advice/${requestId}/request`, queryForm({ query, isUrgent, files: images, removeImages }));
     await loadPatientData({ silent: true });
   };
 

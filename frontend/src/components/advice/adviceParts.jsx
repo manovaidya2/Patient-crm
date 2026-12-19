@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AlarmClock, Check, ChevronDown, Clock, History, PhoneCall, Send } from 'lucide-react';
 import Badge from '../ui/Badge.jsx';
+import { QueryImages } from './QueryImages.jsx';
 
 // Shared pieces of a patient query (Doctor Advice): the doctor's voice answer, where the query stands, the
 // question-and-answer thread (every time the doctor was asked), and every step with its time.
@@ -71,7 +72,7 @@ export function ProgressSteps({ row }) {
 // waiting(round) renders the answer box while the doctor has not answered the latest question.
 export function QueryThread({ row, waiting }) {
   const current = {
-    query: row.query, askedAt: row.askedAt || row.createdAt, askedByName: row.requestedByName, isUrgent: row.isUrgent,
+    query: row.query, queryImages: row.queryImages, askedAt: row.askedAt || row.createdAt, askedByName: row.requestedByName, isUrgent: row.isUrgent,
     advice: row.advice, adviceVoice: row.adviceVoice, adviceGivenAt: row.adviceGivenAt, adviceGivenByName: row.adviceGivenByName,
     sentToPatientAt: row.sentToPatientAt, sentToPatientByName: row.sentToPatientByName, sentViaLabel: row.sentViaLabel, sentNote: row.sentNote, followUps: row.followUps || [],
   };
@@ -91,6 +92,7 @@ export function QueryThread({ row, waiting }) {
               <div className="min-w-0 flex-1">
                 <p className="text-[11px] text-charcoal/55"><b className="text-charcoal/80">Patient&apos;s question</b> · {formatDateTime(r.askedAt)}{r.askedByName ? ` · raised by ${r.askedByName}` : ''}{r.isUrgent ? <b className="ml-1 text-[#B42318]">EMERGENCY</b> : null}</p>
                 <p className="mt-0.5 whitespace-pre-line text-sm text-charcoal">{r.query}</p>
+                <QueryImages images={r.queryImages} className="mt-2" />
               </div>
             </div>
             <div className="mt-2.5 flex gap-2.5 pl-3 sm:pl-9">

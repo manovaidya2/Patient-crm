@@ -16,6 +16,19 @@ const voiceFields = {
   at: { type: Date, default: null },
 };
 
+// A photo the PCC sent with a question (a report, a rash, a prescription): the doctor sees it with the question.
+const queryImageSchema = new mongoose.Schema(
+  {
+    url: { type: String, default: '' },
+    fileName: { type: String, trim: true, default: '' },
+    mimeType: { type: String, default: '' },
+    size: { type: Number, default: 0 },
+    at: { type: Date, default: Date.now },
+    byName: { type: String, trim: true, default: '' },
+  },
+  { _id: true }
+);
+
 const followUpSchema = new mongoose.Schema(
   {
     at: { type: Date, default: Date.now },
@@ -44,6 +57,7 @@ const timelineSchema = new mongoose.Schema(
 const roundSchema = new mongoose.Schema(
   {
     query: { type: String, trim: true, default: '' },
+    queryImages: { type: [queryImageSchema], default: [] },
     askedAt: { type: Date, default: null },
     askedByName: { type: String, trim: true, default: '' },
     isUrgent: { type: Boolean, default: false },
@@ -76,6 +90,8 @@ const adviceRequestSchema = new mongoose.Schema(
       required: [true, 'Query is required'],
       trim: true,
     },
+    // The photos sent with the current question (they move into `rounds` with it when the PCC asks again).
+    queryImages: { type: [queryImageSchema], default: [] },
     // When the current question was asked (createdAt for the first one; later ones are asked again).
     askedAt: { type: Date, default: null },
     status: {
@@ -144,3 +160,5 @@ adviceRequestSchema.pre('save', async function giveQueryRef() {
 module.exports = mongoose.model('AdviceRequest', adviceRequestSchema);
 module.exports.FOLLOW_UP_OUTCOMES = FOLLOW_UP_OUTCOMES;
 module.exports.SENT_VIA = SENT_VIA;
+// How many photos one question can carry.
+module.exports.QUERY_IMAGE_LIMIT = 5;
