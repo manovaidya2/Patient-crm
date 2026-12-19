@@ -140,7 +140,9 @@ const medicineJobSchema = new mongoose.Schema(
       default: [],
     },
     chits: {
-      type: [{ key: String, itemKey: String, chitNo: Number, n: Number, of: Number, name: String, when: String, dose: String, days: Number, note: String, confirmed: { type: Boolean, default: false }, confirmedByName: String, confirmedAt: Date, _id: false }],
+      type: [{ key: String, itemKey: String, chitNo: Number, n: Number, of: Number, name: String, when: String, dose: String, days: Number, note: String, confirmed: { type: Boolean, default: false }, confirmedByName: String, confirmedAt: Date,
+        // The Medicine Department corrected this chit at packing: { byName, at, was: { when, dose, note } } (utils/chitEdit).
+        edited: { type: mongoose.Schema.Types.Mixed, default: undefined }, _id: false }],
       default: [],
     },
     // overview: all medicines together; paperSets: every page of each dose / treatment paper (papers = older Photo B).

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import useStaleState from '../../hooks/useStaleState.js';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, Check, CheckCircle2, Clock3, ExternalLink, FileText, Lock, PauseCircle, BellRing, Pill, PlayCircle, Printer, RefreshCw, RotateCcw, ShieldCheck, PackageCheck } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, CheckCircle2, Clock3, ExternalLink, FileText, Lock, PauseCircle, BellRing, Pencil, Pill, PlayCircle, Printer, RefreshCw, RotateCcw, ShieldCheck, PackageCheck } from 'lucide-react';
 import api from '../../api/axios.js';
 import useLiveEvent from '../../api/useLiveEvent.js';
 import Button from '../../components/ui/Button.jsx';
@@ -12,6 +12,7 @@ import FormulationSheet from '../../components/medicine/FormulationSheet.jsx';
 import { Chip, FieldLabel, poInput } from '../../components/purchaseOrders/CreatePurchaseOrderModal.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import BottleEditor from '../../components/medicine/BottleEditor.jsx';
+import { ChitCorrection, ChitEditForm } from '../../components/medicine/ChitEditor.jsx';
 import { ROLES, ROLE_LABELS, isAdminLike, roleAllowed } from '../../constants/roles.js';
 import { AGE_BANDS, supplyKeyOf } from '../../constants/supplyPlans.js';
 import SupplyChips from '../../components/medicine/SupplyChips.jsx';
@@ -39,9 +40,10 @@ const Section = ({ title, icon: Icon, action, children, tone }) => (
   <section className={`rounded-[14px] p-4 sm:p-[18px] ${tone === 'action' ? 'border-2 border-[#FDBA74] bg-gradient-to-b from-[#FFF7ED] to-white' : 'border border-[#E8DFCB] bg-white'}`}><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className={`flex items-center gap-2 font-display font-bold text-charcoal ${tone === 'action' ? 'text-[15px]' : 'text-[13.5px]'}`}>{Icon && <Icon size={16} className={tone === 'action' ? 'text-[#C2410C]' : 'text-sage'} />}{title}</h3>{action}</div>{children}</section>
 );
 
-// ManoVaidya chit card, as the Chit Book prints it.
-function ChitCard({ chit, patientName, checked, onToggle, disabled }) {
+// ManoVaidya chit card, as the Chit Book prints it. Under it: a correction made at packing, and (onEdit) the way to make one.
+function ChitCard({ chit, patientName, checked, onToggle, disabled, onEdit }) {
   return (
+    <div>
     <label className={`block cursor-pointer rounded-2xl border-[3px] bg-white p-3 text-[#1E1A26] transition ${checked ? 'border-emerald-600' : 'border-[#5F4B7E]'}`} style={{ fontFamily: '"Noto Sans Devanagari", system-ui, sans-serif' }}>
       <div className="flex items-center gap-2"><span className="text-xl font-extrabold tracking-tight text-[#5F4B7E]" style={{ fontFamily: 'system-ui, sans-serif' }}>ManoVaidya</span><span className="ml-auto font-bold">श्री</span><span className="flex h-6 w-6 items-center justify-center rounded-full border border-[#1E1A26] text-xs">{chit.chitNo}</span></div>
       <p className="text-center text-[10px] leading-tight">Your Mind and Soul Companion<br />मनोवैद्य आयुर्वेदिक चिकित्सालय</p>
@@ -51,6 +53,9 @@ function ChitCard({ chit, patientName, checked, onToggle, disabled }) {
       {chit.note && <p className="text-center text-[9px]">{chit.note}</p>}
       <p className="mt-1 flex items-center justify-between font-mono text-[10px] text-[#8A8494]"><span>{chit.name} · पैक {chit.n}/{chit.of}</span><span className="flex items-center gap-1 font-sans text-xs font-semibold text-charcoal"><input type="checkbox" className="h-4 w-4 accent-emerald-600" checked={checked} disabled={disabled} onChange={onToggle} />Chit on pack</span></p>
     </label>
+    <ChitCorrection chit={chit} />
+    {onEdit && <button type="button" onClick={onEdit} className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-sage hover:underline print:hidden"><Pencil size={12} />Correct this chit</button>}
+    </div>
   );
 }
 
@@ -322,6 +327,8 @@ function StageWork({ job, stage, canAct, onDone, onError }) {
   // Sheet medicines without a Stocks item: { [line key]: { code, actual } } (no code = made without Stocks).
   const [unlinkedPick, setUnlinkedPick] = useState({});
   const [chits, setChits] = useState({});
+  // The chit being corrected (its key): the Medicine Department fixes what came wrong from the sheet.
+  const [editingChit, setEditingChit] = useState('');
   const [files, setFiles] = useState({});
   // Step 9: papers added on the page (name per paper_<i>) and earlier papers to drop.
   const [paperRows, setPaperRows] = useState([]);
@@ -330,7 +337,7 @@ function StageWork({ job, stage, canAct, onDone, onError }) {
   // The formulation sheet above is open for editing / has unsaved changes: the stage waits until it is saved.
   const [sheetUnsaved, setSheetUnsaved] = useState(false);
   useEffect(() => {
-    setChecks({}); setNotes(''); setConsumption({}); setUnlinkedPick({}); setChits({}); setFiles({}); setPaperRows([]); setRemovedPapers([]);
+    setChecks({}); setNotes(''); setConsumption({}); setUnlinkedPick({}); setChits({}); setEditingChit(''); setFiles({}); setPaperRows([]); setRemovedPapers([]);
     setFields(stage.key === 'accept' ? { readyByDate: inputDay(job.readyByDate) } : {});
   }, [stage.key, job.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const allChecked = stage.checks.every((_, i) => checks[i]);
@@ -378,9 +385,19 @@ function StageWork({ job, stage, canAct, onDone, onError }) {
   const missingFields = stage.fields.filter((f) => f.required && !String(fields[f.key] ?? '').trim()).map((f) => f.label);
   // A photo uploaded earlier (e.g. before a revert) counts.
   const missingFiles = (stage.files || []).filter((f) => f.required && !(files[f.key] || []).length && !(f.key === 'photoA' && (job.photos?.overview || []).length)).map((f) => f.label);
+  const canFixChits = stage.key === 'fill' && canAct && roleAllowed([ROLES.ADMIN, ROLES.MEDICINE_DEPARTMENT], user);
+  // A corrected chit is ticked again: its tick on this page is taken off.
+  const chitSaved = (next, message) => {
+    const text = (c) => [c.when, c.dose, c.note || ''].join('|');
+    const before = new Map((job.chits || []).map((c) => [c.key, text(c)]));
+    setChits((old) => Object.fromEntries(Object.entries(old).filter(([key]) => { const now = (next.chits || []).find((c) => c.key === key); return now && text(now) === before.get(key); })));
+    setEditingChit('');
+    onDone(next, message);
+  };
   const chitsLeft = stage.key === 'fill' ? (job.chits || []).filter((c) => !c.confirmed && !chits[c.key]).length : 0;
   const notDone = [
     sheetUnsaved && 'पहले ऊपर की Formulation sheet save करें (Save) या Cancel करें। उसके बाद ही यह stage पूरा होकर अगले stage पर जाएगा।',
+    Boolean(editingChit) && 'A chit is open for correction: save it or cancel first.',
     scopePending && 'ऊपर के Treatment & support components approve करें (जैसे हैं, या ticks बदलकर), तब formulation भेजी जाएगी।',
     unticked > 0 && `Checklist: ${unticked} point${unticked > 1 ? 's' : ''} पर tick बाकी है (${stage.checks.length - unticked} of ${stage.checks.length} ticked)।`,
     missingFields.length > 0 && `भरें: ${missingFields.join(', ')}`,
@@ -438,7 +455,10 @@ function StageWork({ job, stage, canAct, onDone, onError }) {
       {stage.key === 'fill' && (
         <div>
           <div className="mb-2 flex items-center justify-between"><p className="text-sm font-semibold text-charcoal">{job.chits.length} chits - tick each one once it is on its pack</p><button type="button" className="inline-flex items-center gap-1 text-xs font-semibold text-sage hover:underline" onClick={() => window.print()}><Printer size={13} />Print chits</button></div>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{job.chits.map((c) => <ChitCard key={c.key} chit={c} patientName={job.patientName} checked={c.confirmed || Boolean(chits[c.key])} disabled={!canAct || c.confirmed} onToggle={() => setChits((o) => ({ ...o, [c.key]: !o[c.key] }))} />)}</div>
+          {canFixChits && <p className="mb-2 rounded-lg border border-sage/30 bg-sage/10 px-3 py-2 text-xs text-charcoal/80 print:hidden">The chits are filled by themselves from the formulation sheet. If something came wrong on one (timing, dose or note), use <b>Correct this chit</b> under it. The sheet is not changed.</p>}
+          <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3">{job.chits.map((c) => (editingChit === c.key
+            ? <ChitEditForm key={c.key} job={job} chit={c} onSaved={chitSaved} onError={report} onClose={() => setEditingChit('')} />
+            : <ChitCard key={c.key} chit={c} patientName={job.patientName} checked={c.confirmed || Boolean(chits[c.key])} disabled={!canAct || c.confirmed} onToggle={() => setChits((o) => ({ ...o, [c.key]: !o[c.key] }))} onEdit={canFixChits && !editingChit ? () => setEditingChit(c.key) : undefined} />))}</div>
         </div>
       )}
       {stage.key === 'pack1' && <DosePaperUpload part="overview" job={job} files={files} setFiles={setFiles} disabled={!canAct} />}
@@ -461,7 +481,7 @@ function StageWork({ job, stage, canAct, onDone, onError }) {
           <ul className="mt-1 list-disc space-y-0.5 pl-6">{notDone.map((reason) => <li key={reason}>{reason}</li>)}</ul>
         </div>
       )}
-      {canAct ? <Button disabled={busy || !allChecked || scopePending || sheetUnsaved} onClick={submit}><Check size={15} />{busy ? 'Saving...' : stage.key === 'release' ? 'Release to In Transit' : stage.key === 'final' ? 'Mark medicine ready' : 'Complete stage'}</Button>
+      {canAct ? <Button disabled={busy || !allChecked || scopePending || sheetUnsaved || Boolean(editingChit)} onClick={submit}><Check size={15} />{busy ? 'Saving...' : stage.key === 'release' ? 'Release to In Transit' : stage.key === 'final' ? 'Mark medicine ready' : 'Complete stage'}</Button>
         : <p className="flex items-center gap-2 text-sm text-charcoal/55"><Lock size={14} />This stage is completed by {stage.roles.map((r) => ROLE_LABELS[r]).join(' / ')}.</p>}
     </div>
   );
@@ -658,7 +678,7 @@ export default function MedicineJobPage() {
                     </div>
                   )}
                   {shown.key === 'prepare' && <ul className="font-mono text-xs">{job.consumption.map((c) => <li key={c.key || c.code}>{c.outside ? <>{c.name}: {num(c.actual)} {c.unit} made without Stocks (sheet {num(c.planned)})</> : <>{c.code}{c.key ? ` (${c.name})` : ''}: {num(c.actual)} {c.unit} drawn (sheet {num(c.planned)}{c.sheetUnit && c.sheetUnit !== c.unit ? ` ${c.sheetUnit}` : ''})</>}</li>)}</ul>}
-                  {shown.key === 'fill' && <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{job.chits.map((c) => <ChitCard key={c.key} chit={c} patientName={job.patientName} checked disabled onToggle={() => {}} />)}</div>}
+                  {shown.key === 'fill' && <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3">{job.chits.map((c) => <ChitCard key={c.key} chit={c} patientName={job.patientName} checked disabled onToggle={() => {}} />)}</div>}
                   {shown.key === 'photos' && <DosePapersView job={job} />}
                   {shown.key === 'final' && <VerifySteps job={job} />}
                 </div>

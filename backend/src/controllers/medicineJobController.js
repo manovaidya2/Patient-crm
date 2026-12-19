@@ -172,11 +172,9 @@ const canEditSheet = (user) => SHEET_EDIT_ROLES.includes(stepRole(user));
 const isAdminOnly = (user) => user?.role === ROLES.ADMIN;
 const round3 = (n) => Math.round(Number(n) * 1000) / 1000;
 
-// The chits of the changed sheet: a chit whose medicine, timing, dose and days did not change keeps its confirmation.
-const keepChitConfirmations = (fresh, old = []) => fresh.map((c) => {
-  const was = old.find((o) => o.key === c.key && o.name === c.name && o.when === c.when && o.dose === c.dose && Number(o.days) === Number(c.days));
-  return was?.confirmed ? { ...c, confirmed: true, confirmedByName: was.confirmedByName, confirmedAt: was.confirmedAt } : c;
-});
+// The chits of the changed sheet keep the work done on the old ones: a chit whose medicine, timing, dose and days did
+// not change keeps its confirmation, and a correction of the Medicine Department stays (utils/chitEdit).
+const { correctChit, keepChitWork } = require('../utils/chitEdit');
 
 // The sheet changed after preparation drew the stock (user, 2026-12-18): each Stocks item gets what the new sheet
 // needs, in its own unit - the difference to what was drawn is drawn now (more) or given back (less), each with its
@@ -268,7 +266,7 @@ const editFormulation = asyncHandler(async (req, res) => {
   } else {
     formulaNotes = await applyFormulation(job, sheet);
   }
-  job.chits = keepChitConfirmations(job.chits || [], oldChits);
+  job.chits = keepChitWork(job.chits || [], JSON.parse(JSON.stringify(oldChits)));
   job.markModified('chits');
   // A medicine only moved down by one (a medicine added at its serial number) says so.
   const what = (l) => (l.edited && l.edited !== before.find((b) => b.key === l.key)?.edited ? l.edited.changes.join(', ') : `now number ${l.displayNumber}`);
@@ -320,6 +318,42 @@ const setBottles = asyncHandler(async (req, res) => {
   if (!changes.length) fail('Nothing was changed');
   await applyFormulation(job, sheet);
   event(job, req.user, 'Bottles set by the Medicine Department', changes.join(' | '));
+  await job.save();
+  await respond(res, job);
+});
+
+// @route PATCH /api/medicine-jobs/:id/chits/:key   body: { when, dose, note, allPacks }
+// The chits are written by themselves from the formulation sheet. At "Primary packing & chits" the Medicine Department
+// corrects what came wrong on a chit (when it is taken, the dose text, the small note) for this patient. The sheet
+// stays as the doctor sent it; the chit shows what it said before and who changed it, and is ticked again on its pack.
+// The other packs of the same medicine get the same text unless allPacks is false.
+const CHIT_ROLES = [ROLES.ADMIN, ROLES.MEDICINE_DEPARTMENT];
+const editChit = asyncHandler(async (req, res) => {
+  if (!CHIT_ROLES.includes(stepRole(req.user))) fail('Only the Medicine Department corrects a chit', 403);
+  const job = await MedicineJob.findById(req.params.id);
+  if (!job) fail('Job not found', 404);
+  await assertPatientOpen(job);
+  if (job.status !== 'open') fail('The chits cannot change once the medicine is ready');
+  if (job.hold?.active) fail('Resume the job first', 409);
+  if ((job.currentStage || 0) !== STAGE_INDEX.fill) fail(`A chit is corrected at "${STAGES[STAGE_INDEX.fill].label}"`);
+  const chits = JSON.parse(JSON.stringify(job.chits || []));
+  const removed = new Set((job.formulation?.lines || []).filter((l) => l.removed).map((l) => l.key));
+  const chit = chits.find((c) => c.key === req.params.key && !removed.has(c.itemKey));
+  if (!chit) fail('This chit is not on the job', 404);
+  const next = { when: clean(req.body?.when, 120), dose: clean(req.body?.dose, 600), note: clean(req.body?.note, 200) };
+  if (!next.when) fail('Write when the medicine is taken');
+  if (!next.dose) fail('Write the dose');
+  const before = { when: chit.when, dose: chit.dose, note: chit.note || '' };
+  const targets = req.body?.allPacks === false ? [chit] : chits.filter((c) => c.itemKey === chit.itemKey);
+  const at = new Date();
+  const changed = targets.map((c) => correctChit(c, next, { byName: req.user.name, at }));
+  const touched = targets.filter((_, i) => changed[i].length);
+  if (!touched.length) fail('Nothing was changed');
+  job.chits = chits;
+  job.markModified('chits');
+  const said = { timing: `timing "${before.when}" -> "${next.when}"`, dose: `dose "${before.dose}" -> "${next.dose}"`, note: `note "${before.note}" -> "${next.note}"` };
+  const names = [...new Set(changed.flat())];
+  event(job, req.user, 'Chit corrected by the Medicine Department', clean(`${chit.name} (${touched.length === 1 ? `pack ${touched[0].n}/${touched[0].of}` : `${touched.length} packs`}): ${names.map((n) => said[n]).join('; ')}`, 1500));
   await job.save();
   await respond(res, job);
 });
@@ -1116,4 +1150,4 @@ const doctorAlarms = asyncHandler(async (req, res) => {
   res.json({ success: true, alarms });
 });
 
-module.exports = { approveScope, setBottles, getReleasePayments, listReleaseRequests, updateReleaseRequest, listBoxReceipts, updateBoxReceipt, confirmDoctorVerification, ringTransit, transitAlarms, doctorAlarms, returnToTransit, getPatientFile, applyPlanToJob, jobActionBy, revertJob, JOB_ROLES, JOB_VIEW_ROLES, openForRequest, listJobs, getJob, setSupply, editFormulation, rebuildSheet, completeStage, holdJob, resumeJob, findOrCreateJob };
+module.exports = { approveScope, setBottles, editChit, getReleasePayments, listReleaseRequests, updateReleaseRequest, listBoxReceipts, updateBoxReceipt, confirmDoctorVerification, ringTransit, transitAlarms, doctorAlarms, returnToTransit, getPatientFile, applyPlanToJob, jobActionBy, revertJob, JOB_ROLES, JOB_VIEW_ROLES, openForRequest, listJobs, getJob, setSupply, editFormulation, rebuildSheet, completeStage, holdJob, resumeJob, findOrCreateJob };

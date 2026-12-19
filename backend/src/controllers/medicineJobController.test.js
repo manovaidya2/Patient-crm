@@ -1136,3 +1136,36 @@ test('the Admin changes the sheet after preparation: the stock difference is dra
   await assert.rejects(edit([{ key: ghrit.key, qty: 99999 }]), /Not enough stock for the changed sheet: .*MEDHYA-GHRIT.*Nothing was changed/);
   assert.deepEqual([txs.length, item('MEDHYA-GHRIT').currentStock], [left, 4970]);
 });
+
+test('the Medicine Department corrects a chit at packing: the old text stays beside it, and it is ticked again', async () => {
+  const { patient, jobs } = setup();
+  const { job } = await open(patient);
+  const fill = STAGES.findIndex((s) => s.key === 'fill');
+  const first = job.chits[0];
+  const packs = job.chits.filter((c) => c.itemKey === first.itemKey).length;
+  const edit = (body, user = med, key = first.key) => call(controller.editChit, { params: { id: job.id, key }, body, user });
+  await assert.rejects(edit({ when: 'रात', dose: first.dose }), /corrected at "Primary packing & chits"/, 'not before the chits step');
+  jobs[0].currentStage = fill;
+  jobs[0].chits.forEach((c) => { c.confirmed = true; c.confirmedByName = 'Prachi'; });
+  await assert.rejects(edit({ when: 'रात', dose: first.dose }, transit), /Only the Medicine Department/);
+  await assert.rejects(edit({ when: '', dose: first.dose }), /when the medicine is taken/);
+  await assert.rejects(edit({ when: first.when, dose: '' }), /Write the dose/);
+  await assert.rejects(edit({ when: first.when, dose: first.dose, note: first.note }), /Nothing was changed/);
+  await assert.rejects(edit({ when: 'रात', dose: first.dose }, med, 'no-such-chit'), /not on the job/);
+  let v = (await edit({ when: 'रात को सोने से पहले', dose: first.dose, note: first.note })).job;
+  const same = v.chits.filter((c) => c.itemKey === first.itemKey);
+  assert.equal(same.length, packs);
+  same.forEach((c) => { assert.equal(c.when, 'रात को सोने से पहले'); assert.equal(c.confirmed, false, 'a corrected chit is ticked again'); assert.deepEqual([c.edited.byName, c.edited.was.when], ['Meena', first.when]); });
+  assert.ok(v.chits.filter((c) => c.itemKey !== first.itemKey).every((c) => c.confirmed && !c.edited), 'the other chits are not touched');
+  assert.match(v.events.find((e) => e.action === 'Chit corrected by the Medicine Department').details, /timing ".*" -> "रात को सोने से पहले"/);
+  assert.equal(v.formulation.lines.find((l) => l.key === first.itemKey).when, first.when, 'the sheet stays as the doctor sent it');
+  // One pack only, by the Manager (who covers the Medicine Department); then the text of the sheet is put back.
+  v = (await edit({ when: 'रात को सोने से पहले', dose: 'आधा चम्मच', note: '', allPacks: false }, manager)).job;
+  const one = v.chits.find((c) => c.key === first.key);
+  assert.deepEqual([one.dose, one.edited.byName, one.edited.was.dose], ['आधा चम्मच', 'Manager', first.dose]);
+  if (packs > 1) assert.equal(v.chits.find((c) => c.itemKey === first.itemKey && c.key !== first.key).dose, first.dose);
+  v = (await edit({ when: first.when, dose: first.dose, note: first.note })).job;
+  assert.ok(v.chits.filter((c) => c.itemKey === first.itemKey).every((c) => !c.edited && c.when === first.when), 'back to the sheet text: no correction left');
+  // The stage is completed only when every chit is ticked again.
+  await assert.rejects(complete(job.id, 'fill', {}, { chits: JSON.stringify([]) }), /Confirm every chit on its pack/);
+});
