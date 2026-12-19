@@ -26,7 +26,7 @@ const Stamp = ({ at, by }) => (at ? <p className="mt-0.5 text-[11px] leading-4 t
 const Empty = () => <span className="text-charcoal/30">—</span>;
 
 // The table: [title, width class]
-const HEAD = [['#', 'w-[110px]'], ['Patient', 'w-[220px]'], ['Patient ID', 'w-[150px]'], ['Arrival', 'w-[100px]'], ['Consultation Fee Payment', 'w-[240px]'], ['Record Room Papers', 'w-[260px]'], ['Registration → Post Counselor', 'w-[190px]'], ['History start', 'w-[120px]'], ['History taken', 'w-[120px]'], ['OPD start', 'w-[160px]'], ['OPD complete', 'w-[160px]'], ['Post Counselling start', 'w-[180px]'], ['Post Counselling complete', 'w-[180px]'], ['Package', 'w-[240px]'], ['Purchase order', 'w-[180px]'], ['Medicine', 'w-[190px]'], ['In Transit', 'w-[280px]'], ['Dispatch / Pickup / Handover', 'w-[240px]'], ['Delivery', 'w-[200px]'], ['Treatment', 'w-[150px]'], ['Treatment Status', 'w-[240px]'], ['Follow-up Sessions', 'w-[300px]']];
+const HEAD = [['#', 'w-[110px]'], ['Patient', 'w-[220px]'], ['City', 'w-[140px]'], ['Patient ID', 'w-[150px]'], ['Arrival', 'w-[100px]'], ['Consultation Fee Payment', 'w-[240px]'], ['Record Room Papers', 'w-[260px]'], ['Registration → Post Counselor', 'w-[190px]'], ['History start', 'w-[120px]'], ['History taken', 'w-[120px]'], ['OPD start', 'w-[160px]'], ['OPD complete', 'w-[160px]'], ['Post Counselling start', 'w-[180px]'], ['Post Counselling complete', 'w-[180px]'], ['Package', 'w-[240px]'], ['Purchase order', 'w-[180px]'], ['Medicine', 'w-[190px]'], ['In Transit', 'w-[280px]'], ['Dispatch / Pickup / Handover', 'w-[240px]'], ['Delivery', 'w-[200px]'], ['Treatment', 'w-[150px]'], ['Treatment Status', 'w-[240px]'], ['Follow-up Sessions', 'w-[300px]']];
 const cellClass = 'border border-[#E8DFCB] px-3 py-2.5 align-top';
 
 // Export columns (picked in the dialog): key, header, Excel width, value.
@@ -421,7 +421,7 @@ export default function Appointments() {
       </div>
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       <div className="overflow-x-auto rounded-[12px] border border-[#E8DFCB] bg-white">
-        <table className="w-full min-w-[4220px] table-fixed border-collapse text-left text-[13px]">
+        <table className="w-full min-w-[4360px] table-fixed border-collapse text-left text-[13px]">
           <colgroup>{HEAD.map(([h, w]) => <col key={h} className={w} />)}</colgroup>
           <thead className="bg-[#F6F0E3] text-[11px] font-bold uppercase tracking-wide text-charcoal/70">
             <tr>{HEAD.map(([h]) => <th key={h} className="border border-[#E8DFCB] px-3 py-2.5 align-middle">{h}</th>)}</tr>
@@ -438,6 +438,8 @@ export default function Appointments() {
                   <p className="truncate text-[11px] text-charcoal/55" title={r.appointmentCode}>{r.appointmentCode}</p>
                   {r.phone && <a href={`tel:${r.phone}`} className="text-[11px] font-semibold text-sage">{r.phone}</a>}
                 </td>
+                {/* The city the patient is from: the registration form, else the Sales sheet, else the patient's record. */}
+                <td className={cellClass}>{r.contact?.city ? <p className="break-words font-semibold text-charcoal" title={r.contact.city}>{r.contact.city}</p> : <Empty />}</td>
                 <td className={cellClass}>{r.patientId ? <><p className="whitespace-nowrap font-bold text-sage">{r.patientId}</p><Stamp at={r.patientIdAt} /><PatientApproval value={r.patientApproval} /></> : <Empty />}</td>
                 <td className={cellClass}>{r.arrivalStatus ? <><p className="font-semibold">{r.arrivalStatus}</p><p className="text-[11px] text-charcoal/55">{r.arrivalTime}</p></> : <Empty />}</td>
                 <td className={`${cellClass} text-xs`}><ConsultationPayment value={r.consultationPayment} /></td>
