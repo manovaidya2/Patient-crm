@@ -4,9 +4,9 @@ import { Camera, ChevronLeft, ChevronRight, ImagePlus, X } from 'lucide-react';
 import Modal from '../ui/Modal.jsx';
 
 // Photos sent with a patient query (a report, a rash, a prescription): the PCC adds them while writing the question,
-// and the doctor sees them under it. Up to five on one question.
+// and the doctor sees them under it. Up to ten on one question.
 const SERVER_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(/\/api\/?$/, '');
-export const QUERY_IMAGE_LIMIT = 5;
+export const QUERY_IMAGE_LIMIT = 10;
 const TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 // Photos are made smaller in the browser before they are sent, so this only stops a file that is far too big.
 const TOO_BIG = 25 * 1024 * 1024;

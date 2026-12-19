@@ -148,7 +148,7 @@ test('a query without photos works as before', async () => {
   } finally { s.undo(); }
 });
 
-test('editing a query: photos can be taken off and added, never more than five', async () => {
+test('editing a query: photos can be taken off and added, never more than ten', async () => {
   const s = setup();
   const folder = path.join(__dirname, '../../uploads/advice-images');
   fs.mkdirSync(folder, { recursive: true });
@@ -169,13 +169,15 @@ test('editing a query: photos can be taken off and added, never more than five',
     assert.equal(text.advice.queryImages.length, 2);
     assert.equal(text.advice.isUrgent, true);
     assert.equal(text.advice.timeline.at(-1).details, 'Only the words changed');
-    // Two saved + four new = six: refused, and the four new files do not stay on the disk.
-    const extra = ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg'].map((n) => photo(n, { real: true }));
+    // Two saved + eight new = ten: allowed. Then the eleventh is refused, and it does not stay on the disk.
+    const full = await s.run(controller.updateAdviceRequest, pcc, { query: 'Only the words changed' }, { id: 'x' }, [3, 4, 5, 6, 7, 8, 9, 10].map((n) => photo(`p${n}.jpg`)));
+    assert.equal(full.advice.queryImages.length, 10);
+    const extra = [photo('eleventh.jpg', { real: true })];
     const refused = await s.run(controller.updateAdviceRequest, pcc, { query: 'Too many' }, { id: 'x' }, extra);
     assert.equal(refused.status, 400);
-    assert.match(refused.message, /up to 5 images/);
+    assert.match(refused.message, /up to 10 images/);
     assert.ok(extra.every((f) => !fs.existsSync(f.path)), 'refused photos are removed');
-    assert.equal(s.entry().queryImages.length, 2);
+    assert.equal(s.entry().queryImages.length, 10);
     assert.equal(s.entry().query, 'Only the words changed');
   } finally { s.undo(); fs.rmSync(path.join(folder, stored), { force: true }); }
 });

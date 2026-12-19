@@ -161,4 +161,4 @@ module.exports = mongoose.model('AdviceRequest', adviceRequestSchema);
 module.exports.FOLLOW_UP_OUTCOMES = FOLLOW_UP_OUTCOMES;
 module.exports.SENT_VIA = SENT_VIA;
 // How many photos one question can carry.
-module.exports.QUERY_IMAGE_LIMIT = 5;
+module.exports.QUERY_IMAGE_LIMIT = 10;
