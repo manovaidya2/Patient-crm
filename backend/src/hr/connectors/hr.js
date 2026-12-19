@@ -10,4 +10,6 @@ module.exports = {
   departmentOf: () => 'HR',
   designationOf: (role) => DESIGNATIONS[role] || '',
   managedAt: 'HR > HR Team & Access',
+  loginsAt: 'HR > Roles & Access',
+  loginBy: 'HR Admin',
 };

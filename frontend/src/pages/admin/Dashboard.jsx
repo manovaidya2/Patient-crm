@@ -7,7 +7,7 @@ import Card from '../../components/ui/Card.jsx';
 import BankCollectionsSection from '../../components/BankCollectionsSection.jsx';
 import MedicineCategoriesCard from '../../components/MedicineCategoriesCard.jsx';
 import PaymentDueCategoriesCard from '../../components/PaymentDueCategoriesCard.jsx';
-import { CREATABLE_ROLES, ROLE_LABELS, ROLES, isAdminLike } from '../../constants/roles.js';
+import { TEAM_MEMBER_ROLES, ROLE_LABELS, ROLES, isAdminLike } from '../../constants/roles.js';
 import { STAGES, STAGE_LABELS } from '../../constants/treatmentStages.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { LayoutGrid as PageTitleIcon } from 'lucide-react';
@@ -197,7 +197,7 @@ const Dashboard = () => {
   const activeCount = users.filter((u) => u.isActive).length;
   const inactiveCount = users.length - activeCount;
 
-  const roleCounts = CREATABLE_ROLES.map((role) => ({
+  const roleCounts = TEAM_MEMBER_ROLES.map((role) => ({
     role,
     label: ROLE_LABELS[role],
     count: users.filter((u) => u.role === role).length,

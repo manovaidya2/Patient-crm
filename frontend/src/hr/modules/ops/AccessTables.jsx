@@ -19,7 +19,7 @@ const CONFIDENTIAL = [
 const LOGINS = [
   ['An HR Admin login', 'Made, changed and switched off only by the Super Admin'],
   ['An HR login', 'Made, changed and switched off by the HR Admin or the Super Admin'],
-  ['Logins of Operation (and of other systems)', 'Managed in that system (Operation > Team Members). HR reads them but never changes them'],
+  ['Logins of Operation and of Sales', 'Managed in their own system (Operation > Team Members, Sales > Team & Access). HR reads them but never changes them'],
   ['Switching the whole HR system on or off', 'Only the Super Admin (Business Systems)'],
 ];
 

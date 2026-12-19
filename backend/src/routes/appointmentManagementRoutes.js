@@ -1,14 +1,18 @@
 const express = require('express');
 const { protect, authorize } = require('../middleware/auth');
 const { ROLES } = require('../constants/roles');
-const controller = require('../controllers/salesSheetController');
+const controller = require('../controllers/appointmentManagementController');
 const appointmentForm = require('../controllers/appointmentFormController');
 const financialLedger = require('../controllers/financialLedgerController');
 const receptionFlow = require('../controllers/receptionFlowController');
 const { uploadStageRecord, uploadConsultationFeeProof } = require('../middleware/fileUploads');
 
+// Reception's Appointment Management and the appointment form that both sheets open. Mounted at /api/sales-sheet, the
+// address it has always had; the Sales Appointment Sheet's own routes (/columns, /appointments...) are mounted at the
+// same address from src/sales/sheet/routes.js (the Sales system).
 const router = express.Router();
 router.use(protect, authorize(ROLES.ADMIN, ROLES.SALES_TEAM, ROLES.RECEPTIONIST));
+// The appointment form (a Sales row or a Reception row), its calls, fee and payments.
 router.get('/forms/:sheet/:id', appointmentForm.getForm);
 router.get('/forms/management/:id/calls', controller.listManagementCalls);
 router.post('/forms/management/:id/calls', controller.logManagementCall);
@@ -19,14 +23,11 @@ router.patch('/forms/:sheet/:id/fee', appointmentForm.updateFee);
 router.post('/forms/:sheet/:id/receipts', appointmentForm.prepareReceipt, uploadConsultationFeeProof.array('proof', 5), financialLedger.createReceipt);
 router.patch('/forms/sales/:id/receipts/:receiptId', authorize(ROLES.ADMIN, ROLES.SALES_TEAM), appointmentForm.updateSalesReceipt);
 router.patch('/forms/management/:id/receipts/:receiptId', authorize(ROLES.ADMIN, ROLES.RECEPTIONIST), appointmentForm.updateReceptionReceipt);
-router.get('/columns', controller.listColumns);
+// The order of the columns of a sheet, and the history of a row.
 router.get('/layout', controller.listLayout);
 router.put('/layout', authorize(ROLES.ADMIN), controller.updateLayout);
-router.post('/columns', authorize(ROLES.ADMIN), controller.createColumn);
-router.patch('/columns/:id', authorize(ROLES.ADMIN), controller.updateColumn);
-router.delete('/columns/:id', authorize(ROLES.ADMIN), controller.deleteColumn);
-router.get('/appointments', controller.listAppointments);
 router.get('/timeline/:sheet/:id', authorize(ROLES.ADMIN, ROLES.MANAGER), controller.listTimeline);
+// Reception's Appointment Management.
 router.get('/management', authorize(ROLES.ADMIN, ROLES.RECEPTIONIST, ROLES.SALES_TEAM), controller.listManagedAppointments);
 router.get('/management-columns', authorize(ROLES.ADMIN, ROLES.RECEPTIONIST, ROLES.SALES_TEAM), controller.listManagementColumns);
 router.post('/upload', uploadStageRecord.single('file'), controller.uploadManagementAttachment);
@@ -43,20 +44,6 @@ router.get('/existing-patient', receptionFlow.lookupExistingPatient);
 router.get('/post-counselors', authorize(ROLES.ADMIN, ROLES.RECEPTIONIST), receptionFlow.listPostCounselors);
 router.patch('/management/:id', authorize(ROLES.ADMIN, ROLES.RECEPTIONIST), controller.updateManagedAppointment);
 router.delete('/management/:id', authorize(ROLES.ADMIN, ROLES.RECEPTIONIST), controller.deleteManagedAppointment);
-router.post('/appointments', controller.createAppointment);
-router.post('/appointments/:id/accept', authorize(ROLES.ADMIN, ROLES.SALES_TEAM), controller.acceptAppointment);
 router.post('/management/:id/reschedule', authorize(ROLES.ADMIN, ROLES.RECEPTIONIST), controller.rescheduleManagedAppointment);
 router.post('/management/:id/cancel-accept', authorize(ROLES.ADMIN, ROLES.RECEPTIONIST), controller.cancelAcceptance);
-router.post('/appointments/:id/reschedule', authorize(ROLES.ADMIN, ROLES.SALES_TEAM, ROLES.RECEPTIONIST), controller.rescheduleAppointment);
-router.post('/appointments/:id/not-coming', authorize(ROLES.ADMIN, ROLES.SALES_TEAM, ROLES.RECEPTIONIST), controller.markNotComing);
-// Clearing a "not coming" mark is an undo, not a delete, so the Manager (named here) may do it too.
-router.delete('/appointments/:id/not-coming', authorize(ROLES.ADMIN, ROLES.MANAGER, ROLES.SALES_TEAM, ROLES.RECEPTIONIST), controller.clearNotComing);
-router.post('/appointments/:id/calls', authorize(ROLES.ADMIN, ROLES.RECEPTIONIST), controller.logCall);
-router.patch('/appointments/:id/calls/:callId', authorize(ROLES.ADMIN, ROLES.RECEPTIONIST), controller.editCall);
-router.get('/appointments/:id/calls', authorize(ROLES.ADMIN, ROLES.RECEPTIONIST, ROLES.SALES_TEAM), controller.listCalls);
-router.post('/appointments/:id/sales-calls', authorize(ROLES.ADMIN, ROLES.SALES_TEAM), controller.logSalesCall);
-router.get('/appointments/:id/sales-calls', authorize(ROLES.ADMIN, ROLES.SALES_TEAM, ROLES.RECEPTIONIST), controller.listSalesCalls);
-router.patch('/appointments/:id/call-status', authorize(ROLES.ADMIN, ROLES.RECEPTIONIST), controller.updateCallStatus);
-router.patch('/appointments/:id', controller.updateAppointment);
-router.delete('/appointments/:id', authorize(ROLES.ADMIN, ROLES.RECEPTIONIST), controller.deleteAppointment);
 module.exports = router;

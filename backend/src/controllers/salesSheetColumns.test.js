@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const controllers = require('./salesSheetController');
+const controllers = { ...require('../sales/sheet/controller'), ...require('./appointmentManagementController') };
 const ManagementColumn = require('../models/AppointmentManagementColumn');
 const { SALES_FIELDS, RECEPTION_FIELDS, syncFixedColumns } = require('../utils/fixedColumns');
 

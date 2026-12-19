@@ -115,11 +115,11 @@ function HireForm({ data, offer, onClose, onDone }) {
           </Field>
           <Field label="Designation" className="sm:col-span-2"><input className={inputClass} maxLength={80} value={form.designation} onChange={set('designation')} /></Field>
         </div>
-        {data.canCreateLogin && login && (
+        {data.canCreateLogin && login && (!login.ownerOnly || data.isOwner) && (
           <div className="space-y-3 rounded-xl border border-[#E8DFCB] bg-offwhite-100/60 p-3.5">
             <label className="flex items-start gap-2.5 text-[13px]">
               <input type="checkbox" className="mt-0.5 h-4 w-4 accent-teal-700" checked={form.createLogin} onChange={(event) => setForm((prev) => ({ ...prev, createLogin: event.target.checked }))} />
-              <span><b className="text-charcoal">Also create their login</b><span className="block text-charcoal/60">A {login.label} login in {login.system === 'hr' ? 'the HR system' : 'Operation'}. They can sign in from the joining date. It is managed later in {login.system === 'hr' ? 'Roles & Access' : 'Operation > Team Members'}.</span></span>
+              <span><b className="text-charcoal">Also create their login</b><span className="block text-charcoal/60">A {login.label} login in {login.system === 'hr' ? 'the HR system' : login.system === 'operation' ? 'Operation' : `the ${login.systemName} system`}. They can sign in from the joining date. It is managed later in {login.system === 'hr' ? 'Roles & Access' : login.where}.</span></span>
             </label>
             {form.createLogin && (
               <div className="grid gap-3 sm:grid-cols-2">
@@ -131,7 +131,7 @@ function HireForm({ data, offer, onClose, onDone }) {
         )}
         {data.canCreateLogin && !login && <p className="text-xs text-charcoal/55">This job has no login in any system.</p>}
         {full && data.canCreateLogin && <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" className="h-4 w-4 accent-teal-700" checked={form.overFill} onChange={(e) => setForm((prev) => ({ ...prev, overFill: e.target.checked }))} />Hire anyway (one more than the request asked for)</label>}
-        {login && !form.createLogin && <p className="rounded-lg bg-[#EFF4F0] px-3 py-2 text-[12.5px] text-charcoal/80">Their {login.label} login: a request goes to <b>{login.system === 'hr' ? 'HR > Roles & Access' : 'Operation > Team Members'}</b>, where the {login.system === 'hr' ? 'HR Admin' : 'Admin'} creates it. Until then they already show in Attendance and Employees 360° (on probation, without a login).</p>}
+        {login && !form.createLogin && <p className="rounded-lg bg-[#EFF4F0] px-3 py-2 text-[12.5px] text-charcoal/80">Their {login.label} login: a request goes to <b>{login.where}</b>, where the {login.by} creates it. Until then they already show in Attendance and Employees 360° (on probation, without a login).</p>}
         {error && <Notice tone="error">{error}</Notice>}
         <div className="flex justify-end gap-2 border-t border-cardline pt-4">
           <Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>

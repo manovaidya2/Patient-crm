@@ -27,7 +27,7 @@ const speechRoutes = require('./src/routes/speechRoutes');
 const digitalMarketingRoutes = require('./src/routes/digitalMarketingRoutes');
 const packageNotBoughtRoutes = require('./src/routes/packageNotBoughtRoutes');
 const bankRoutes = require('./src/routes/bankRoutes');
-const salesSheetRoutes = require('./src/routes/salesSheetRoutes');
+const appointmentManagementRoutes = require('./src/routes/appointmentManagementRoutes');
 const knowledgeRoutes = require('./src/routes/knowledgeRoutes');
 const receptionistChecklistRoutes = require('./src/routes/receptionistChecklistRoutes');
 const clinicInventoryRoutes = require('./src/routes/clinicInventoryRoutes');
@@ -148,7 +148,10 @@ app.use('/api/digital-marketing', digitalMarketingRoutes);
 app.use('/api/patient-improvement', require('./src/routes/patientImprovementRoutes'));
 app.use('/api/package-not-bought', packageNotBoughtRoutes);
 app.use('/api/banks', bankRoutes);
-app.use('/api/sales-sheet', salesSheetRoutes);
+// One address, two owners: the Sales Appointment Sheet (the Sales system, src/sales/sheet) and Reception's Appointment
+// Management with the appointment form (Operation).
+app.use('/api/sales-sheet', require('./src/sales/sheet/routes'));
+app.use('/api/sales-sheet', appointmentManagementRoutes);
 app.use('/api/enquiries', require('./src/routes/enquiryRoutes'));
 app.use('/api/team-chat', require('./src/routes/teamChatRoutes'));
 app.use('/api/knowledge', knowledgeRoutes);
@@ -164,6 +167,8 @@ app.use('/api/crm-history', require('./src/routes/crmHistoryRoutes'));
 app.use('/api/platform', require('./src/routes/platformRoutes'));
 // The HR business system (its own tab, Admin and HR role). All of its code is in src/hr.
 app.use('/api/hr', require('./src/hr/routes'));
+// The Sales business system (its own tab; its logins are made there by the Super Admin). Its code is in src/sales.
+app.use('/api/sales', require('./src/sales/routes'));
 
 // 404 handler for unknown routes
 app.use((req, res) => {

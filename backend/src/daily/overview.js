@@ -1,7 +1,7 @@
 // The overview for the seniors (Admin, Doctor): how the clinic ran in a period, what is late right now, who did what,
 // whose work had mistakes, and whether the Manager checks the reports. Everything is read from records; nothing is an
 // opinion: a mistake is listed only where somebody sent the work back or marked it wrong, with their reason.
-const SalesAppointment = require('../models/SalesAppointment');
+const { countSalesBookings } = require('../sales/forOperation');
 const AppointmentManagementEntry = require('../models/AppointmentManagementEntry');
 const SalesSheetAudit = require('../models/SalesSheetAudit');
 const PurchaseOrder = require('../models/PurchaseOrder');
@@ -36,7 +36,7 @@ const nested = async (path, dateField, from, to, { match = {}, sum = null } = {}
   return { count: row?.count || 0, sum: row?.sum || 0 };
 };
 const FLOW = [
-  ['booked', 'Appointments booked', (r) => SalesAppointment.countDocuments({ createdAt: r })],
+  ['booked', 'Appointments booked', (r) => countSalesBookings(r)],
   ['arrived', 'Patients arrived', async (r) => (await SalesSheetAudit.distinct('rowId', { action: { $in: ['Arrival marked', 'Online consultation marked'] }, createdAt: r })).length],
   ['opd', 'OPD completed', (r) => AppointmentManagementEntry.countDocuments({ 'visitFlow.opdCompletedAt': r })],
   ['counselled', 'Post-counselling done', (r) => AppointmentManagementEntry.countDocuments({ 'visitFlow.postCounsellingCompletedAt': r })],

@@ -15,7 +15,9 @@ const ROLES = {
   HR: 'hr',
 };
 
-// Roles the admin is allowed to create/manage through the Team Members module.
+// The staff roles of the CRM: everyone who uses its shared tools (Team Chat, Enquiries, the Knowledge Library).
+// The Sales Team role is in this list for those tools, but it belongs to the Sales business system (src/sales): its
+// logins are made by the Super Admin there, not in Team Members (see TEAM_MEMBER_ROLES below).
 const CREATABLE_ROLES = [
   ROLES.MANAGER,
   ROLES.POST_COUNSELOR,
@@ -42,8 +44,12 @@ const RETIRED_ROLE_MESSAGES = {
 const retiredRoleMessage = (role) => RETIRED_ROLE_MESSAGES[role] || 'This role has been retired. Ask the admin to give your account a new role.';
 // The HR business system has its own roles (HR Admin, HR). They are not Operation roles: its code is in src/hr.
 const { HR_ROLE_LIST, HR_ROLE_LABELS } = require('../hr/constants');
+// The Sales business system (src/sales): its role keeps the stored value 'sales_team'.
+const { SALES_ROLE_LIST, SALES_ROLE_LABELS } = require('../sales/constants');
+// The roles the Operation Admin makes and changes in Team Members: the staff roles that are not another system's.
+const TEAM_MEMBER_ROLES = CREATABLE_ROLES.filter((role) => !SALES_ROLE_LIST.includes(role));
 // Every value a stored user may carry (active roles + retired ones + the roles of the other business systems).
-const STORED_ROLES = [...ALL_ROLES, ...RETIRED_ROLES, ...HR_ROLE_LIST];
+const STORED_ROLES = [...new Set([...ALL_ROLES, ...RETIRED_ROLES, ...HR_ROLE_LIST, ...SALES_ROLE_LIST])];
 
 // Roles that can open All Patients / Patient Details and see every patient, same as Admin.
 const PATIENT_FULL_ACCESS_ROLES = [ROLES.ADMIN, ROLES.MANAGER, ROLES.POST_COUNSELOR, ROLES.DOCTOR, ROLES.RECEPTIONIST, ROLES.IN_TRANSIT];
@@ -85,11 +91,13 @@ const ROLE_LABELS = {
   [ROLES.RECEPTIONIST]: 'Receptionist',
   [ROLES.HR]: 'HR (retired role)',
   ...HR_ROLE_LABELS,
+  ...SALES_ROLE_LABELS,
 };
 
 module.exports = {
   ROLES,
   CREATABLE_ROLES,
+  TEAM_MEMBER_ROLES,
   ALL_ROLES,
   RETIRED_ROLES,
   isRetiredRole,

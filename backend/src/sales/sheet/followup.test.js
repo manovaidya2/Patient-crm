@@ -1,10 +1,10 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const mongoose = require('mongoose');
-const SalesAppointment = require('../models/SalesAppointment');
-const SalesSheetAudit = require('../models/SalesSheetAudit');
-const controller = require('./salesSheetController');
-const { ROLES } = require('../constants/roles');
+const SalesAppointment = require('./models/SalesAppointment');
+const SalesSheetAudit = require('../../models/SalesSheetAudit');
+const controller = require('./controller');
+const { ROLES } = require('../../constants/roles');
 
 const ownerId = new mongoose.Types.ObjectId();
 const rowId = new mongoose.Types.ObjectId();

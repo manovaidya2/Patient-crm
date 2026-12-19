@@ -80,7 +80,7 @@ import { DAILY_WORK_ROLES, ROLES, isAdminLike, myWorkPage, roleAllowed } from '.
 import api from '../api/axios.js';
 import BrandLogo from './BrandLogo.jsx';
 import { worksInOperation } from '../constants/platform.js';
-import { systemModule } from '../systems/registry.js';
+import { systemModule, usesOperation } from '../systems/registry.js';
 
 // Pages shown at the very top of a role's menu, in this order.
 const ROLE_FIRST_PAGES = {
@@ -301,7 +301,7 @@ const Sidebar = ({ mobile = false, onClose }) => {
   const [urgentAdviceCount, setUrgentAdviceCount] = useState(0);
   // Open work per page for this role (orange badges); drops as soon as the steps are completed.
   const location = useLocation();
-  const taskCounts = useTaskCounts(`${user?.role}|${location.pathname}`, worksInOperation(user));
+  const taskCounts = useTaskCounts(`${user?.role}|${location.pathname}`, usesOperation(user));
   const canSeeAdviceCount = isAdminLike(user) || user?.role === ROLES.DOCTOR;
   // One link per page: two items with the same address would be drawn with the same key, and the menu then leaves
   // stray copies of that row behind every time it opens or closes. The first one listed is kept.

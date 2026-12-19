@@ -1,6 +1,7 @@
 const User = require('../models/User');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { ROLES, ROLE_LABELS } = require('../constants/roles');
+const { SALES_PENDING_PAGES } = require('../sales/constants');
 const { PAGES, countOf, stepRole } = require('./taskCountController');
 const { COLLECTORS, itemsOf } = require('./myDayController');
 const { stageStep, splitSteps } = require('./pendingStepsController');
@@ -19,7 +20,7 @@ const TEAM_PAGES = {
   [ROLES.IN_TRANSIT]: ['/admin/purchase-orders', '/admin/medicine-jobs', '/admin/patient-approvals', '/admin/payments', '/admin/accounts/refunds', '/admin/self-pickup-schedule', '/admin/courier', E],
   [ROLES.MEDICINE_DEPARTMENT]: ['/admin/medicine-requests', '/admin/medicine-jobs', '/admin/medicine-made', '/admin/stocks', E],
   [ROLES.ASSISTANT_DOCTOR]: ['/admin/medicine-jobs', '/admin/final-check', '/admin/medicine-explanations', '/admin/care-schedule', '/admin/followups', '/admin/family-sessions', E],
-  [ROLES.SALES_TEAM]: [E],
+  [ROLES.SALES_TEAM]: SALES_PENDING_PAGES, // kept by the Sales system (src/sales/constants.js)
   [ROLES.DIGITAL_MARKETING]: [E],
 };
 const ROLE_ORDER = Object.keys(TEAM_PAGES);

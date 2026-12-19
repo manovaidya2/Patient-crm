@@ -11,7 +11,7 @@ import Modal from '../../components/ui/Modal.jsx';
 import Badge from '../../components/ui/Badge.jsx';
 import Toast from '../../components/ui/Toast.jsx';
 import { useToast } from '../../components/useToast.js';
-import { CREATABLE_ROLES, RETIRED_ROLES, ROLE_LABELS, ROLES } from '../../constants/roles.js';
+import { TEAM_MEMBER_ROLES, RETIRED_ROLES, ROLE_LABELS, ROLES } from '../../constants/roles.js';
 import { Users as PageTitleIcon } from 'lucide-react';
 import LoginRequests from '../../hr/components/LoginRequests.jsx';
 
@@ -216,7 +216,7 @@ const TeamMembers = () => {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="flex items-center gap-3 font-display text-2xl font-bold text-charcoal"><PageTitleIcon size={20} aria-hidden="true" />Team Members</h1>
-          <p className="mt-1 text-sm text-charcoal/60">Create and manage logins for your departments.</p>
+          <p className="mt-1 text-sm text-charcoal/60">Create and manage logins for your departments. Sales logins are made by the Super Admin in the Sales system.</p>
         </div>
         <Button onClick={openAddModal} className="shrink-0">
           <Plus size={16} /> Add Team Member
@@ -302,7 +302,7 @@ const TeamMembers = () => {
             className="rounded-lg border border-cardline bg-offwhite-200 px-3.5 py-2.5 text-sm text-charcoal focus:border-sage focus:outline-none focus:ring-2 focus:ring-sage/20 transition sm:w-56"
           >
             <option value="">All roles</option>
-            {[...CREATABLE_ROLES, ...RETIRED_ROLES].map((r) => (
+            {[...TEAM_MEMBER_ROLES, ...RETIRED_ROLES].map((r) => (
               <option key={r} value={r}>
                 {ROLE_LABELS[r]}
               </option>
@@ -430,7 +430,7 @@ const TeamMembers = () => {
             value={form.role}
             onChange={(e) => setForm({ ...form, role: e.target.value })}
             error={formErrors.role}
-            options={[...CREATABLE_ROLES, ...(RETIRED_ROLES.includes(form.role) ? [form.role] : [])].map((r) => ({ value: r, label: ROLE_LABELS[r] }))}
+            options={[...TEAM_MEMBER_ROLES, ...(RETIRED_ROLES.includes(form.role) ? [form.role] : [])].map((r) => ({ value: r, label: ROLE_LABELS[r] }))}
           />
           <Input
             id="phone"

@@ -83,11 +83,14 @@ export function SystemNav({ systemKey, collapsed, onNavigate }) {
   const system = systems.find((s) => s.key === systemKey);
   // A system may give its own count badge for its menu items (module.NavBadge, e.g. HR: requests waiting).
   const Count = module?.NavBadge;
-  // A built system's menu: links, section headings ({ heading }) and links only some people see ({ visible }).
+  // A built system's menu: links, section headings ({ heading }), lines ({ divider }) and items only some people see
+  // ({ visible }).
   const items = module?.navItems?.length ? module.navItems.filter((item) => !item.visible || item.visible(user)) : [{ to: systemHomePath(systemKey), icon: LayoutDashboard, label: `${system?.name || 'System'} home`, end: true }];
   return (
     <>
-      {items.map(({ to, icon: Icon, label, end, heading }, index) => (heading
+      {items.map(({ to, icon: Icon, label, end, heading, divider }, index) => (divider
+        ? <div key={`d-${divider}`} className="my-2 border-t border-offwhite-100/10" />
+        : heading
         ? (collapsed
           ? (index > 0 && <div key={`h-${heading}`} className="my-2 border-t border-offwhite-100/10" />)
           : <p key={`h-${heading}`} className={`px-3 pb-1 text-[10.5px] font-bold uppercase tracking-[0.12em] text-teal-100/45 ${index > 0 ? 'pt-4' : 'pt-1'}`}>{heading}</p>)

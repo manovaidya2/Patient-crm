@@ -3,6 +3,7 @@
 // their settings and open any system from the tabs on top of the sidebar.
 const { ROLES } = require('./roles');
 const { HR_SYSTEM_KEY, HR_ROLE_LIST } = require('../hr/constants');
+const { SALES_SYSTEM_KEY, SALES_ROLE_LIST, SALES_OPERATION_API } = require('../sales/constants');
 
 const SUPER_ADMIN = 'superadmin';
 const SUPER_ADMIN_LABEL = 'Super Admin';
@@ -12,7 +13,7 @@ const OPERATION_SYSTEM = Object.freeze({
   id: 'operation',
   key: 'operation',
   name: 'Operation',
-  description: 'The current CRM: reception, sales, post counselling, In Transit, medicine, PCC & care, and accounts.',
+  description: 'The current CRM: reception, post counselling, In Transit, medicine, PCC & care, and accounts.',
   builtIn: true,
   isActive: true,
   order: -1,
@@ -22,17 +23,21 @@ const RESERVED_SYSTEM_KEYS = ['operation', 'admin', 'super', 'superadmin', 'syst
 
 // The systems built in code besides Operation, each with its own roles. A person with one of these roles works only
 // inside that system; every other role belongs to Operation. The Super Admin is above all of them.
-const SYSTEM_ROLES = { [HR_SYSTEM_KEY]: HR_ROLE_LIST };
+const SYSTEM_ROLES = { [HR_SYSTEM_KEY]: HR_ROLE_LIST, [SALES_SYSTEM_KEY]: SALES_ROLE_LIST };
+// The parts of Operation a system's people still work with (Sales: the appointment sheet it shares with Reception, the
+// patient list, Team Chat ...). HR has none.
+const SYSTEM_OPERATION_API = { [SALES_SYSTEM_KEY]: SALES_OPERATION_API };
 const BUILT_SYSTEM_KEYS = Object.keys(SYSTEM_ROLES);
 const systemOfRole = (role) => BUILT_SYSTEM_KEYS.find((key) => SYSTEM_ROLES[key].includes(role)) || OPERATION_SYSTEM.key;
 // The API a role may call: Operation's people everything that is not another system's; another system's people only
-// their own system (/api/<key>) and their login (/api/auth). Each route still checks the role itself.
+// their own system (/api/<key>), their login (/api/auth) and the parts of Operation listed for their system. Each
+// route still checks the role itself.
 const apiOpenToRole = (role, url) => {
   const path = String(url || '').split('?')[0];
   const under = (base) => path === base || path.startsWith(`${base}/`);
   const system = systemOfRole(role);
   if (system === OPERATION_SYSTEM.key) return true;
-  return under(`/api/${system}`) || under('/api/auth');
+  return under(`/api/${system}`) || under('/api/auth') || (SYSTEM_OPERATION_API[system] || []).some(under);
 };
 
 const isSuperAdmin = (user) => Boolean(user && (user.role === SUPER_ADMIN || user.$locals?.isSuperAdmin || user.isSuperAdmin === true));

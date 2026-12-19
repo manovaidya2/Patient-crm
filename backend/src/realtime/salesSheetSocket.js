@@ -4,6 +4,7 @@ const { ROLES, ALL_ROLES } = require('../constants/roles');
 const { tokenStillValid } = require('../utils/sessionGuard');
 const { actAsOperationAdmin } = require('../constants/platform');
 const { HR_ROLE_LIST } = require('../hr/constants');
+const { salesClosedFor } = require('../sales/middleware/salesAccess');
 
 const allowedRoles = [ROLES.ADMIN, ROLES.MANAGER, ROLES.SALES_TEAM, ROLES.RECEPTIONIST];
 const dateRoom = (date) => `sales-sheet:date:${date}`;
@@ -29,6 +30,8 @@ const registerSalesSheetSocket = (io) => {
       const user = actAsOperationAdmin(await User.findById(decoded.id).select('role isActive passwordChangedAt'));
       if (!user?.isActive || !(ALL_ROLES.includes(user.role) || HR_ROLE_LIST.includes(user.role))) return next(new Error('Access denied'));
       if (!tokenStillValid(user, decoded)) return next(new Error('Password changed'));
+      // The Sales system switched off by the Super Admin: no live updates for the Sales team either.
+      if (await salesClosedFor(user, '')) return next(new Error('The Sales system is switched off'));
       socket.user = user;
       // Kept so a password change can close this user's other live connections.
       socket.userId = String(user._id);

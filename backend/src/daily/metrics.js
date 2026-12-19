@@ -36,6 +36,7 @@ const NextPhasePlan = require('../models/NextPhasePlan');
 const PhoneCall = require('../models/PhoneCall');
 const PhoneCallDevice = require('../models/PhoneCallDevice');
 const Q = require('./queries');
+const { salesReportLines, SALES_CALL_LINES } = require('../sales/forOperation');
 const { STAGES } = require('../utils/medicineJobFlow');
 const { clockOf, dayOf } = require('./time');
 
@@ -139,17 +140,9 @@ const jobEvents = async (c, pattern) => {
 };
 
 // ---- the roles ----
-const SALES = [
-  { key: 'sales.booked', label: 'Appointments booked', what: 'Appointment booked', run: async (c) => (await SalesAppointment.find({ createdBy: c.user._id, createdAt: within(c) }).select('values appointmentCode appointmentDate rescheduledFromDate createdAt').lean())
-    .map((a) => item(a.createdAt, apptName(a), join(visitOn(a), a.appointmentCode), a.rescheduledFromDate ? 'rescheduled booking' : 'new booking')) },
-  { key: 'sales.calls', label: 'Calls to parents', what: 'Call to parent', run: (c) => appointmentCalls(c, SalesAppointment, 'salesCallHistory') },
-  { key: 'sales.notComing', label: 'Marked not coming', what: 'Marked not coming', run: async (c) => (await SalesAppointment.find({ notComingAt: within(c), notComingByName: c.user.name }).select('values appointmentCode appointmentDate createdAt createdByName notComingAt notComingReason').lean())
-    .map((a) => item(a.notComingAt, apptName(a), join(visitOn(a), a.notComingReason), '', { came: a.createdAt, cameWhat: by('Booked', a.createdByName), noWait: true })) },
-  { key: 'sales.rescheduled', label: 'Appointments rescheduled', what: 'Appointment rescheduled', run: async (c) => (await SalesAppointment.find({ rescheduledAt: within(c), rescheduledByName: c.user.name }).select('values appointmentCode appointmentDate createdAt createdByName rescheduledAt rescheduledTo').lean())
-    .map((a) => item(a.rescheduledAt, apptName(a), join(`Was on ${dayWords(a.appointmentDate)}`, a.rescheduledTo ? `moved to ${dayWords(a.rescheduledTo)}` : ''), '', { came: a.createdAt, cameWhat: by('Booked', a.createdByName), noWait: true })) },
-  { key: 'sales.dueToday', label: 'My bookings visiting today', group: 'due', live: true, run: async (c) => (await SalesAppointment.find({ createdBy: c.user._id, appointmentDate: c.day }).select('values appointmentCode appointmentDate status acceptedAt createdAt').lean())
-    .map((a) => item(a.createdAt, apptName(a), a.appointmentCode, a.status === 'active' ? (a.acceptedAt ? 'accepted by reception' : 'not accepted yet') : words(a.status))) },
-];
+// The Sales team's lines are kept by the Sales system (src/sales/dailyWork.js) and built with the readers of this file.
+const SALES = salesReportLines({ item, within, apptName, join, words, by, dayWords, visitOn, appointmentCalls });
+
 
 // Audit actions that another Reception line already counts; everything else they change on the sheet is listed too.
 const COUNTED_ACTIONS = ['Arrival marked', 'Online consultation marked', 'Registration sent', 'Call logged', 'Sales call logged', 'Appointment accepted', 'Management row created'];
@@ -277,6 +270,6 @@ const METRICS = {
 // The roles that work a daily list and send a daily report.
 const REPORTING_ROLES = Object.keys(METRICS);
 // Lines that are calls, for the "calls" headline.
-const CALL_KEYS = ['sales.calls', 'rec.calls', 'it.calls', 'pcc.calls', 'pcc.nextPhase', 'pc.followUps'];
+const CALL_KEYS = [...SALES_CALL_LINES, 'rec.calls', 'it.calls', 'pcc.calls', 'pcc.nextPhase', 'pc.followUps'];
 
 module.exports = { METRICS, REPORTING_ROLES, CALL_KEYS, STAGE_LABEL, PATIENT_NAME_FIELD, apptName, patientLabel, secondsBetween, kindOf };

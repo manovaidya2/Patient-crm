@@ -1,16 +1,14 @@
 // Routine items the Admin / Manager can add with one click (Setup). They are only suggestions for work that happens
 // outside the CRM; nothing is added by itself, and each can be renamed or switched off.
 const { ROLES } = require('../constants/roles');
+const { SALES_ROUTINE } = require('../sales/forOperation');
 
 const tick = (label, hint = '') => ({ label, hint, kind: 'tick' });
 const count = (label, hint = '') => ({ label, hint, kind: 'count' });
 
 module.exports = {
-  [ROLES.SALES_TEAM]: [
-    count('Leads called today (outside the CRM)', 'Calls made from your phone that are not on an appointment'),
-    count('WhatsApp follow-ups sent'),
-    tick('Tomorrow\'s appointments checked'),
-  ],
+  [ROLES.SALES_TEAM]: SALES_ROUTINE, // kept by the Sales system (src/sales/dailyWork.js)
+
   [ROLES.RECEPTIONIST]: [
     count('Physical OPD files prepared'),
     count('Consent forms signed on paper'),

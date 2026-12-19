@@ -8,7 +8,12 @@ import { superAdminRoutes } from './pages/superadmin/superAdminRoutes.jsx';
 import { hrRoutes } from './hr/hrRoutes.jsx';
 import HrLayout from './hr/HrLayout.jsx';
 import { HR_ROLE_LIST } from './hr/constants.js';
+// The Sales business system: its own pages and its own frame live in src/sales.
+import { salesRoutes, salesSheetRoute } from './sales/salesRoutes.jsx';
+import SalesLayout from './sales/SalesLayout.jsx';
+import { SALES_KEY } from './sales/constants.js';
 import { worksInOperation } from './constants/platform.js';
+import { usesOperation } from './systems/registry.js';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import { useAuth } from './context/AuthContext.jsx';
 import { ADMIN_LAYOUT_ROLES, DAILY_WORK_ROLES, PATIENT_ACCESS_ROLES, ROLES, getDefaultRoute, isAdminLike } from './constants/roles.js';
@@ -84,7 +89,6 @@ const PhoneCalls = lazy(() => import('./pages/admin/PhoneCalls.jsx'));
 const TreatmentNotGiven = lazy(() => import('./pages/admin/TreatmentNotGiven.jsx'));
 const PackageNotBoughtDetails = lazy(() => import('./pages/admin/PackageNotBoughtDetails.jsx'));
 const PaymentSettings = lazy(() => import('./pages/admin/PaymentSettings.jsx'));
-const SalesWorkspace = lazy(() => import('./pages/SalesWorkspace.jsx'));
 const ReceptionistDashboard = lazy(() => import('./pages/admin/ReceptionistDashboard.jsx'));
 const ReceptionistHomeDashboard = lazy(() => import('./pages/admin/ReceptionistHomeDashboard.jsx'));
 const ReceptionistChecklist = lazy(() => import('./pages/admin/ReceptionistChecklist.jsx'));
@@ -116,7 +120,7 @@ function App() {
 
   return (
     <Suspense fallback={<div className="p-4 text-sm text-charcoal/60" role="status">Loading page...</div>}>
-    {worksInOperation(user) && <EnquiryNotifications />}
+    {usesOperation(user) && <EnquiryNotifications />}
     <Routes>
       <Route
         path="/login"
@@ -127,7 +131,7 @@ function App() {
         path="/admin"
         element={
           <ProtectedRoute roles={[...ADMIN_LAYOUT_ROLES, ...HR_ROLE_LIST]}>
-            {worksInOperation(user) ? <AdminLayout /> : <HrLayout />}
+            {worksInOperation(user) ? <AdminLayout /> : user?.system === SALES_KEY ? <SalesLayout /> : <HrLayout />}
           </ProtectedRoute>
         }
       >
@@ -135,6 +139,8 @@ function App() {
         {superAdminRoutes}
         {/* HR system: the Super Admin and the HR team (HR Admin, HR). */}
         {hrRoutes}
+        {/* Sales system: its own pages are the Super Admin's (Sales home, Team & Access). */}
+        {salesRoutes}
         {/* Control Room: the Admin, Doctor and Manager only. Reception has its own dashboard here; everyone else goes to
             their own first page. */}
         <Route
@@ -512,14 +518,8 @@ function App() {
         />
       </Route>
 
-      <Route
-        path="/sales"
-        element={
-          <ProtectedRoute roles={[ROLES.ADMIN, ROLES.SALES_TEAM, ROLES.RECEPTIONIST]}>
-            <SalesWorkspace />
-          </ProtectedRoute>
-        }
-      />
+      {/* The Sales Appointment Sheet (/sales): the Sales system's page, src/sales. */}
+      {salesSheetRoute}
 
       <Route
         path="/dashboard"

@@ -1,4 +1,5 @@
 import { HR_ROLE_LIST, HR_HOME } from '../hr/constants.js';
+import { SALES_ROLE_LIST } from '../sales/constants.js';
 
 export const ROLES = {
   ADMIN: 'admin',
@@ -15,7 +16,8 @@ export const ROLES = {
   HR: 'hr',
 };
 
-// Roles the admin can create logins for (admin itself is seeded, not created here)
+// The staff roles of the CRM. The Sales Team role belongs to the Sales business system (src/sales): its logins are made
+// by the Super Admin there, so Team Members uses TEAM_MEMBER_ROLES below.
 export const CREATABLE_ROLES = [
   ROLES.MANAGER,
   ROLES.POST_COUNSELOR,
@@ -27,6 +29,9 @@ export const CREATABLE_ROLES = [
   ROLES.SALES_TEAM,
   ROLES.RECEPTIONIST,
 ];
+
+// The roles the Admin makes and changes in Team Members (admin itself is seeded, not created here).
+export const TEAM_MEMBER_ROLES = CREATABLE_ROLES.filter((role) => !SALES_ROLE_LIST.includes(role));
 
 // Roles no longer in use (kept so old records still show who did the work). Family sessions are done by the PCC; the
 // HR system was taken out of this CRM (2026-12-08).
