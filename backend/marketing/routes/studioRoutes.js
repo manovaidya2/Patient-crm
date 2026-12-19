@@ -3,7 +3,7 @@ import { CLINIC_CONTEXT, FORMAT_WORDS, FIVE_PILLARS, SEGMENTS } from "../config/
 import { isBoss, requirePage } from "../middleware/access.js";
 import ContentItem from "../models/ContentItem.js";
 import LibraryItem from "../models/LibraryItem.js";
-import PlaybookRule from "../models/PlaybookRule.js";
+import { requiredRules } from "../services/pipelineService.js";
 import StudioPiece from "../models/StudioPiece.js";
 import { raiseAlert } from "../services/alertService.js";
 import { audit } from "../services/auditService.js";
@@ -15,6 +15,8 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 
 const router = express.Router();
 const h = asyncHandler;
+const scriptRules = (piece, slot) =>
+  requiredRules(slot || { platform: "all", format: piece.brief?.format }, "script");
 const FIELDS = ["brief", "research", "angle", "hooks", "chosenHook", "structure", "draft", "caption", "hashtags", "meta", "humanChecks", "learning"];
 
 const pastTexts = async (exceptId) => {
@@ -52,7 +54,9 @@ router.get(
   h(async (req, res) => {
     const p = await StudioPiece.findById(req.params.id).populate("author", "name").populate("reviewNotes.by", "name role");
     if (!p) return res.status(404).json({ success: false, message: "Piece not found." });
-    res.json({ success: true, data: { item: p, humanChecks: HUMAN_CHECKS } });
+    const slot = p.contentItem ? await ContentItem.findById(p.contentItem).select("platform format").lean() : null;
+    const rules = await scriptRules(p, slot);
+    res.json({ success: true, data: { item: p, humanChecks: HUMAN_CHECKS, rules } });
   })
 );
 
@@ -138,7 +142,8 @@ router.post(
       const err = stepGate(p, s);
       if (err) return res.status(422).json({ success: false, message: `Step ${s}: ${err}` });
     }
-    const required = await PlaybookRule.find({ step: "script", required: true, active: true, status: "approved" }).lean();
+    const it = p.contentItem ? await ContentItem.findById(p.contentItem) : null;
+    const required = (await scriptRules(p, it)).filter((r) => r.required);
     const ticked = new Set((req.body.checklist || []).map(String));
     const missing = required.filter((r) => !ticked.has(String(r._id)));
     if (missing.length) return res.status(422).json({ success: false, message: `Tick the script checklist: ${missing.map((m) => m.text).join("; ")}` });
@@ -147,13 +152,10 @@ router.post(
     p.step = 8;
     p.submittedAt = new Date();
     await p.save();
-    if (p.contentItem) {
-      const it = await ContentItem.findById(p.contentItem);
-      if (it && it.stage === "script") {
-        it.checklist.set("script", [...ticked]);
-        it.author = p.author;
-        await it.save();
-      }
+    if (it?.stage === "script") {
+      it.checklist.set("script", [...ticked]);
+      it.author = p.author;
+      await it.save();
     }
     await raiseAlert({ key: `studio:${p._id}:${p.submittedAt.getTime()}`, type: "approval_waiting", targetRole: p.brief?.doctorReview ? "med" : "head", text: `Studio piece in review: ${p.brief?.title}`, link: `/wdesk?piece=${p._id}`, severity: "info" });
     await audit(req, "edit", "studio_piece", { before, after: p, label: `${p.brief?.title}: submitted` });
@@ -209,7 +211,7 @@ router.post(
     if (!p) return res.status(404).json({ success: false, message: "Piece not found." });
     const settings = await getSettings();
     const it = p.contentItem ? await ContentItem.findById(p.contentItem).lean() : null;
-    const rules = await PlaybookRule.find({ step: "script", active: true, status: "approved" }).lean();
+    const rules = await scriptRules(p, it);
     const voc = await LibraryItem.find({ kind: "voc" }).sort("-timesHeard").limit(8).lean();
     const voice = await LibraryItem.findOne({ kind: "voice" }).sort("-version").lean();
     const seg = SEGMENTS.find((s) => s.code === p.brief?.segment);

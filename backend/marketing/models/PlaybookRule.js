@@ -9,6 +9,8 @@ const playbookRuleSchema = new mongoose.Schema(
     required: { type: Boolean, default: false },
     status: { type: String, enum: ["approved", "pending", "rejected"], default: "approved" }, // new required rules need Head approval
     source: String,
+    templateIndex: { type: Number, min: 0, immutable: true, unique: true, sparse: true },
+    finding: { type: mongoose.Schema.Types.ObjectId, ref: "LibraryItem", immutable: true, unique: true, sparse: true },
     active: { type: Boolean, default: true },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
   },

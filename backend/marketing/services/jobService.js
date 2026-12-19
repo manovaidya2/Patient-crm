@@ -3,7 +3,9 @@ import ContentItem from "../models/ContentItem.js";
 import DailyChannel from "../models/DailyChannel.js";
 import JobRun from "../models/JobRun.js";
 import Testimonial from "../models/Testimonial.js";
-import { addDays, nextMonth, todayIST } from "../utils/dates.js";
+import { addDays, dow, nextMonth, todayIST } from "../utils/dates.js";
+import User from "../models/User.js";
+import { researchTargets, weeklyResearch } from "./playbookService.js";
 import { adVerdict } from "./adVerdict.js";
 import { raiseAlert } from "./alertService.js";
 import { STEP_LABEL, stepOwner } from "./pipelineService.js";
@@ -50,6 +52,18 @@ export const alertSweep = async () => {
   const today = todayIST();
   let raised = 0;
   const bump = (r) => r && raised++;
+
+  if (dow(today) === 5) {
+    const team = await User.find({ isActive: true, role: { $in: Object.keys(researchTargets) } }).select("role").lean();
+    for (const user of team) {
+      const due = (await weeklyResearch(user, today)).filter((t) => t.count < t.target);
+      if (due.length) bump(await raiseAlert({
+        key: `research:${today}:${user._id}`, type: "research_due", targetUser: user._id,
+        text: "Weekly research due for " + due.map((t) => t.type).join(", "),
+        link: "/pplay?tab=research",
+      }));
+    }
+  }
 
   // A piece passes its step deadline -> step owner; Head after 24 hours.
   const open = await ContentItem.find({ stage: { $ne: "done" } }).lean();

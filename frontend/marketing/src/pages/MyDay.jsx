@@ -1,10 +1,11 @@
 import { useState } from 'react'
+import './DailyWork.css'
 import { api } from '../api/client.js'
 import { useQueuedChecks } from '../api/checkSaves.js'
 import { useAuth } from '../context/AuthContext.jsx'
 import { act, Bar, Card, fmtD, FormModal, go, Modal, PageState, Pill, ROLE_LABEL, Table, toast, useApi, usePendingRows } from '../components/ui.jsx'
 
-const FREQ = { d: 'Daily', w: 'This week', m: 'This month' }
+const FREQ = { d: 'Today', w: 'This week', m: 'This month' }
 const PROOF_HINT = { number: 'Enter a number above zero', link: 'Paste a full link starting with http', note: 'Write at least 20 characters', keywords: 'List at least 3 items, separated by commas' }
 const MY_DAY = '/tasks/myday'
 
@@ -49,13 +50,35 @@ const proofPill = (t) => {
 export default function MyDay() {
   const { user, session, can } = useAuth()
   const edit = can('myday', 'e')
-  const { data, loading, error, updateData } = useApi(MY_DAY)
+  const { data, loading, error, updateData, reload } = useApi(MY_DAY)
   const { pending, save } = usePendingRows()
   const queued = useQueuedChecks(MY_DAY)
   const [proof, setProof] = useState(null)
   const [eod, setEod] = useState(null)
   const [assign, setAssign] = useState(false)
   const boss = ['owner', 'head'].includes(user.role)
+
+  const manage = edit && can('platforms', 'e')
+  const [performance, setPerformance] = useState(false)
+  const [template, setTemplate] = useState(null)
+  const team = useApi(boss ? '/tasks/myday/team' : null)
+  const reports = useApi(boss && data ? '/tasks/eod?date=' + data.date : null)
+  const assigned = useApi(boss ? '/tasks/assigned' : null)
+  const refreshTasks = () => Promise.all([reload(), team.reload()])
+  const removeTemplate = t => {
+    if (!window.confirm('Remove this recurring task from future checklists?')) return
+    return act(async () => {
+      await api.del('/tasks/templates/' + t._id)
+      await refreshTasks()
+    }, 'Task removed')
+  }
+  const templateFields = [
+    { k: 'text', l: 'Task', t: 'area' },
+    { k: 'frequency', l: 'How often', t: 'sel', req: true, o: [['d','Daily'],['w','Weekly'],['m','Monthly']] },
+    { k: 'ownerRole', l: 'Role', t: 'sel', req: true, o: Object.entries(ROLE_LABEL).filter(([key]) => boss || user.role === key) },
+    { k: 'group', l: 'Group' },
+    { k: 'proof', l: 'Proof', t: 'sel', req: true, o: [['tick','Tick only'],['number','Number'],['link','Link'],['note','Short note'],['keywords','Keywords or list']] },
+  ]
 
   const persistCheck = async (task, done, value) => {
     const path = `/tasks/check/${task._id}`
@@ -74,6 +97,9 @@ export default function MyDay() {
 
   const setDelegated = (task, done) => queued.save(task, done, async (checked) => {
     const { item } = await api.patch(`/tasks/assigned/${task._id}`, { done: checked })
+    if (boss) assigned.updateData(previous => ({
+      ...previous, items: previous.items.map(row => row._id === item._id ? { ...row, done: item.done, doneAt: item.doneAt } : row),
+    }))
     return (current) => ({
       ...current,
       delegated: current.delegated.map((row) => row._id === item._id ? { ...item, overdue: !item.done && item.dueDate < current.date } : row),
@@ -89,79 +115,114 @@ export default function MyDay() {
     return act(() => saveProof(t, false))
   }
 
+  const daily = data?.tasks.filter(t => t.frequency === 'd') || []
+  const delegated = boss && assigned.data && data ? assigned.data.items.filter(t => !t.done || t._id && (data.delegated.some(d => d._id === t._id) || (t.doneAt && new Date(new Date(t.doneAt).getTime() + 330 * 60000).toISOString().slice(0,10) === data.date))) : data?.delegated || []
+  const due = daily.filter(t => !isDone(t)).length + (data?.delegated.filter(t => !isDone(t) && t.dueDate === data.date).length || 0)
+  const late = (data?.queue.overdue || 0) + (data?.delegated.filter(t => !isDone(t) && t.dueDate < data.date).length || 0)
   return (
     <PageState loading={loading} error={error}>
       {data && (
-        <>
-          <div className="grid g4">
-            {['d', 'w', 'm'].map((f) => {
-              const total = data.progress[f].total
-              const done = data.tasks.filter((t) => t.frequency === f && isDone(t)).length
-              return (
-                <div key={f} className="card kpi">
-                  <div className="l">{FREQ[f]} checklist</div>
-                  <div className="v">{done}/{total}</div>
-                  <Bar p={total ? (done / total) * 100 : 0} />
-                </div>
-              )
+        <div className="dw">
+          <Card title="Performance OS: today" sub="Tasks and the daily report from your role charter" className="dw-gap"
+            actions={<button className="btn sm pri" onClick={() => setPerformance(true)}>Open Performance OS</button>}>
+            <div className={'sev ' + (late ? 'bad' : 'good')}><div><b>{ROLE_LABEL[user.role]}</b>
+              <span className="sm">{due} tasks due today · {late} late · {data.eod ? 'daily report submitted' : data.eodRequired ? 'daily report not yet submitted' : 'daily report not required'}</span>
+            </div></div>
+          </Card>
+          {data.queue.count > 0 && <Card title="Top of my queue" className="dw-gap" actions={<button className="btn sm" onClick={() => go(can('rdesk') ? 'rdesk' : session.landing)}>Open desk ({data.queue.count})</button>}>
+            <Table rows={data.queue.top} onRow={can('cprod') ? r => go('cprod', { item: r._id }) : undefined} cols={[
+              { k: 'title', l: 'Piece', render: r => (r.lane === 'fast' ? '⚡ ' : '') + (r.title || '(no topic yet)') },
+              { k: 'stageLabel', l: 'Step' }, { k: 'deadline', l: 'Due', render: r => <Pill c={r.overdue ? 'bad' : ''}>{fmtD(r.deadline)}</Pill> },
+            ]} />
+          </Card>}
+          <div className="note info dw-gap">Viewing as <b>{ROLE_LABEL[user.role]}</b>. Change accounts from the top-right menu to see another person's day. Daily tasks reset every morning, weekly tasks every Monday, monthly tasks on the 1st.</div>
+          {manage && <div className="row dw-gap">
+            <button className="btn sm pri" onClick={() => setTemplate({ frequency: 'd', ownerRole: user.role, group: 'Recurring task', source: 'recurring', proof: 'tick', active: true })}>＋ Add recurring task</button>
+            <span className="sub">Daily, weekly or monthly tasks for {boss ? 'any role' : 'your role'}. They reset automatically and count in the scorecard.</span>
+          </div>}
+          <div className="grid g3 day-checks">
+            {Object.entries(FREQ).map(([frequency, label]) => {
+              const rows = data.tasks.filter(t => t.frequency === frequency)
+              const done = rows.filter(isDone).length
+              return <Card key={frequency} title={label} actions={<span className="sub">{done} of {rows.length} done</span>}>
+                <Bar p={rows.length ? done / rows.length * 100 : 0} />
+                {!rows.length && <p className="mut sm">No tasks scheduled.</p>}
+                {rows.map(t => <div className={'chk' + (isDone(t) ? ' done' : '')} key={t._id} aria-busy={isSaving(t._id)}>
+                  <input id={'tick-' + t._id} type="checkbox" checked={isDone(t)} disabled={!edit || t.auto || pending.has(t._id)} onChange={e => toggle(t, e.target.checked)} />
+                  <div className="t">
+                    <label htmlFor={'tick-' + t._id}>{t.text}</label>
+                    <div className="sub"><i className="day-dot" /> {t.group} {isSaving(t._id) ? <Pill>Saving…</Pill> : proofPill(t)}</div>
+                    {t.autoLabel && <div className="sub">{t.autoLabel}</div>}
+                    {t.check?.verification === 'fail' && <div className="err">{t.check.verifyReason}</div>}
+                  </div>
+                  {manage && !t.auto && <>
+                    <button className="day-icon" aria-label={'Edit ' + t.text} title="Edit task" onClick={() => setTemplate(t)}>
+                      <svg viewBox="0 0 24 24"><path d="M4 16 16 4a3 3 0 0 1 4 4L8 20l-5 1zM14 6l4 4M12 21h9"/></svg>
+                    </button>
+                    <button className="day-icon" aria-label={'Remove ' + t.text} title="Remove task" onClick={() => removeTemplate(t)}>
+                      <svg viewBox="0 0 24 24"><path d="M3 6h18M6 6l1 15h10l1-15M9 6V3h6v3M10 10v7M14 10v7"/></svg>
+                    </button>
+                  </>}
+                </div>)}
+              </Card>
             })}
-            <div className="card kpi" style={{ cursor: 'pointer' }} onClick={() => go(session.landing)}>
-              <div className="l">My queue</div>
-              <div className="v">{data.queue.count}</div>
-              <div className="s">{data.queue.overdue ? <Pill c="bad">{data.queue.overdue} overdue</Pill> : <Pill c="good">Nothing overdue</Pill>}</div>
-            </div>
           </div>
-          <div className="grid g21">
-            <div className="stack">
-              {['d', 'w', 'm'].map((f) => {
-                const list = data.tasks.filter((t) => t.frequency === f)
-                if (!list.length) return null
-                const groups = [...new Set(list.map((t) => t.group))]
-                return (
-                  <Card key={f} title={FREQ[f]} sub={f === 'w' ? 'Resets every Monday' : f === 'm' ? 'Resets on the 1st' : 'Resets every day'}>
-                    {groups.map((g) => (
-                      <div key={g} style={{ marginBottom: 8 }}>
-                        <div className="sub" style={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.06em', margin: '6px 0' }}>{g}</div>
-                        {list.filter((t) => t.group === g).map((t) => (
-                          <label key={t._id} className={`chk ${isDone(t) ? 'done' : ''}`} aria-busy={isSaving(t._id)}>
-                            <input type="checkbox" checked={isDone(t)} onChange={(e) => toggle(t, e.target.checked)} disabled={!edit || t.auto || pending.has(t._id)} />
-                            <div className="t">{t.text} {isSaving(t._id) ? <Pill>Saving…</Pill> : proofPill(t)}</div>
-                          </label>
-                        ))}
-                      </div>
-                    ))}
-                  </Card>
-                )
-              })}
-              {!data.tasks.length && <Card><div className="empty">No checklist tasks for your role yet.</div></Card>}
-            </div>
-            <div className="stack">
-              <Card title="My tasks" sub="Delegated by the Head or Owner" actions={boss && edit && <button className="btn sm pri" onClick={() => setAssign(true)}>Add a task</button>}>
-                {!data.delegated.length && <div className="empty">No delegated tasks.</div>}
-                {data.delegated.map((t) => (
-                  <label key={t._id} className={`chk ${isDone(t) ? 'done' : ''}`} aria-busy={isSaving(t._id)}>
-                    <input type="checkbox" checked={isDone(t)} disabled={!edit} onChange={(e) => setDelegated(t, e.target.checked)} />
-                    <div className="t">{t.text} <span className="sub">due {fmtD(t.dueDate)}</span> {t.priority === 'high' && <Pill c="bad">High</Pill>} {!isDone(t) && t.dueDate < data.date && <Pill c="bad">Overdue</Pill>} {isSaving(t._id) && <Pill>Saving…</Pill>}</div>
-                  </label>
-                ))}
-              </Card>
-              {data.eodRequired && (
-                <Card title="End-of-day report" sub={`Due by ${data.eodDue}`} actions={edit && <button className="btn sm pri" onClick={() => setEod(data.eod || {})}>{data.eod ? 'Edit' : 'Write report'}</button>}>
-                  {data.eod ? (
-                    <div className="stack sm">
-                      <Pill c={data.eod.late ? 'warn' : 'good'}>{data.eod.late ? 'Submitted late' : 'Submitted'}</Pill>
-                      <div><b>Done:</b> {data.eod.done}</div>
-                      {data.eod.blockers && <div><b>Blocking:</b> {data.eod.blockers}</div>}
-                      <div><b>Tomorrow:</b> {data.eod.plan}</div>
-                    </div>
-                  ) : <div className="sev warn"><div><b>Not submitted yet</b>Three fields: what you finished, anything blocking, plan for tomorrow.</div></div>}
-                </Card>
-              )}
-              <Card title="Top of my queue" actions={<button className="btn sm" onClick={() => go(session.landing)}>Open desk</button>}>
-                <Table rows={data.queue.top} empty="Queue is empty." onRow={(r) => go('cprod', { item: r._id })} cols={[{ k: 'title', l: 'Piece', render: (r) => <>{r.lane === 'fast' && '⚡ '}{r.title || '(no topic yet)'}</> }, { k: 'stageLabel', l: 'Step' }, { k: 'deadline', l: 'Due', render: (r) => <span style={{ color: r.overdue ? 'var(--bad)' : undefined }}>{fmtD(r.deadline)}</span> }]} />
-              </Card>
-            </div>
+          <div className="grid g2">
+            <Card title="Delegated tasks" actions={boss && edit && <button className="btn sm pri" onClick={() => setAssign(true)}>＋ Add task</button>}>
+              {!delegated.length && <p className="mut">No delegated tasks yet.{boss && ' Add one and give it an owner and a date.'}</p>}
+              {delegated.map(t => <label key={t._id} className={'chk' + (isDone(t) ? ' done' : '')} aria-busy={isSaving(t._id)}>
+                <input type="checkbox" checked={isDone(t)} disabled={!edit} onChange={e => setDelegated(t, e.target.checked)} />
+                <div className="t">{t.text} <span className="sub">{boss && (t.ownerUser?.name || ROLE_LABEL[t.ownerRole])} · due {fmtD(t.dueDate)}</span> {t.priority === 'high' && <Pill c="bad">High</Pill>} {!isDone(t) && t.dueDate < data.date && <Pill c="bad">Overdue</Pill>} {isSaving(t._id) && <Pill>Saving…</Pill>}</div>
+              </label>)}
+            </Card>
+            <Card title="End-of-day report" sub={data.eodRequired ? 'Due by ' + data.eodDue : undefined}
+              actions={data.eodRequired && edit && <button className="btn sm pri" onClick={() => setEod(data.eod || {})}>{data.eod ? 'Edit' : 'Write report'}</button>}>
+              {data.eod && <div className="stack sm">
+                <Pill c={data.eod.late ? 'warn' : 'good'}>{data.eod.late ? 'Submitted late' : 'Submitted'}</Pill>
+                <div><b>Done</b> · {data.eod.done}</div>
+                {data.eod.blockers && <div><b>Blocking</b> · {data.eod.blockers}</div>}
+                <div><b>Tomorrow</b> · {data.eod.plan}</div>
+              </div>}
+              {data.eodRequired && !data.eod && <p className="mut">Write what you finished, any blockers and your plan for tomorrow.</p>}
+              {!data.eodRequired && !boss && <p className="mut">No report is required for your role.</p>}
+              {boss && <PageState loading={reports.loading} error={reports.error}>
+                {!reports.data?.items.length && <p className="mut">No reports yet. Each person submits one short report before leaving.</p>}
+                {reports.data?.items.filter(r => r.user?._id !== user._id).map(r => <details className="dw-entry" key={r._id}><summary>{r.user?.name || ROLE_LABEL[r.role]} · {r.late ? 'Submitted late' : 'Submitted'}</summary>
+                  <p>{r.done}</p>{r.blockers && <p>Blocking · {r.blockers}</p>}<p>Tomorrow · {r.plan}</p></details>)}
+              </PageState>}
+            </Card>
           </div>
+          {boss && <Card title="Team completion today">
+            <PageState loading={team.loading} error={team.error}>
+              <div className="grid g3">{team.data?.items.map(r => {
+                const own = r._id === user._id
+                const n = own ? daily.length : r.total
+                const done = own ? daily.filter(isDone).length : r.done
+                return <div key={r._id}><div className="row dw-between sm"><b>{r.name}</b><span>{done}/{n}</span></div><Bar p={n ? 100 * done / n : 0} /><span className="sub">{ROLE_LABEL[r.role]}</span></div>
+              })}</div>
+            </PageState>
+          </Card>}
+          {performance && <Modal title="Performance OS: today" onClose={() => setPerformance(false)}>
+            <div className="stack">{Object.entries(FREQ).map(([k,l]) => {
+              const rows = data.tasks.filter(t => t.frequency === k)
+              return <div key={k}><b>{l}</b> · {rows.filter(isDone).length}/{rows.length} complete</div>
+            })}
+            <p>{data.queue.count} open production steps · {data.queue.overdue} overdue</p>
+            <div className="row">
+              {can('score') && <button className="btn sm pri" onClick={() => go('score')}>Scorecards</button>}
+              {can('rdesk') && <button className="btn sm" onClick={() => go('rdesk')}>My Desk</button>}
+              {edit && data.eodRequired && <button className="btn sm" onClick={() => { setPerformance(false); setEod(data.eod || {}) }}>Daily report</button>}
+            </div></div>
+          </Modal>}
+          {template && manage && <FormModal title={template._id ? 'Edit recurring task' : 'Add recurring task'} initial={template} onClose={() => setTemplate(null)}
+            fields={templateFields} onSubmit={async v => {
+              if (!v.text?.trim()) throw new Error('Enter the task.')
+              const body = Object.fromEntries(templateFields.map(f => [f.k, v[f.k]]))
+              if (template._id) await api.patch('/tasks/templates/' + template._id, body)
+              else await api.post('/tasks/templates', { ...body, source: 'recurring', active: true })
+              await refreshTasks()
+              toast('Task saved')
+            }} />}
           {proof && edit && <ProofModal task={proof} busy={pending.has(proof._id)} onClose={() => setProof(null)} onSubmit={async (value) => {
             await saveProof(proof, true, value)
             toast('Ticked')
@@ -183,11 +244,12 @@ export default function MyDay() {
                   delegated: [...current.delegated, item].sort((a, b) => a.dueDate.localeCompare(b.dueDate)),
                 }))
               }
+              await assigned.reload()
               toast('Task added')
             }}
               fields={[{ k: 'text', l: 'Task', t: 'area' }, { k: 'ownerRole', l: 'Owner role', t: 'sel', o: Object.entries(ROLE_LABEL) }, { k: 'dueDate', l: 'Due date', t: 'date' }, { k: 'priority', l: 'Priority', t: 'sel', req: 1, o: [['normal', 'Normal'], ['high', 'High']] }]} />
           )}
-        </>
+        </div>
       )}
     </PageState>
   )

@@ -85,6 +85,8 @@ export const PRODUCTION_TYPES = [
 // §4.11 marketing settings defaults (CFG Owner and Head)
 export const DEFAULT_SETTINGS = {
   targetQualPerDay: 60,
+  finalQualPerDay: 200,
+  channelMix: { meta: 85, google: 5, seo: 2, social: 3, ref: 3, events: 2 },
   targetCpql: 350,
   targetCpl: 160,
   targetQualRate: 45,

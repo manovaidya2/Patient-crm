@@ -61,11 +61,8 @@ export function AuthProvider({ children }) {
     return refresh()
   }
 
-  const login = async (identifier, password, expectedRole) => {
+  const login = async (identifier, password) => {
     const data = await api.post('/auth/login', { identifier, password })
-    if (expectedRole && data.user.role !== expectedRole) {
-      throw new Error('These credentials belong to another Marketing role.')
-    }
     setToken(data.token)
     applySession(data)
     return data

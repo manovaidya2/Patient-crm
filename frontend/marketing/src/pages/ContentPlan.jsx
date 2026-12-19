@@ -30,11 +30,14 @@ export default function ContentPlan() {
   const [month, setMonth] = useState(params.month || nextMonth(todayIST().slice(0, 7)))
   const { data, loading, error, reload } = useApi(`/content/plan/${month}`)
   const [strategy, setStrategy] = useState(false)
-  const [tpl, setTpl] = useState(null)
+  const [templateDraft, setTemplateDraft] = useState(undefined)
   const [ai, setAi] = useState(null)
   const boss = ['owner', 'head'].includes(user.role) && can('cplan', 'e')
   const writer = (user.role === 'writer' || boss) && can('cplan', 'e')
   const plan = data?.plan
+  const initialSlots = plan?.slotTemplate?.length ? plan.slotTemplate : [{ platform: 'ig', format: 'reel', productionType: 'doctor', weekdays: [1, 3, 5] }]
+  const tpl = templateDraft === undefined && boss && data && params.tab === 'template' ? initialSlots : templateDraft
+  const setTpl = update => setTemplateDraft(current => typeof update === 'function' ? update(current ?? initialSlots) : update)
 
   const approve = async (confirmEmpty) => {
     try {
@@ -65,7 +68,7 @@ export default function ContentPlan() {
         {plan && <Pill c={plan.status === 'Approved' ? 'good' : 'warn'}>{plan.status}</Pill>}
         <div style={{ flex: 1 }} />
         {boss && <button className="btn" onClick={() => setStrategy(true)}>Strategy & rhythm</button>}
-        {boss && <button className="btn" onClick={() => setTpl(plan?.slotTemplate?.length ? plan.slotTemplate.map((l) => ({ ...l })) : [{ platform: 'ig', format: 'reel', productionType: 'doctor', weekdays: [1, 3, 5] }])}>Slot template</button>}
+        {boss && <button className="btn" onClick={() => setTpl(initialSlots)}>Slot template</button>}
         {writer && !data?.items?.length && <button className="btn pri" onClick={async () => (await act(() => api.post(`/content/plan/${month}/slots`), 'Slots created')) && reload()}>Create slots</button>}
         {writer && data?.empty > 0 && can('wdesk', 'e') && <button className="btn ai" onClick={fillAi}>✦ Autopilot: fill topics</button>}
         {boss && (can('cplan', 'a') || can('approve', 'a')) && data?.items?.length > 0 && plan?.status !== 'Approved' && <button className="btn pri" onClick={() => approve(false)}>Approve plan</button>}

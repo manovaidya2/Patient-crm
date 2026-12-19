@@ -284,6 +284,18 @@ export function Field({ f, value, onChange }) {
   const id = `f_${f.k}`
   const cls = f.full || f.t === 'area' ? 'full' : ''
   const set = (v) => onChange(f.k, v)
+  if (f.t === 'checks') return (
+    <fieldset className="full pb-formats">
+      <legend>{f.l}</legend>
+      {f.o.map(([key, label]) => (
+        <label key={key}>
+          <input type="checkbox" checked={value?.includes(key) || false}
+            onChange={(e) => set(e.target.checked ? [...(value || []), key] : value.filter((v) => v !== key))} />
+          {label}
+        </label>
+      ))}
+    </fieldset>
+  )
   if (f.t === 'check')
     return (
       <label className={`${cls} row`} style={{ flexDirection: 'row', alignItems: 'center' }}>

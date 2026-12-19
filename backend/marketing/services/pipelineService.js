@@ -65,7 +65,7 @@ export const requiredRules = async (item, step) =>
     active: true,
     status: "approved",
     platform: { $in: ["all", item.platform] },
-    $or: [{ formats: { $size: 0 } }, { formats: item.format }],
+    $or: [{ formats: { $exists: false } }, { formats: { $size: 0 } }, { formats: item.format === "short" ? "reel" : item.format || "" }],
   }).lean();
 
 const need = (cond, msg) => {

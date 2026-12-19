@@ -64,7 +64,7 @@ const M = (s) => {
 };
 const MATRIX = {
   owner:     M("e e n n n n n n n v n"),
-  rdesk:     M("n n e e e e e e n n e"),
+  rdesk:     M("e e e e e e e e n n e"),
   myday:     M("e e e e e e e e e e e"),
   score:     M("e e e e e e e e e e e"),
   reports:   M("e e v n n n n n n e n"),

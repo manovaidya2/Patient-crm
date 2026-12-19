@@ -14,6 +14,8 @@ import MonthlyPlan from "../models/MonthlyPlan.js";
 import Partner, { PARTNER_STAGES } from "../models/Partner.js";
 import PlatformWeek from "../models/PlatformWeek.js";
 import PlaybookRule from "../models/PlaybookRule.js";
+import { prepareRule, weeklyResearch } from "../services/playbookService.js";
+import { deskSummary } from "../services/deskService.js";
 import Proposal from "../models/Proposal.js";
 import SeoItem from "../models/SeoItem.js";
 import StudioPiece from "../models/StudioPiece.js";
@@ -24,13 +26,13 @@ import { audit } from "../services/auditService.js";
 import { canAny } from "../services/accessService.js";
 import { askClaude } from "../services/claudeService.js";
 import { resetClaimCache, scanClaims } from "../services/claimScanner.js";
-import { scorecard } from "../services/kpiService.js";
+import { autoVal, scorecard } from "../services/kpiService.js";
 import { organicTargets } from "../services/organicRules.js";
-import { queueFor, stepOwner } from "../services/pipelineService.js";
+import { stepOwner } from "../services/pipelineService.js";
 import { getSettings } from "../services/settingsService.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { crudRouter } from "../utils/crudRouter.js";
-import { mondayOf, periodRange, todayIST } from "../utils/dates.js";
+import { addDays, periodRange, todayIST } from "../utils/dates.js";
 
 const router = express.Router();
 const h = asyncHandler;
@@ -53,12 +55,10 @@ router.use(
     editPage: "pplay",
     entity: "playbook_rule",
     sort: "platform step",
-    beforeSave: async (req, body, existing) => {
-      const required = body.required ?? existing?.required;
-      const reviewer = canAny(req.access, ["pplay", "approve"], "a");
-      if (body.status && body.status !== existing?.status && !reviewer) delete body.status;
-      if (required && !reviewer && (!existing || !existing.required)) body.status = "pending";
-    },
+    allow: ["platform", "formats", "step", "text", "required", "source", "active", "status", "finding", "templateIndex"],
+    populate: { path: "createdBy", select: "name role" },
+    beforeSave: prepareRule,
+    canDelete: (req) => isBoss(req.user),
   })
 );
 
@@ -79,7 +79,8 @@ router.get(
     const q = { kind: req.params.kind };
     if (req.params.kind === "trend" && req.query.all !== "true") q.$or = [{ useBefore: { $gte: todayIST() } }, { useBefore: null }, { useBefore: "" }];
     const items = await LibraryItem.find(q).populate("createdBy", "name role").sort(sort).limit(1000);
-    res.json({ success: true, data: { items } });
+    const progress = req.params.kind === "research" ? await weeklyResearch(req.user) : undefined;
+    res.json({ success: true, data: { items, progress } });
   })
 );
 
@@ -92,6 +93,7 @@ router.post(
     if (!LIBRARY_KINDS.includes(kind)) return res.status(404).json({ success: false, message: "Unknown library." });
     if (LIB_EDIT[kind] && !LIB_EDIT[kind].includes(req.user.role)) return res.status(403).json({ success: false, message: "You cannot add to this library." });
     const body = { ...req.body, kind, createdBy: req.user._id };
+    if (!isBoss(req.user) || !["idea", "research"].includes(kind) || !ROLE_KEYS.includes(body.deskRole)) delete body.deskRole;
     delete body._id;
     if (["hook", "cta", "swipe"].includes(kind)) {
       const s = await scanClaims(body.text);
@@ -115,7 +117,7 @@ router.patch(
     if (!isBoss(req.user) && String(item.createdBy) !== String(req.user._id)) return res.status(403).json({ success: false, message: "Only the person who added it, or the Head, can change it." });
     const before = item.toObject();
     const body = { ...req.body };
-    ["_id", "kind", "createdBy"].forEach((k) => delete body[k]);
+    ["_id", "kind", "createdBy", "deskRole"].forEach((k) => delete body[k]);
     item.set(body);
     await item.save();
     await audit(req, "edit", `library_${req.params.kind}`, { before, after: item });
@@ -294,7 +296,17 @@ router.get(
     const users = await User.find({ isActive: true, role: { $ne: "owner" } }).sort("role name");
     const period = ["d", "w", "m"].includes(req.query.period) ? req.query.period : "auto";
     const cards = [];
-    for (const u of users) cards.push(await scorecard(u, period));
+    const compare = period === "m" && req.query.compare === "true";
+    const [from, to] = periodRange("m");
+    for (const u of users) {
+      const current = await scorecard(u, period);
+      if (compare) {
+        const previous = await scorecard(u, "m", addDays(from, -1));
+        current.previous = previous.score;
+        current.checklist = await autoVal("chk", { user: u, from, to });
+      }
+      cards.push(current);
+    }
     res.json({ success: true, data: { cards } });
   })
 );
@@ -319,39 +331,10 @@ router.post(
 /* ---------- Role desk summary (R.2): queue, today's planned work, sent-back notes, week targets ---------- */
 router.get(
   "/desk",
-  requirePage(["rdesk", "wdesk", "myday"], "v"),
+  requirePage("rdesk", "v"),
   h(async (req, res) => {
-    const s = await getSettings();
-    const role = isBoss(req.user) && ROLE_KEYS.includes(req.query.role) ? req.query.role : req.user.role;
-    const queue = await queueFor(role, s);
-    const today = todayIST();
-    const sentBack = queue.filter((q) => q.sendBacks?.length && q.sendBacks[q.sendBacks.length - 1].to === q.stage);
-    const unitsOf = (q) => (q.stage === "shoot" ? s.workUnits.shootPiece : q.stage === "edit" && q.format === "youtube" ? s.workUnits.editLong : 1);
-    const capacity = s.dailyCapacity?.[role] || 6;
-    const plan = [];
-    let day = today;
-    let used = 0;
-    for (const q of queue) {
-      const u = unitsOf(q);
-      if (used + u > capacity) {
-        day = new Date(new Date(`${day}T00:00:00Z`).getTime() + 86400000).toISOString().slice(0, 10);
-        used = 0;
-      }
-      used += u;
-      plan.push({ _id: q._id, title: q.title, stage: q.stageLabel, day, deadline: q.deadline, overdue: q.overdue, lane: q.lane, platform: q.platform, format: q.format });
-    }
-    const extra = {};
-    if (role === "med") {
-      extra.shoots = (await ContentItem.find({ stage: "shoot" }).sort("postDate").limit(20).lean()).map((i) => ({ _id: i._id, title: i.title, postDate: i.postDate, deadline: i.deadlines?.shoot, work: i.work?.shoot || {} }));
-      extra.consent = await Testimonial.countDocuments({ consent: "Verify" });
-    }
-    if (role === "seo") {
-      extra.keywordsToday = await Keyword.countDocuments({ addedBy: req.user._id, createdAt: { $gte: new Date(`${today}T00:00:00+05:30`) } });
-      extra.week = mondayOf(today);
-    }
-    if (role === "perf") extra.live = await Ad.countDocuments({ stage: { $in: ["Testing", "Scaling"] } });
-    const plans = await MonthlyPlan.find().sort("-month").limit(2).lean();
-    res.json({ success: true, data: { role, queue, plan, overdue: queue.filter((q) => q.overdue).length, today: plan.filter((p) => p.day === today), sentBack, capacity, extra, plans } });
+    const data = await deskSummary(req.user, req.query.role);
+    res.json({ success: true, data });
   })
 );
 

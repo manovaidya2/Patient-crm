@@ -30,6 +30,7 @@ const libraryItemSchema = new mongoose.Schema(
     contentMade: { type: Boolean, default: false },
     // research log / trend radar
     type: String,
+    deskRole: String,
     action: String,
     useBefore: String,
     // ad learning

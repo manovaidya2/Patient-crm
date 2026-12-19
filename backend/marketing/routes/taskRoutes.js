@@ -6,18 +6,34 @@ import EodReport from "../models/EodReport.js";
 import TaskAssigned from "../models/TaskAssigned.js";
 import TaskCheck from "../models/TaskCheck.js";
 import TaskTemplate from "../models/TaskTemplate.js";
+import User from "../models/User.js";
 import { audit } from "../services/auditService.js";
 import { getSettings } from "../services/settingsService.js";
 import { can } from "../services/accessService.js";
 import { AUTO_RULES, myDay, PROOF_NAME, tickTask, untickTask, verifyCheck } from "../services/taskEngine.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
-import { nowISTMinutes, todayIST } from "../utils/dates.js";
+import { nowISTMinutes, periodKey, todayIST } from "../utils/dates.js";
 
 const router = express.Router();
 const h = asyncHandler;
 
 /* ---------- My Day ---------- */
 router.get("/myday", requirePage("myday"), h(async (req, res) => res.json({ success: true, data: await myDay(req.user, req.access) })));
+
+router.get("/myday/team", requirePage("myday"), bossOnly, h(async (req, res) => {
+  const date = todayIST();
+  const [people, tasks, checks] = await Promise.all([
+    User.find({ isActive: true }).select("name role").sort("role name").lean(),
+    TaskTemplate.find({ active: true, frequency: "d" }).select("ownerRole").lean(),
+    TaskCheck.find({ periodKey: periodKey("d", date), verification: { $ne: "fail" } }).select("template user").lean(),
+  ]);
+  const done = new Set(checks.map(c => c.user + "|" + c.template));
+  const items = people.map(person => {
+    const assigned = tasks.filter(t => t.ownerRole === person.role);
+    return { ...person, total: assigned.length, done: assigned.filter(t => done.has(person._id + "|" + t._id)).length };
+  });
+  res.json({ success: true, data: { items } });
+}));
 
 router.post(
   "/check/:templateId",

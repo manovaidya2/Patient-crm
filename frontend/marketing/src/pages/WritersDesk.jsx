@@ -29,15 +29,16 @@ function Studio({ id, onClose, onChanged }) {
   const [rules, setRules] = useState([])
   const [ticks, setTicks] = useState([])
   const [note, setNote] = useState('')
-  const load = async () => {
-    const d = await api.get(`/studio/${id}`)
-    setP(d.item)
-    setChecks(d.humanChecks)
-  }
   useEffect(() => {
-    load().catch((e) => setErr(e.message))
-    api.get('/work/playbook?step=script').then((d) => setRules(d.items.filter((r) => r.status === 'approved' && r.active))).catch(() => null)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    let active = true
+    api.get(`/studio/${id}`).then(d => {
+      if (!active) return
+      setP(d.item)
+      setChecks(d.humanChecks)
+      setRules(d.rules || [])
+      setTicks([])
+    }).catch(e => { if (active) setErr(e.message) })
+    return () => { active = false }
   }, [id])
   if (!p) return <Drawer title="Studio" onClose={onClose}>{err ? <div className="note bad">{err}</div> : 'Loading…'}</Drawer>
   const author = String(p.author?._id || p.author) === String(user._id)
@@ -62,6 +63,7 @@ function Studio({ id, onClose, onChanged }) {
     try {
       const r = await api.post(`/studio/${id}/step`, { to })
       setP({ ...r.item, author: p.author })
+      if (to === 8) setRules((await api.get(`/studio/${id}`)).rules || [])
     } catch (e) {
       toast(e.message)
     }

@@ -100,7 +100,7 @@ function Shell() {
   if (!allowed) return <Loading />
   const [title, Page] = PAGES[page]
   return (
-    <Layout page={page} title={page === 'rdesk' ? session.deskName : title} embedded={embedded}>
+    <Layout page={page} title={title} embedded={embedded}>
       <Page key={`${session.user.role}:${page}`} />
     </Layout>
   )

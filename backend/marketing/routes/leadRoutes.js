@@ -10,6 +10,8 @@ import { audit } from "../services/auditService.js";
 import { channelStats, leadConsistency, summarizeChannelRows } from "../services/kpiService.js";
 import { queueFor, STEP_LABEL } from "../services/pipelineService.js";
 import { getSettings } from "../services/settingsService.js";
+import { ownerOperations } from "../services/ownerDashboardService.js";
+import { canAny } from "../services/accessService.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { crudRouter } from "../utils/crudRouter.js";
 import { addDays, nextMonth, todayIST } from "../utils/dates.js";
@@ -20,6 +22,11 @@ const FIELDS = ["spend", "leads", "qualified", "fake", "appointments", "patients
 const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ""));
 
 /* ---------- Owner / Head dashboard (spec §9 summary) ---------- */
+router.get("/dashboard/operations", requirePage("owner", "v"), h(async (req, res) => {
+  const showCalendar = canAny(req.access, ["cplan", "cprod", "rdesk", "wdesk"]);
+  res.json({ success: true, data: await ownerOperations(showCalendar) });
+}));
+
 router.get(
   "/dashboard",
   requirePage("owner", "v"),
@@ -68,7 +75,13 @@ router.get(
     res.json({
       success: true,
       data: {
-        targets: { qualPerDay: settings.targetQualPerDay, cpql: settings.targetCpql, readyPct: settings.readyTargetPct },
+        targets: {
+          qualPerDay: settings.targetQualPerDay, cpql: settings.targetCpql, readyPct: settings.readyTargetPct,
+          goal: settings.finalQualPerDay || settings.targetQualPerDay, metaCap: settings.metaShareCap,
+          mix: settings.channelMix,
+        },
+        latest: d30.days.at(-1) || null,
+        range: d30.days.filter(day => day.date >= previousWeekStart).map(day => day.qualified),
         yesterday: { date: yest, ...dY.totals },
         last7: d7.totals,
         prev7: p7.totals,

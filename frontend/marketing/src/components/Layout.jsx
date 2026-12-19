@@ -1,7 +1,14 @@
 import { useState } from 'react'
 import { api } from '../api/client.js'
 import { useAuth } from '../context/AuthContext.jsx'
-import { fmtDT, go, Pill, useApi } from './ui.jsx'
+import { fmtDT, go, useApi } from './ui.jsx'
+
+const subtitles = {
+  owner: 'Everything in marketing, on one page',
+  pplay: 'What works on each platform, the weekly research log, and the checklist every role follows',
+  rdesk: "Only your work: today's plan, your queue, files, research and how you do each step",
+  myday: 'Tasks, checklists and reports for each role',
+}
 
 function Alerts() {
   const { can } = useAuth()
@@ -46,7 +53,7 @@ function Alerts() {
 }
 
 export default function Layout({ page, title, children, embedded = false }) {
-  const { session, logout } = useAuth()
+  const { session, logout, can } = useAuth()
   const [menu, setMenu] = useState(false)
   const switchRole = (event) => {
     const role = event.target.value
@@ -76,7 +83,7 @@ export default function Layout({ page, title, children, embedded = false }) {
                   setMenu(false)
                 }}
               >
-                {key === 'rdesk' ? session.deskName : label}
+                  {label}
               </button>
             ))}
           </div>
@@ -95,7 +102,10 @@ export default function Layout({ page, title, children, embedded = false }) {
           {!embedded && <button className="btn sm menu" onClick={() => setMenu(true)} aria-label="Open menu">
             ☰
           </button>}
-          <h1>{title}</h1>
+          {subtitles[page] ? <div>
+            <h1>{title}</h1>
+            <div className="sub">{subtitles[page]} · Your access: {can(page, 'a') ? 'Approve' : can(page, 'e') ? 'Full edit' : 'View only'}</div>
+          </div> : <h1>{title}</h1>}
           <div className="sp" />
           <label className="role-switch">
             <span>View as</span>

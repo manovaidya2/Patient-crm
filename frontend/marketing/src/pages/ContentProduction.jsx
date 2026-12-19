@@ -19,7 +19,7 @@ export default function ContentProduction() {
   const { user, can } = useAuth()
   const { params } = useRoute()
   const boss = ['owner', 'head'].includes(user.role)
-  const [tab, setTab] = useState('queue')
+  const [tab, setTab] = useState(params.tab === 'cal' ? 'cal' : 'queue')
   const [fast, setFast] = useState(false)
   const month = todayIST().slice(0, 7)
   const queue = useApi(`/content/queue${boss ? '?all=true' : ''}`)

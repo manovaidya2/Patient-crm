@@ -2,83 +2,209 @@ import { useState } from 'react'
 import { api } from '../api/client.js'
 import ContentItemDrawer from '../components/ContentItemDrawer.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
-import { act, Card, fmtD, FormModal, go, Kpi, PageState, Pill, PLATFORM_LABEL, Table, useApi, useRoute } from '../components/ui.jsx'
-import { queueCols } from './ContentProduction.jsx'
+import { addDays, Bar, Card, fmtD, FORMAT_LABEL, FormModal, go, Kpi, PageState, pct, Pill, PLATFORM_LABEL, ROLE_LABEL, Table, Tabs, toast, useApi, useRoute } from '../components/ui.jsx'
+import { guides } from './deskGuides.js'
+import { stages } from './playbookReference.js'
+import './DailyWork.css'
 
-const HOWTO = {
-  perf: ['Ad Engine → Daily Monitor: yesterday’s numbers and the verdict on every live ad.', 'Pause or fix anything over 2× the target cost for 3 days; log the learning.', 'Sprint work due today: brief, launch with the checklist, Day-3 read.', 'Tick Meta Ads and Google Ads checklist in My Day.', 'End-of-day report by 19:30.'],
-  seo: ['Search Console check; 3 new keywords; review 1 page.', 'Keyword cards for every piece waiting at Keywords.', 'Two Google Business actions; two outreach messages.', 'Friday: weekly SEO report.'],
-  social: ['Schedule and post pieces in your queue; add the live link on posting day.', 'Reply to every comment in the first hour.', 'Add 7-day results for pieces posted a week ago.', 'End-of-day report by 19:30.'],
-  video: ['Shoot cards and raw links for pieces at Shoot.', 'Make video / design / edit cards with final links.', 'Book the weekly shoot batch with the doctor.', 'Research: 3 editing styles, 2 hooks; add 1 idea.'],
-  editor: ['Edit cards: final file, duration, versions, captions.', 'Thumbnails A and B for YouTube long videos.'],
-  med: ['Approvals: scripts, ad copy and articles marked for doctor review.', 'Confirm shoot time and read the shoot brief.', 'Verify testimonial consent after seeing the signed form.', 'Add 3 topics parents asked in consultations (weekly).'],
+const dateIST = time => new Date(new Date(time).getTime() + 330 * 60000).toISOString().slice(0,10)
+const total = rows => rows.reduce((n, r) => n + r.units, 0)
+const isLink = url => /^https?:\/\//i.test(url)
+const researchFields = [
+  { k: 'type', l: 'Type', t: 'sel', req: true, o: ['platform change', 'trend', 'competitor', 'audience', 'keyword', 'editing style', 'thumbnail', 'hook'] },
+  { k: 'platform', l: 'Platform', t: 'sel', o: Object.entries(PLATFORM_LABEL) },
+  { k: 'text', l: 'Finding', t: 'area' }, { k: 'link', l: 'Link', t: 'url' },
+  { k: 'why', l: 'How we can use it', t: 'area' }, { k: 'action', l: 'Action' },
+]
+const ideaFields = [
+  { k: 'text', l: 'Idea', t: 'area' }, { k: 'format', l: 'Best format' }, { k: 'pillar', l: 'Pillar' },
+  { k: 'source', l: 'Source', t: 'sel', o: ['owner', 'doctor', 'sales calls', 'parents', 'competitor', 'trend', 'comments', 'team'] },
+  ...['impact','confidence','ease'].map(k => ({ k, l: k + ' (1–10)', t: 'number' })),
+]
+
+function WorkRows({ rows, open, date }) {
+  return <div className="stack">{rows.map(r => <div className={'sev ' + (r.overdue ? 'bad' : 'info')} key={r._id}>
+    <div className="work-main">
+      <b>{r.lane === 'fast' ? '⚡ ' : r.lane === 'ad' ? 'Ad · ' : ''}{r.title || 'Untitled piece'}</b>
+      <span className="sm">{r.stage} · {PLATFORM_LABEL[r.platform]} {r.format === 'youtube' ? 'Long video' : FORMAT_LABEL[r.format] || r.format} · planned {r.day === date ? 'today' : fmtD(r.day)} · due <strong>{fmtD(r.deadline)}{r.overdue && ' (overdue)'}</strong> · posts {fmtD(r.postDate)}</span>
+      {r.reason && <p className="sm"><strong>Sent back</strong> · {r.reason}</p>}
+    </div>
+    {!!r.required && <span className="sm" title="Required checklist">☑ {r.checked}/{r.required}</span>}
+    <button className="btn sm pri" onClick={() => open(r)}>Open work card</button>
+  </div>)}</div>
+}
+
+function Calendar({ data, open }) {
+  const [month, setMonth] = useState(data.date.slice(0,7))
+  const [year, m] = month.split('-').map(Number)
+  const shift = delta => setMonth(new Date(Date.UTC(year, m - 1 + delta, 1)).toISOString().slice(0,7))
+  const lead = (new Date(month + '-01').getUTCDay() + 6) % 7
+  const count = new Date(Date.UTC(year, m, 0)).getUTCDate()
+  return <Card>
+    <div className="row dw-gap">
+      <button className="btn sm" aria-label="Previous month" onClick={() => shift(-1)}>←</button>
+      <b>{new Date(month + '-01').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</b>
+      <button className="btn sm" aria-label="Next month" onClick={() => shift(1)}>→</button>
+      <Pill c="info">Planned</Pill><Pill c="bad">Planned after deadline</Pill><Pill c="good">Done</Pill><Pill c="warn">Shoot</Pill>
+    </div>
+    <div className="tw"><div className="desk-cal">
+      {['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(day => <b key={day}>{day}</b>)}
+      {Array.from({ length: count }, (_, i) => {
+        const date = month + '-' + String(i + 1).padStart(2, '0')
+        const planned = data.plan.filter(r => r.day === date)
+        const done = data.completed.filter(r => r.day === date)
+        return <div key={date} style={i === 0 ? { gridColumnStart: lead + 1 } : undefined} className={date === data.date ? 'current' : ''}>
+          <strong>{i+1}</strong> {!!planned.length && <span className="sub">{total(planned).toFixed(1)}u</span>}
+          {[...planned, ...done].map(r => <button key={r._id + r.step} onClick={() => open(r)}
+            className={done.includes(r) ? 'done' : r.day > r.deadline ? 'late' : r.step === 'shoot' ? 'shoot' : ''}>{r.stage} · {r.title || r.format}</button>)}
+        </div>
+      })}
+    </div></div>
+  </Card>
+}
+
+function Files({ data, open }) {
+  const [q, search] = useState('')
+  const rows = data.files.filter(r => (r.title + ' ' + r.type).toLowerCase().includes(q.trim().toLowerCase()))
+  return <Card title="Files" actions={<input type="search" placeholder="Search piece or file type" value={q} onChange={e => search(e.target.value)} />}>
+    <Table rows={rows} rowKey={r => r._id + r.type} empty="No matching file links." cols={[
+      { k: 'title', l: 'Piece', render: r => <button className="btn sm ghost" onClick={() => open(r)}>{r.title || r.format}</button> },
+      { k: 'postDate', l: 'Posts', render: r => fmtD(r.postDate) },
+      { k: 'link', l: 'File', render: r => isLink(r.link) ? <a href={r.link} target="_blank" rel="noreferrer">{r.type} ↗</a> : r.type },
+    ]} />
+  </Card>
+}
+
+function DeskBody({ data, reload, open, tab }) {
+  const { can, user } = useAuth()
+  const [add, setAdd] = useState('')
+  const { role, plan, today, capacity, completed, extra, library, week } = data
+  const config = guides[role]
+  const inWeek = d => d >= week && d <= addDays(week, 6)
+  const due = completed.filter(r => inWeek(r.deadline))
+  const findings = library.filter(r => r.kind === 'research')
+  const ideas = library.filter(r => r.kind === 'idea')
+  const current = findings.filter(r => inWeek(dateIST(r.createdAt)))
+  const ideaCount = ideas.filter(r => inWeek(dateIST(r.createdAt))).length
+  const target = config.res.reduce((n, [, count]) => n + count, 0)
+  const units = total(today)
+  const onTime = completed.filter(r => r.onTime).length
+  const shoots = extra.shoots.filter(r => (r.deadline || r.postDate) <= addDays(data.date, 6))
+  const actions = can('rdesk','e') && <><button className="btn sm" onClick={() => setAdd('research')}>＋ Finding</button><button className="btn sm" onClick={() => setAdd('idea')}>＋ Idea</button></>
+  const links = <div className="row dw-links">
+    {can('myday') && <button className="btn sm" onClick={() => go('myday')}>My Day</button>}
+    {can('pplay') && <button className="btn sm" onClick={() => go('pplay')}>Platform Playbook</button>}
+    {can('approve') && <button className="btn sm" onClick={() => go('approve')}>Approvals</button>}
+    {role === 'perf' && can('adeng') && <button className="btn sm" onClick={() => go('adeng')}>Ad Engine ({extra.live} live)</button>}
+    {role === 'seo' && can('seo') && <button className="btn sm" onClick={() => go('seo')}>SEO Command ({extra.keywordsToday}/3 keywords today)</button>}
+    {role === 'med' && can('trust') && <button className="btn sm" onClick={() => go('trust')}>Consent ({extra.consent})</button>}
+  </div>
+  return <>
+    {role === 'editor' && !extra.editorSeparate && <div className="note info dw-gap">Edit steps currently go to Video & Creative. The Marketing Owner can change the separate editor setting in Content pipeline.</div>}
+    {tab === 'today' && <>
+      <div className="grid g4">
+        <Kpi label="Planned for today" value={today.length} sub={'About ' + units.toFixed(1) + ' of ' + capacity + ' work units'} tone={units <= capacity ? ['Fits','good'] : ['Over capacity','warn']} />
+        <Kpi label="Overdue" value={data.overdue} sub="Do these first" tone={data.overdue ? ['Act','bad'] : ['Clear','good']} />
+        <Kpi label="This week" value={due.length + ' / ' + (due.length + plan.filter(r => inWeek(r.deadline)).length)} sub="Steps due this week, done" />
+        <Kpi label="Research this week" value={current.length + (target ? ' / ' + target : '')} sub="Findings logged" />
+      </div>
+      <div className="grid g2">
+        <Card title="Today's work" actions={<span className="sub">Planned by deadline and your daily capacity</span>}>
+          <WorkRows rows={today} open={open} date={data.date} />
+          {!today.length && <p className="mut">Nothing planned for today.</p>}
+          {data.plans.length > 0 && <p className="sub dw-links">Monthly plans · {data.plans.map(p => <Pill key={p.month}>{p.month} · {p.status}</Pill>)}</p>}
+          {plan.length > today.length && <p className="sub dw-links">{plan.length - today.length} more steps planned for later days.</p>}
+        </Card>
+        <div className="stack">
+          {['video','med','head'].includes(role) && <Card title="Shoots this week">
+            {!shoots.length && <p className="mut">No upcoming shoots due this week.</p>}
+            {shoots.map(r => <div key={r._id} className="row dw-between sm"><span><b>{fmtD(r.deadline || r.postDate)}</b> · {r.title || 'Untitled'}</span><button className="btn sm" onClick={() => open(r)}>Shoot brief</button></div>)}
+          </Card>}
+          <Card title="Research and ideas this week" actions={actions}>
+            <div className="stack">{config.res.map(([type, n]) => {
+              const count = current.filter(r => r.type?.toLowerCase() === type.toLowerCase()).length
+              return <div key={type}><div className="row dw-between sm"><span>{type}</span><span><b>{count}</b> / {n}</span></div><Bar p={100 * count/n} /></div>
+            })}
+            <div className="row dw-between sm"><span>Ideas added (this week)</span><span><b>{ideaCount}</b> / {config.ideas}</span></div></div>
+          </Card>
+          <Card title="Your day">{config.day.map(([time, text]) => <div className="sm dw-schedule" key={time}><b>{time}</b> · {text}</div>)}{links}</Card>
+        </div>
+      </div>
+    </>}
+    {tab === 'queue' && <div className="stack">
+      {!plan.length && <Card><p className="mut">Your queue is clear.</p></Card>}
+      {[...new Set(plan.map(r => r.step))].map(key => {
+        const rows = plan.filter(r => r.step === key)
+        return <Card key={key} title={rows[0].stage} actions={<span className="sub">{rows.length} steps</span>}><WorkRows rows={rows} open={open} date={data.date} /></Card>
+      })}
+    </div>}
+    {tab === 'cal' && <Calendar data={data} open={open} />}
+    {tab === 'files' && <Files data={data} open={open} />}
+    {tab === 'research' && <>
+      <div className="row dw-gap">{actions}{links}</div>
+      <div className="grid g2">{[['My findings', findings], ['My ideas', ideas]].map(([label, rows]) =>
+        <Card title={label} key={label} actions={<span className="sub">{rows.filter(r => inWeek(dateIST(r.createdAt))).length} this week</span>}>
+          {!rows.length && <p className="mut">Nothing logged yet.</p>}
+          {rows.map(r => <div key={r._id} className="dw-entry">
+            <div className="sub">{r.type || r.format || r.kind} · {PLATFORM_LABEL[r.platform] || r.platform} · {fmtD(dateIST(r.createdAt))}</div>
+            <b>{r.text}</b> {isLink(r.link) && <a href={r.link} target="_blank" rel="noreferrer">Source ↗</a>}
+            <p className="sm">{r.why} {r.action}</p>
+          </div>)}
+        </Card>)}</div>
+    </>}
+    {tab === 'sop' && <div className="grid g2">
+      <Card title="How you work">{config.steps.map(([label, text], i) => <div className="dw-entry" key={label}><b>{i+1}. {label}</b><p className="sm mut">{text}</p></div>)}</Card>
+      <Card title="Deadlines (SLA)"><Table rows={Object.entries(data.deadlines).filter(([step]) => stages[step]?.[1] === role || plan.some(r => r.step === step)).map(([step, days]) => ({ step: stages[step]?.[0] || step, days }))} cols={[
+        { k: 'step', l: 'Step' }, { k: 'days', l: 'Days before posting' },
+      ]} empty="No production deadlines." />{links}</Card>
+    </div>}
+    {tab === 'perf' && <>
+      <div className="grid g4">
+        <Kpi label="Steps done (30 days)" value={completed.length} />
+        <Kpi label="On time" value={pct(completed.length ? 100 * onTime / completed.length : null)} sub="Target 90%" />
+        <Kpi label="Sent back (30 days)" value={data.returns} />
+        <Kpi label="Open steps" value={plan.length} sub={data.overdue + ' overdue'} />
+      </div>
+      <Card title="Completed work" actions={can('score') && <button className="btn sm" onClick={() => go('score')}>Open scorecards</button>}>
+        <Table rows={[...completed].sort((a,b) => b.day.localeCompare(a.day))} rowKey={r => r._id + r.step} onRow={open} cols={[
+          { k: 'day', l: 'Done', render: r => fmtD(r.day) }, { k: 'title', l: 'Piece' }, { k: 'stage', l: 'Step' },
+          { k: 'deadline', l: 'Due', render: r => fmtD(r.deadline) }, { k: 'onTime', l: 'Result', render: r => <Pill c={r.onTime ? 'good' : 'warn'}>{r.onTime ? 'On time' : 'Late'}</Pill> },
+        ]} />
+      </Card>
+    </>}
+    {add && <FormModal title={add === 'idea' ? 'Add an idea' : 'Research finding'} onClose={() => setAdd('')}
+      fields={add === 'idea' ? ideaFields : researchFields}
+      initial={add === 'idea' ? { source: role === 'med' ? 'doctor' : 'team', impact: 5, confidence: 5, ease: 5 } : { type: config.res[0]?.[0].toLowerCase() || 'trend' }}
+      onSubmit={async v => {
+        if (!v.text?.trim()) throw new Error('Enter a finding or idea.')
+        await api.post('/work/library/' + add, { ...v, deskRole: user.role === role ? undefined : role })
+        await reload()
+        toast(add === 'idea' ? 'Idea added' : 'Finding logged')
+      }} />}
+  </>
 }
 
 export default function MyDesk() {
   const { user, can } = useAuth()
   const { params } = useRoute()
-  const { data, loading, error, reload } = useApi('/work/desk')
-  const [add, setAdd] = useState(null)
-  return (
-    <PageState loading={loading} error={error}>
-      {data && (
-        <>
-          <div className="grid g4">
-            <Kpi label="Overdue" value={data.overdue} tone={data.overdue ? ['Fix first', 'bad'] : ['On track', 'good']} />
-            <Kpi label="Planned for today" value={data.today.length} sub={`Capacity ${data.capacity} work units / day`} />
-            <Kpi label="Sent back to me" value={data.sentBack.length} tone={data.sentBack.length ? ['Read the notes', 'warn'] : null} />
-            <Kpi label="In my queue" value={data.queue.length} />
-          </div>
-          {data.sentBack.length > 0 && (
-            <div className="stack" style={{ marginBottom: 14 }}>
-              {data.sentBack.map((s) => <div key={s._id} className="sev bad" style={{ cursor: 'pointer' }} onClick={() => go('rdesk', { item: s._id })}><div><b>{s.title}</b>{s.sendBacks[s.sendBacks.length - 1].reason}</div></div>)}
-            </div>
-          )}
-          <div className="grid g21">
-            <div className="stack">
-              <Card title="My queue" sub="Fast lane first, then by deadline. Open a piece to fill its work card.">
-                <Table rows={data.queue} cols={queueCols} onRow={(r) => go('rdesk', { item: r._id })} empty="Nothing waiting for you." />
-              </Card>
-              <Card title="Day plan" sub="Steps placed on days using your daily capacity">
-                <Table rows={data.plan} cols={[{ k: 'day', l: 'Day', render: (r) => fmtD(r.day) }, { k: 'title', l: 'Piece', render: (r) => `${r.lane === 'fast' ? '⚡ ' : ''}${r.title || '(no topic)'}` }, { k: 'stage', l: 'Step' }, { k: 'platform', l: 'Where', render: (r) => PLATFORM_LABEL[r.platform] }, { k: 'deadline', l: 'Due', render: (r) => <span style={{ color: r.overdue ? 'var(--bad)' : undefined }}>{fmtD(r.deadline)}</span> }]} />
-              </Card>
-              {user.role === 'med' && (
-                <Card title="Shoots this week" sub="Confirm the time and read the doctor brief">
-                  <Table rows={data.extra.shoots} cols={[{ k: 'title', l: 'Piece' }, { k: 'deadline', l: 'Shoot by', render: (r) => fmtD(r.deadline) }, { k: 'lines', l: "Doctor's lines", render: (r) => r.work?.lines || <i className="mut">not written yet</i> }]} empty="No shoots waiting." />
-                </Card>
-              )}
-            </div>
-            <div className="stack">
-              <Card title="How to work today">
-                <ol className="sm" style={{ margin: 0, paddingLeft: 18 }}>{(HOWTO[user.role] || ['Work your queue from the top.', 'Tick your checklist in My Day.', 'End-of-day report by 19:30.']).map((h) => <li key={h} style={{ margin: '4px 0' }}>{h}</li>)}</ol>
-                <div className="row" style={{ marginTop: 10 }}>
-                  {can('myday') && <button className="btn sm" onClick={() => go('myday')}>My Day</button>}
-                  {can('approve') && <button className="btn sm" onClick={() => go('approve')}>Approvals</button>}
-                  {user.role === 'perf' && can('adeng') && <button className="btn sm" onClick={() => go('adeng')}>Ad Engine ({data.extra.live} live)</button>}
-                  {user.role === 'seo' && can('seo') && <button className="btn sm" onClick={() => go('seo')}>SEO Command ({data.extra.keywordsToday}/3 keywords today)</button>}
-                  {user.role === 'med' && can('trust') && <button className="btn sm" onClick={() => go('trust')}>Consent ({data.extra.consent})</button>}
-                </div>
-              </Card>
-              {can('rdesk', 'e') && <Card title="Research & ideas" sub="15 minutes a day, counted weekly">
-                <div className="row">
-                  <button className="btn sm pri" onClick={() => setAdd('idea')}>Add idea</button>
-                  <button className="btn sm" onClick={() => setAdd('research')}>Add research finding</button>
-                </div>
-              </Card>}
-            </div>
-          </div>
-          {params.item && <ContentItemDrawer id={params.item} onClose={() => go('rdesk')} onChanged={reload} />}
-          {add === 'idea' && can('rdesk', 'e') && (
-            <FormModal title="Add an idea" initial={{ source: user.role === 'med' ? 'doctor' : 'team', impact: 5, confidence: 5, ease: 5 }} onClose={() => setAdd(null)} onSubmit={(v) => act(() => api.post('/work/library/idea', v), 'Idea added')}
-              fields={[{ k: 'text', l: 'Idea', t: 'area' }, { k: 'format', l: 'Best format' }, { k: 'pillar', l: 'Pillar' }, { k: 'source', l: 'Source', t: 'sel', o: ['owner', 'doctor', 'sales calls', 'parents', 'competitor', 'trend', 'comments', 'team'] }, { k: 'impact', l: 'Impact 1-10', t: 'number' }, { k: 'confidence', l: 'Confidence 1-10', t: 'number' }, { k: 'ease', l: 'Ease 1-10', t: 'number' }]} />
-          )}
-          {add === 'research' && can('rdesk', 'e') && (
-            <FormModal title="Research finding" initial={{ type: 'trend' }} onClose={() => setAdd(null)} onSubmit={(v) => act(() => api.post('/work/library/research', v), 'Finding logged')}
-              fields={[{ k: 'type', l: 'Type', t: 'sel', o: ['platform change', 'trend', 'competitor', 'audience', 'keyword', 'editing style', 'thumbnail', 'hook'] }, { k: 'platform', l: 'Platform' }, { k: 'text', l: 'Finding', t: 'area' }, { k: 'link', l: 'Link', t: 'url' }, { k: 'why', l: 'How we can use it', t: 'area' }, { k: 'action', l: 'Action' }]} />
-          )}
-          {data.plans?.length > 0 && <p className="sub">Monthly plans: {data.plans.map((p) => <Pill key={p.month} c={p.status === 'Approved' ? 'good' : 'warn'}>{p.month}: {p.status}</Pill>)}</p>}
-        </>
-      )}
-    </PageState>
-  )
+  const boss = ['owner','head'].includes(user.role)
+  const role = boss ? (Object.hasOwn(guides, params.role) ? params.role : user.role === 'head' ? 'head' : 'video') : user.role
+  const { data, loading, error, reload } = useApi(guides[role] ? '/work/desk?role=' + role : null)
+  const tabs = [['today','Today'], ['queue','My queue (' + (data?.plan.length || 0) + ')'], ['cal','Work calendar'], ['files','Files'], ['research','Research & ideas'], ['sop','How I work'], ['perf','My performance']]
+  const tab = tabs.find(([key]) => key === params.tab)?.[0] || 'today'
+  const navigate = (key, item) => go('rdesk', { role, tab: key, ...(item && { item }) })
+  return <div className="dw">
+    {boss && <div className="row dw-roles dw-gap"><span className="sub">View desk:</span>
+      {Object.keys(guides).map(key => <button key={key} className={'btn sm' + (role === key ? ' pri' : '')} onClick={() => go('rdesk', { role: key })}>{ROLE_LABEL[key]}</button>)}
+      {can('wdesk') && <button className="btn sm" onClick={() => go('wdesk')}>Content Writer</button>}
+    </div>}
+    {!guides[role] ? <Card title="My work"><button className="btn pri" onClick={() => go(can('wdesk') ? 'wdesk' : 'myday')}>{can('wdesk') ? "Open Writer's Desk" : 'Open My Day'}</button></Card> : <>
+      <div className="hd"><h3>{guides[role].n}</h3><span className="sub">{ROLE_LABEL[role]}</span></div>
+      <Tabs tabs={tabs} value={tab} onChange={key => navigate(key)} />
+      <PageState loading={loading} error={error}>
+        {data && <DeskBody key={role} data={data} reload={reload} tab={tab} open={r => navigate(tab, r._id)} />}
+      </PageState>
+      {params.item && <ContentItemDrawer id={params.item} onClose={() => navigate(tab)} onChanged={reload} />}
+    </>}
+  </div>
 }

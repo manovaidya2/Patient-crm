@@ -35,8 +35,11 @@ export default function Login() {
     setBusy(true)
     setErr('')
     try {
-      const s = await login(identifier, password, creating ? undefined : switchRole)
+      const s = await login(identifier, password)
       sessionStorage.removeItem('mv_switch_role')
+      if (!creating && switchRole && switchRole !== s.user.role) {
+        toast(`Signed in as ${s.user.roleName || ROLE_LABEL[s.user.role] || s.user.role} using this account's permissions.`)
+      }
       if (!creating || s.user.role !== 'owner' || !['e', 'a'].includes(s.access.access)) {
         go(s.landing)
         if (creating) toast('Creating a role login requires edit access to Roles & Access.')

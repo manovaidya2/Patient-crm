@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { api } from '../api/client.js'
 import { useAuth } from '../context/AuthContext.jsx'
-import { act, Bar, Card, FormModal, num, PageState, Pill, ROLE_LABEL, Ring, Table, Tabs, useApi } from '../components/ui.jsx'
+import { act, Bar, Card, FormModal, num, PageState, Pill, ROLE_LABEL, Ring, Table, Tabs, useApi, useRoute, go } from '../components/ui.jsx'
 
 const BAND = { good: 'var(--good)', warn: 'var(--warn)', bad: 'var(--bad)', none: 'var(--ink3)' }
 
@@ -31,6 +31,7 @@ export default function Scorecards() {
   const { user, can } = useAuth()
   const boss = ['owner', 'head'].includes(user.role)
   const [tab, setTab] = useState(boss ? 'team' : 'me')
+  const { params } = useRoute()
   const me = useApi(tab === 'me' ? '/work/scorecards/me' : null)
   const team = useApi(tab === 'team' ? '/work/scorecards/team' : null)
   const [manual, setManual] = useState(null)
@@ -39,7 +40,8 @@ export default function Scorecards() {
       <p className="sub" style={{ marginBottom: 10 }}>Scores are always calculated from the data, never typed. A missing value shows “No data” and is left out of the average.</p>
       {boss && <Tabs value={tab} onChange={setTab} tabs={[['team', 'Team'], ['me', 'Mine']]} />}
       {tab === 'me' && <PageState loading={me.loading} error={me.error}>{me.data && (me.data.kpis.length ? <ScoreCard card={me.data} /> : <Card><div className="empty">No KRAs or KPIs are defined for your role.</div></Card>)}</PageState>}
-      {tab === 'team' && <PageState loading={team.loading} error={team.error}><div className="grid g2">{team.data?.cards.map((c) => <ScoreCard key={c.user._id} card={c} onManual={can('score', 'e') ? (card, k) => setManual({ card, k }) : undefined} />)}</div></PageState>}
+      {tab === 'team' && params.person && <button className="btn sm" onClick={() => go('score')}>Show full team</button>}
+      {tab === 'team' && <PageState loading={team.loading} error={team.error}><div className="grid g2">{team.data?.cards.filter(c => !params.person || params.person === c.user._id).map((c) => <ScoreCard key={c.user._id} card={c} onManual={can('score', 'e') ? (card, k) => setManual({ card, k }) : undefined} />)}</div></PageState>}
       {manual && can('score', 'e') && (
         <FormModal title={`${manual.card.user.name}: ${manual.k.name}`} initial={{ value: manual.k.actual ?? '' }} onClose={() => setManual(null)} note={`Period starting ${manual.k.from}. Replace with the automatic source when it exists.`}
           onSubmit={async (v) => { await act(() => api.post('/work/scorecards/manual', { userId: manual.card.user._id, kpi: manual.k.name, value: v.value, note: v.note }), 'Saved'); team.reload() }}

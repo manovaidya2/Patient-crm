@@ -4,7 +4,10 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
+    "build:marketing": "npm --prefix marketing run build",
+    "predev": "npm run build:marketing",
     "dev": "vite",
+    "prebuild": "npm run build:marketing",
     "build": "vite build",
     "preview": "vite preview"
   },

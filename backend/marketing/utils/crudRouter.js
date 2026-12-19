@@ -67,6 +67,7 @@ export const crudRouter = (Model, opts) => {
     "/:id",
     requirePage(editPage, editLevel),
     asyncHandler(async (req, res) => {
+      if (opts.canDelete && !opts.canDelete(req)) return res.status(403).json({ success: false, message: "You cannot delete this record." });
       const item = await Model.findByIdAndDelete(req.params.id);
       if (!item) return res.status(404).json({ success: false, message: "Record not found." });
       await audit(req, "delete", entity, { before: item });

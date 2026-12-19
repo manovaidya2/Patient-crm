@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import CrudList from '../components/CrudList.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
-import { Pill, PLATFORM_LABEL, ROLE_LABEL, Tabs } from '../components/ui.jsx'
+import { Pill, PLATFORM_LABEL, ROLE_LABEL, Tabs, useRoute } from '../components/ui.jsx'
 
 const FREQ = { d: 'Daily', w: 'Weekly', m: 'Monthly' }
 const PROOF = [['tick', 'Tick only'], ['number', 'Number'], ['link', 'Link'], ['note', 'Short note'], ['keywords', 'Keywords or list']]
@@ -9,7 +9,8 @@ const PROOF = [['tick', 'Tick only'], ['number', 'Number'], ['link', 'Link'], ['
 export default function PlatformsHub() {
   const { user, can } = useAuth()
   const boss = ['owner', 'head'].includes(user.role)
-  const [tab, setTab] = useState('ig')
+  const { params } = useRoute()
+  const [tab, setTab] = useState(Object.hasOwn(PLATFORM_LABEL, params.platform) ? params.platform : 'ig')
   const platform = tab === 'recurring' ? null : tab
   return (
     <>
