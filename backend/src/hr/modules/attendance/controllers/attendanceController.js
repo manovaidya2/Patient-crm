@@ -91,7 +91,7 @@ const grantLeave = async (req, leave, { person, settings, replacing = null, time
     if (existing) doc.history.push({ at: new Date(), byName: existing.byName, code: existing.code, inTime: existing.inTime, outTime: existing.outTime, note: existing.note });
     Object.assign(doc, { code, half: leave.halfDay, source: 'leave', leave: leave._id, byName: req.user.name || '', note: `${leave.type} leave`, shortLeave: 0, chargedTo: '', regularised: { byName: '', at: null, reason: '', from: '' } });
     // A half-day leave: the other half is worked, so its times stay and the hours are worked out (the code stays).
-    if (leave.halfDay && times?.inTime) Object.assign(doc, { inTime: times.inTime, outTime: times.outTime || '', lunchOut: times.lunchOut || '', lunchIn: times.lunchIn || '' });
+    if (leave.halfDay && times?.inTime) Object.assign(doc, { inTime: times.inTime, outTime: times.outTime || '', lunchOut: times.lunchOut || '', lunchIn: times.lunchIn || '', teaOut: times.teaOut || '', teaIn: times.teaIn || '' });
     if (leave.halfDay && doc.inTime) await S.applyDayRules(doc, { person, settings });
     await doc.save();
   }
@@ -121,9 +121,9 @@ const markLeaveDay = async (req, res, { profile, person, settings, date, leaveTy
   // The same leave again: nothing new is made; on a half day the hours worked are saved.
   if (replacing && replacing.status === 'Approved' && replacing.type === type.code && Boolean(replacing.halfDay) === halfDay) {
     const doc = halfDay ? await HrAttendance.findOne({ employee: profile._id, date }) : null;
-    if (doc && ['inTime', 'outTime', 'lunchOut', 'lunchIn'].some((key) => (doc[key] || '') !== (times[key] || ''))) {
+    if (doc && ['inTime', 'outTime', 'lunchOut', 'lunchIn', 'teaOut', 'teaIn'].some((key) => (doc[key] || '') !== (times[key] || ''))) {
       doc.history.push({ at: new Date(), byName: doc.byName, code: doc.code, inTime: doc.inTime, outTime: doc.outTime, note: doc.note });
-      Object.assign(doc, { inTime: times.inTime || '', outTime: times.outTime || '', lunchOut: times.lunchOut || '', lunchIn: times.lunchIn || '', byName: req.user.name || '' });
+      Object.assign(doc, { inTime: times.inTime || '', outTime: times.outTime || '', lunchOut: times.lunchOut || '', lunchIn: times.lunchIn || '', teaOut: times.teaOut || '', teaIn: times.teaIn || '', byName: req.user.name || '' });
       await S.applyDayRules(doc, { person, settings });
       await doc.save();
     }
@@ -142,7 +142,7 @@ const markLeaveDay = async (req, res, { profile, person, settings, date, leaveTy
 };
 
 // Writes one person's mark for a day (or clears it). Returns { mark } or { error, status }.
-const writeMark = async ({ req, profile, date, code, inTime, outTime, note, settings, person, lunchOut = '', lunchIn = '', regularise = '' }) => {
+const writeMark = async ({ req, profile, date, code, inTime, outTime, note, settings, person, lunchOut = '', lunchIn = '', teaOut = '', teaIn = '', regularise = '' }) => {
   const existing = await HrAttendance.findOne({ employee: profile._id, date });
   if (existing?.leave) {
     const leave = await HrLeave.findById(existing.leave);
@@ -158,9 +158,9 @@ const writeMark = async ({ req, profile, date, code, inTime, outTime, note, sett
   }
   const entry = { at: new Date(), byName: req.user.name || '', code, inTime, outTime, note };
   const doc = existing || new HrAttendance({ employee: profile._id, date });
-  if (existing) doc.history.push({ at: new Date(), byName: existing.byName, code: existing.code, inTime: existing.inTime, outTime: existing.outTime, note: `${existing.note || ''}${existing.lunchOut ? ` lunch ${existing.lunchOut}-${existing.lunchIn || ''}` : ''}`.trim() });
+  if (existing) doc.history.push({ at: new Date(), byName: existing.byName, code: existing.code, inTime: existing.inTime, outTime: existing.outTime, note: `${existing.note || ''}${existing.lunchOut ? ` lunch ${existing.lunchOut}-${existing.lunchIn || ''}` : ''}${existing.teaOut ? ` tea ${existing.teaOut}-${existing.teaIn || ''}` : ''}`.trim() });
   const was = existing?.code || '';
-  Object.assign(doc, { code: code || 'P', half: false, inTime, outTime, lunchOut, lunchIn, note, byName: entry.byName, source: existing?.source === 'self' ? 'self' : 'hr' });
+  Object.assign(doc, { code: code || 'P', half: false, inTime, outTime, lunchOut, lunchIn, teaOut, teaIn, note, byName: entry.byName, source: existing?.source === 'self' ? 'self' : 'hr' });
   // HR decides the day by hand, against the rules, with the reason (regularise); else the rules decide from the times.
   doc.regularised = regularise ? { byName: entry.byName, at: new Date(), reason: regularise, from: was } : { byName: '', at: null, reason: '', from: '' };
   await S.applyDayRules(doc, { person, settings });
@@ -189,6 +189,17 @@ const markDay = asyncHandler(async (req, res) => {
   if (lunchOut && input.minutesOf(lunchOut) <= input.minutesOf(inTime)) return fail(res, 400, 'Lunch starts after the day starts');
   if (lunchOut && lunchIn && input.minutesOf(lunchIn) <= input.minutesOf(lunchOut)) return fail(res, 400, 'Lunch ends after it starts');
   if (outTime && (lunchIn || lunchOut) && input.minutesOf(outTime) < input.minutesOf(lunchIn || lunchOut)) return fail(res, 400, 'The day ends after the lunch');
+  // The tea break (one a day): after the start and, when there is a lunch, after the lunch is over.
+  const teaOut = input.time(req.body?.teaOut);
+  const teaIn = input.time(req.body?.teaIn);
+  if (teaOut === undefined || teaIn === undefined) return fail(res, 400, 'Enter tea break times as HH:MM');
+  if (teaOut && !inTime) return fail(res, 400, 'Enter the start time before the tea break');
+  if (teaIn && !teaOut) return fail(res, 400, 'Enter when the tea break started too');
+  if (teaOut && input.minutesOf(teaOut) <= input.minutesOf(inTime)) return fail(res, 400, 'The tea break starts after the day starts');
+  if (teaOut && lunchOut && !lunchIn) return fail(res, 400, 'Enter when the lunch ended before the tea break');
+  if (teaOut && lunchIn && input.minutesOf(teaOut) < input.minutesOf(lunchIn)) return fail(res, 400, 'The tea break comes after the lunch');
+  if (teaOut && teaIn && input.minutesOf(teaIn) <= input.minutesOf(teaOut)) return fail(res, 400, 'The tea break ends after it starts');
+  if (outTime && (teaIn || teaOut) && input.minutesOf(outTime) < input.minutesOf(teaIn || teaOut)) return fail(res, 400, 'The day ends after the tea break');
   // Regularise: HR sets the status by hand for a day that has times (a real reason: client visit, system down ...).
   const regularise = input.text(req.body?.regularise, 300);
   let code = String(req.body?.code || '').toUpperCase();
@@ -203,7 +214,7 @@ const markDay = asyncHandler(async (req, res) => {
   if (regularise && !code) return fail(res, 400, 'Choose the status you are setting');
   if (regularise && !inTime) return fail(res, 400, 'A day without times is simply marked: no reason is needed');
   const profile = await ensureProfile(person.id, req);
-  const times = { inTime, outTime, lunchOut, lunchIn };
+  const times = { inTime, outTime, lunchOut, lunchIn, teaOut, teaIn };
   if (leaveType) return markLeaveDay(req, res, { profile, person, settings, date, leaveType, times });
   // Times typed on a half-day leave (the half that was worked) keep the leave.
   const dropLeave = req.body?.dropLeave === true;
@@ -213,7 +224,7 @@ const markDay = asyncHandler(async (req, res) => {
     if (own) return markLeaveDay(req, res, { profile, person, settings, date, leaveType: own.type, times, half: true });
   }
   if (['V', 'U'].includes(code)) return fail(res, 400, 'Choose which leave it is (casual, sick, without pay ...)');
-  const result = await writeMark({ req, profile, date, code: code || (inTime ? 'P' : ''), inTime, outTime, lunchOut, lunchIn, regularise: inTime ? regularise : '', note: input.text(req.body?.note, 300), settings, person });
+  const result = await writeMark({ req, profile, date, code: code || (inTime ? 'P' : ''), inTime, outTime, lunchOut, lunchIn, teaOut, teaIn, regularise: inTime ? regularise : '', note: input.text(req.body?.note, 300), settings, person });
   if (result.error) return fail(res, result.status, result.error);
   logActivity(req, { area: 'attendance', action: code ? 'Attendance marked' : 'Attendance cleared', text: code ? `${person.name}: ${R.CODES.includes(code) ? code : ''} on ${date}${inTime ? ` (in ${inTime}${outTime ? `, out ${outTime}` : ''})` : ''}` : `${person.name}: mark cleared on ${date}`, refType: 'employee', refId: profile._id });
   res.json({ success: true, personId: person.id, profileId: String(profile._id), mark: result.mark });
@@ -256,7 +267,7 @@ const getMonth = asyncHandler(async (req, res) => {
       if (!window || day < window.from || day > window.to) return { day, out: true };
       const mark = own.get(day);
       const autoCode = R.autoCode(day, { holidays, weeklyOff }) || (R.absentFromDay(settings) && day >= R.absentFromDay(settings) && day < today ? 'A' : '');
-      return { day, code: mark?.code || autoCode, auto: !mark, half: Boolean(mark?.half), leave: Boolean(mark?.leave), leaveType: mark?.leaveType || '', leaveName: mark?.leaveName || '', leaveLong: Boolean(mark?.leave && mark.leaveFrom !== mark.leaveTo), regularised: mark?.regularised?.reason || '', flags: mark?.flags || [], shortLeave: mark?.shortLeave || 0, ruleNote: mark?.ruleNote || '', workMinutes: mark?.workMinutes ?? null, inTime: mark?.inTime || '', outTime: mark?.outTime || '', lunchOut: mark?.lunchOut || '', lunchIn: mark?.lunchIn || '' };
+      return { day, code: mark?.code || autoCode, auto: !mark, half: Boolean(mark?.half), leave: Boolean(mark?.leave), leaveType: mark?.leaveType || '', leaveName: mark?.leaveName || '', leaveLong: Boolean(mark?.leave && mark.leaveFrom !== mark.leaveTo), regularised: mark?.regularised?.reason || '', flags: mark?.flags || [], shortLeave: mark?.shortLeave || 0, ruleNote: mark?.ruleNote || '', workMinutes: mark?.workMinutes ?? null, inTime: mark?.inTime || '', outTime: mark?.outTime || '', lunchOut: mark?.lunchOut || '', lunchIn: mark?.lunchIn || '', teaOut: mark?.teaOut || '', teaIn: mark?.teaIn || '' };
     });
     const summary = R.monthAttendance({ person: { ...p, weeklyOff }, month, marks: own, holidays, settings, today });
     return { ...brief(p), cells, summary: { counts: summary.counts, paid: summary.paid, lop: summary.lop, unmarked: summary.unmarked, lateHalf: summary.lateHalf, attPct: summary.attPct } };
@@ -265,7 +276,8 @@ const getMonth = asyncHandler(async (req, res) => {
 });
 
 // @route GET /api/hr/attendance/hours?month=YYYY-MM   The hours report: what the day clock recorded for each person
-// (days worked, hours, short leaves, half days, long lunches, days without an End) and every day's times.
+// (days worked, hours, short leaves, half days, long lunches and tea breaks, days under the full-day hours, days
+// without an End) and every day's times.
 const getHours = asyncHandler(async (req, res) => {
   const today = todayOf();
   const month = R.isMonth(req.query.month) ? req.query.month : today.slice(0, 7);
@@ -279,16 +291,17 @@ const getHours = asyncHandler(async (req, res) => {
     const timed = own.filter((m) => m.inTime);
     const ended = timed.filter((m) => m.workMinutes !== null);
     const lunches = timed.filter((m) => m.lunchMinutes !== null).map((m) => m.lunchMinutes);
+    const teas = timed.filter((m) => m.teaMinutes !== null).map((m) => m.teaMinutes);
     const avgIn = mean(timed.map((m) => input.minutesOf(m.inTime)));
     const avgOut = mean(timed.filter((m) => m.outTime).map((m) => input.minutesOf(m.outTime)));
     return {
       ...brief(p), daysWorked: timed.length, totalMinutes: ended.reduce((sum, m) => sum + m.workMinutes, 0), avgMinutes: mean(ended.map((m) => m.workMinutes)),
-      avgIn: avgIn === null ? '' : clockOf(avgIn), avgOut: avgOut === null ? '' : clockOf(avgOut), avgLunch: mean(lunches),
+      avgIn: avgIn === null ? '' : clockOf(avgIn), avgOut: avgOut === null ? '' : clockOf(avgOut), avgLunch: mean(lunches), avgTea: mean(teas),
       shortLeaves: own.filter((m) => m.code === 'L').length, halfDays: own.filter((m) => m.code === 'H').length, absents: own.filter((m) => m.code === 'A').length,
       leaveDays: own.filter((m) => ['V', 'U'].includes(m.code)).reduce((sum, m) => sum + (m.half ? 0.5 : 1), 0),
-      longLunch: own.filter((m) => m.flags.includes('long_lunch')).length, shortHours: own.filter((m) => m.flags.includes('short_hours')).length,
+      longLunch: own.filter((m) => m.flags.includes('long_lunch')).length, longTea: own.filter((m) => m.flags.includes('long_tea')).length, shortHours: own.filter((m) => m.flags.includes('short_hours')).length,
       endMissing: timed.filter((m) => !m.outTime && m.day < today).length,
-      days: own.map((m) => ({ day: m.day, code: m.code, half: m.half, leaveName: m.leaveName, inTime: m.inTime, lunchOut: m.lunchOut, lunchIn: m.lunchIn, outTime: m.outTime, workMinutes: m.workMinutes, lunchMinutes: m.lunchMinutes, flags: m.flags, source: m.source, note: m.regularised ? `Set by ${m.regularised.byName}: ${m.regularised.reason}` : m.ruleNote })),
+      days: own.map((m) => ({ day: m.day, code: m.code, half: m.half, leaveName: m.leaveName, inTime: m.inTime, lunchOut: m.lunchOut, lunchIn: m.lunchIn, teaOut: m.teaOut, teaIn: m.teaIn, outTime: m.outTime, workMinutes: m.workMinutes, lunchMinutes: m.lunchMinutes, teaMinutes: m.teaMinutes, flags: m.flags, source: m.source, note: m.regularised ? `Set by ${m.regularised.byName}: ${m.regularised.reason}` : m.ruleNote })),
     };
   });
   res.json({ success: true, month, label: R.monthLabel(month), today, rules: S.rulesOf(settings), rows });

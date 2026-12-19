@@ -29,12 +29,12 @@ test('departure: full, short leave, half day from 1:30 pm, absent before it', ()
 });
 
 test('lunch stops the working clock', () => {
-  assert.deepEqual(minutesOfDay({ inTime: '10:00', outTime: '19:00', lunchOut: '13:30', lunchIn: '14:10' }), { work: 500, lunch: 40 });
-  assert.deepEqual(minutesOfDay({ inTime: '10:00', outTime: '19:00' }), { work: 540, lunch: 0 });
+  assert.deepEqual(minutesOfDay({ inTime: '10:00', outTime: '19:00', lunchOut: '13:30', lunchIn: '14:10' }), { work: 500, lunch: 40, tea: 0 });
+  assert.deepEqual(minutesOfDay({ inTime: '10:00', outTime: '19:00' }), { work: 540, lunch: 0, tea: 0 });
   // Still at lunch at 13:50: 20 minutes of lunch so far, 210 worked.
-  assert.deepEqual(minutesOfDay({ inTime: '10:00', lunchOut: '13:30' }, '13:50'), { work: 210, lunch: 20 });
+  assert.deepEqual(minutesOfDay({ inTime: '10:00', lunchOut: '13:30' }, '13:50'), { work: 210, lunch: 20, tea: 0 });
   // Ended while at lunch: the lunch ends with the day.
-  assert.deepEqual(minutesOfDay({ inTime: '10:00', outTime: '14:00', lunchOut: '13:30' }), { work: 210, lunch: 30 });
+  assert.deepEqual(minutesOfDay({ inTime: '10:00', outTime: '14:00', lunchOut: '13:30' }), { work: 210, lunch: 30, tea: 0 });
 });
 
 test('a normal day is Present', () => {
@@ -118,4 +118,25 @@ test('state and cut-off clocks', () => {
   assert.deepEqual(cutoffs('10:00', '19:00', rules), { onTimeUntil: '10:10', shortLeaveUntil: '12:00', halfDayUntil: '14:00', halfDayLeaveFrom: '13:30', earlyShortLeaveFrom: '17:00', shiftEnd: '19:00' });
   // Own shift 09:00-18:00: the same rules move with it.
   assert.equal(cutoffs('09:00', '18:00', rules).shortLeaveUntil, '11:00');
+});
+
+// Tea break (asked 2026-12-19): one a day after the lunch; the working clock stops in it like in the lunch.
+test('tea break: taken out of the working time, flagged when longer than allowed, and a state of its own', () => {
+  const tea = { ...rules, teaMinutes: 15 };
+  const base = { inTime: '10:00', outTime: '19:00', lunchOut: '13:30', lunchIn: '14:15', shiftStart: '10:00', shiftEnd: '19:00', rules: tea };
+  assert.deepEqual(minutesOfDay({ ...base, teaOut: '16:30', teaIn: '16:45' }), { work: 480, lunch: 45, tea: 15 });
+  const full = evaluateDay({ ...base, teaOut: '16:30', teaIn: '16:45' });
+  assert.equal(full.workMinutes, 480);
+  assert.equal(full.teaMinutes, 15);
+  assert.deepEqual(full.flags, [], 'lunch 45 + tea 15 in a 9 hour shift is exactly 8 hours');
+  const long = evaluateDay({ ...base, teaOut: '16:30', teaIn: '16:55' });
+  assert.ok(long.flags.includes('long_tea'));
+  assert.ok(long.flags.includes('short_hours'), 'the extra tea minutes take the day under 8 hours');
+  assert.match(long.note, /Long tea break: 25 min \(15 allowed\)/);
+  assert.equal(evaluateDay(base).teaMinutes, null, 'no tea break taken');
+  // A day still running: on the tea break now, and ended while on it.
+  assert.equal(stateOf({ inTime: '10:00', lunchOut: '13:30', lunchIn: '14:15', teaOut: '16:30' }), 'tea');
+  assert.equal(stateOf({ inTime: '10:00', lunchOut: '13:30', lunchIn: '14:15', teaOut: '16:30', teaIn: '16:45' }), 'working');
+  assert.deepEqual(minutesOfDay({ inTime: '10:00', lunchOut: '13:30', lunchIn: '14:15', teaOut: '16:30' }, '16:40'), { work: 345, lunch: 45, tea: 10 });
+  assert.deepEqual(minutesOfDay({ inTime: '10:00', lunchOut: '13:30', lunchIn: '14:15' }), { work: null, lunch: 45, tea: 0 });
 });

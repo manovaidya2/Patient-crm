@@ -22,7 +22,11 @@ export const monthLabel = (month) => (month ? `${MONTHS[Number(month.slice(5)) -
 export const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
 // 495 -> '8 h 15 min'
 export const hoursText = (minutes) => (minutes === null || minutes === undefined ? '' : `${Math.floor(minutes / 60)} h ${String(Math.round(minutes) % 60).padStart(2, '0')} min`);
-export const FLAG_TEXT = { long_lunch: 'Long lunch', short_hours: 'Short hours' };
+export const FLAG_TEXT = { long_lunch: 'Long lunch', long_tea: 'Long tea break', short_hours: 'Short hours' };
+// A day worked under the full-day hours of HR Settings (asked 2026-12-19: at least 8 hours, else shown in red to HR).
+export const isUnderHours = (mark) => Boolean(mark?.flags?.includes('short_hours'));
+export const flagText = (flag, rules) => (flag === 'short_hours' && rules?.fullDayHours ? `Under ${rules.fullDayHours} hours` : FLAG_TEXT[flag] || flag);
+export const flagTone = (flag) => (flag === 'short_hours' ? 'danger' : 'amber');
 // A file the browser downloads: rows of cells -> CSV (opens in Excel).
 export const downloadCsv = (name, rows) => {
   const cell = (value) => { const text = String(value ?? ''); return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text; };

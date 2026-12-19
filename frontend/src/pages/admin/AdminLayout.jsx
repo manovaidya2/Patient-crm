@@ -19,6 +19,7 @@ import { TeamPendingButton } from '../../components/TeamPending.jsx';
 import BrandLogo from '../../components/BrandLogo.jsx';
 // Start day / End day (the HR system's; hidden for the Super Admin and when HR is switched off).
 import DayClock from '../../hr/components/DayClock.jsx';
+import BreakLock from '../../hr/components/BreakLock.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { prefetchGet } from '../../api/axios.js';
 import { markNavigation } from '../../api/scheduler.js';
@@ -160,6 +161,8 @@ const AdminLayout = () => {
         <div className="hidden md:flex justify-end gap-2 px-8 pt-3 -mb-5"><DayClock />{isAdminLike(user) && <TeamPendingButton />}<ReminderBell /></div>
         {/* Phone: the day button under the top bar. */}
         <div className="flex justify-center px-3 pt-2 md:hidden"><DayClock /></div>
+        {/* Lunch or tea break: the whole screen stays locked until the person ends the break. */}
+        <BreakLock />
         <main className="app-content min-w-0 w-full flex-1 p-3 pb-28 sm:p-8 sm:pb-28 md:pb-8">
           {onHome && <PendingWork />}
           {/* Control Room (home of the Admin, Manager and Doctor), below "Your pending work": everything waiting on the

@@ -45,7 +45,7 @@ const marksFor = async (profileIds, from, to) => {
     out.get(key).set(row.date, {
       id: idOf(row), code: row.code, half: row.half, inTime: row.inTime, outTime: row.outTime, source: row.source, note: row.note, byName: row.byName, leave: idOf(row.leave), updatedAt: row.updatedAt,
       leaveType: leaves.get(idOf(row.leave))?.type || '', leaveName: leaves.get(idOf(row.leave))?.typeName || '', leaveFrom: leaves.get(idOf(row.leave))?.from || '', leaveTo: leaves.get(idOf(row.leave))?.to || '',
-      lunchOut: row.lunchOut || '', lunchIn: row.lunchIn || '', workMinutes: row.workMinutes ?? null, lunchMinutes: row.lunchMinutes ?? null, arrival: row.arrival || '', departure: row.departure || '',
+      lunchOut: row.lunchOut || '', lunchIn: row.lunchIn || '', teaOut: row.teaOut || '', teaIn: row.teaIn || '', workMinutes: row.workMinutes ?? null, lunchMinutes: row.lunchMinutes ?? null, teaMinutes: row.teaMinutes ?? null, arrival: row.arrival || '', departure: row.departure || '',
       shortLeave: row.shortLeave || 0, flags: row.flags || [], ruleNote: row.ruleNote || '', chargedTo: row.chargedTo || '',
       wfh: Boolean(row.wfh), inIp: row.inIp || '', inNetwork: row.inNetwork || '', outIp: row.outIp || '', outNetwork: row.outNetwork || '',
       regularised: row.regularised?.at ? { byName: row.regularised.byName, at: row.regularised.at, reason: row.regularised.reason, from: row.regularised.from } : null,
@@ -224,7 +224,7 @@ const D = require('./dayRules');
 const rulesOf = (settings) => ({
   graceMinutes: settings.graceMinutes, shortLeaveUntilMinutes: settings.shortLeaveUntilMinutes, halfDayUntilMinutes: settings.halfDayUntilMinutes, halfDayLeaveAfterMinutes: settings.halfDayLeaveAfterMinutes, earlyShortLeaveMinutes: settings.earlyShortLeaveMinutes,
   halfDaysFree: settings.halfDaysFree, shortLeaveCutDays: settings.shortLeaveCutDays,
-  shortLeavesFree: settings.shortLeavesFree, lunchMinutes: settings.lunchMinutes, fullDayHours: settings.fullDayHours, absentBelowHours: settings.absentBelowHours,
+  shortLeavesFree: settings.shortLeavesFree, lunchMinutes: settings.lunchMinutes, teaMinutes: settings.teaMinutes, fullDayHours: settings.fullDayHours, absentBelowHours: settings.absentBelowHours,
 });
 // Short leaves and half days a person already has earlier this month (the first ones of a month are free; the month's
 // pay counts them in date order too: rules.monthAttendance).
@@ -247,14 +247,14 @@ const halfChargeFor = async (profileId, person, settings, date) => {
 // Works the rules out on an attendance record that has a start time (not saved here). HR's own decision
 // (regularised) and an approved half-day leave keep their code; the times and hours are still filled.
 const applyDayRules = async (doc, { person, settings }) => {
-  if (!doc.inTime) { Object.assign(doc, { workMinutes: null, lunchMinutes: null, arrival: '', departure: '', flags: [], ruleNote: '', shortLeave: doc.code === 'L' ? 1 : 0, chargedTo: '' }); return doc; }
+  if (!doc.inTime) { Object.assign(doc, { workMinutes: null, lunchMinutes: null, teaMinutes: null, arrival: '', departure: '', flags: [], ruleNote: '', shortLeave: doc.code === 'L' ? 1 : 0, chargedTo: '' }); return doc; }
   const onHalfLeave = Boolean(doc.leave && doc.half);
   const result = D.evaluateDay({
-    inTime: doc.inTime, outTime: doc.outTime, lunchOut: doc.lunchOut, lunchIn: doc.lunchIn,
+    inTime: doc.inTime, outTime: doc.outTime, lunchOut: doc.lunchOut, lunchIn: doc.lunchIn, teaOut: doc.teaOut || '', teaIn: doc.teaIn || '',
     shiftStart: person.shiftStart || settings.shiftStart, shiftEnd: person.shiftEnd || settings.shiftEnd,
     rules: rulesOf(settings), shortLeavesUsed: await shortLeavesUsed(doc.employee, doc.date), halfDaysUsed: await halfDaysUsed(doc.employee, doc.date), onHalfLeave,
   });
-  Object.assign(doc, { workMinutes: result.workMinutes, lunchMinutes: result.lunchMinutes, arrival: result.arrival, departure: result.departure, flags: result.flags, ruleNote: result.note });
+  Object.assign(doc, { workMinutes: result.workMinutes, lunchMinutes: result.lunchMinutes, teaMinutes: result.teaMinutes, arrival: result.arrival, departure: result.departure, flags: result.flags, ruleNote: result.note });
   if (onHalfLeave) return doc;
   if (doc.regularised?.at) { doc.shortLeave = doc.code === 'L' ? 1 : 0; doc.chargedTo = ''; return doc; }
   doc.code = result.code;
