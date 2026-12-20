@@ -1,9 +1,9 @@
-import { useEffect, useRef } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react'
 import Layout from './components/Layout.jsx'
 import { go, Loading, Toaster, useRoute } from './components/ui.jsx'
 import { AuthProvider, useAuth } from './context/AuthContext.jsx'
 import Activity from './pages/Activity.jsx'
-import AdEngine from './pages/AdEngine.jsx'
+const AdEngine = lazy(() => import('./pages/AdEngine.jsx'))
 import Approvals from './pages/Approvals.jsx'
 import ContentPlan from './pages/ContentPlan.jsx'
 import ContentProduction from './pages/ContentProduction.jsx'
@@ -13,16 +13,22 @@ import MyDay from './pages/MyDay.jsx'
 import MyDesk from './pages/MyDesk.jsx'
 import OrganicGrowth from './pages/OrganicGrowth.jsx'
 import OwnerDashboard from './pages/OwnerDashboard.jsx'
+import Performance from './pages/Performance.jsx'
 import Partners from './pages/Partners.jsx'
 import PlatformsHub from './pages/PlatformsHub.jsx'
 import Playbook from './pages/Playbook.jsx'
 import Reports from './pages/Reports.jsx'
+import Insights from './pages/Insights.jsx'
 import RolesAccess from './pages/RolesAccess.jsx'
 import Scorecards from './pages/Scorecards.jsx'
 import SeoCommand from './pages/SeoCommand.jsx'
 import Settings from './pages/Settings.jsx'
 import Tech from './pages/Tech.jsx'
 import Tracking from './pages/Tracking.jsx'
+import { LeadEngine, Budget, SalesBridge } from './pages/LeadPlanning.jsx'
+const PaidAds = lazy(() => import('./pages/PaidAds.jsx'))
+const Journey = lazy(() => import('./pages/Journey.jsx'))
+const Sprint = lazy(() => import('./pages/AdEngine.jsx').then(module => ({default:module.Sprint})))
 import Trust from './pages/Trust.jsx'
 import Verification from './pages/Verification.jsx'
 import WritersDesk from './pages/WritersDesk.jsx'
@@ -35,10 +41,19 @@ if (EMBEDDED) document.documentElement.classList.add('embedded-marketing')
 const PAGES = {
   owner: ['Owner Dashboard', OwnerDashboard],
   rdesk: ['My Desk', MyDesk],
+  home: ['My Dashboard', () => <MyDay dashboard />],
   myday: ['My Day', MyDay],
+  perfos: ['Performance OS', Performance],
   score: ['Scorecards', Scorecards],
-  reports: ['Reports & Insights', Reports],
+  insights: ['Insights & Outcomes', Insights],
+  reports: ['Reports', Reports],
   track: ['Tracking & Lead Quality', Tracking],
+  engine: ['Lead Engine', LeadEngine],
+  ads: ['Paid Ads Hub', PaidAds],
+  aplan: ['Ad Creative Sprint', Sprint],
+  budget: ['Budget & ROI', Budget],
+  bridge: ['Sales Bridge', SalesBridge],
+  smx: ['Lead Journey & ROI', Journey],
   adeng: ['Ad Engine', AdEngine],
   wdesk: ["Writer's Desk", WritersDesk],
   cplan: ['Content Plan (next month)', ContentPlan],
@@ -63,7 +78,7 @@ function Shell() {
   const { page } = useRoute()
   const embedded = EMBEDDED
   const currentState = useRef({ session, page })
-  currentState.current = { session, page }
+  useLayoutEffect(() => { currentState.current = { session, page } }, [session, page])
   useEffect(() => {
     if (!embedded || window.parent === window) return
     const parentOrigin = document.referrer ? new URL(document.referrer).origin : null
@@ -101,7 +116,7 @@ function Shell() {
   const [title, Page] = PAGES[page]
   return (
     <Layout page={page} title={title} embedded={embedded}>
-      <Page key={`${session.user.role}:${page}`} />
+      <Suspense fallback={<Loading />}><Page key={`${session.user.role}:${page}`} /></Suspense>
     </Layout>
   )
 }

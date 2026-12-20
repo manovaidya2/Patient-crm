@@ -6,6 +6,13 @@
 .dw .tab { line-height:18px; }
 .dw .sev { flex-wrap:wrap; align-items:center; }
 .dw .work-main { flex:1 1 190px; min-width:0; overflow-wrap:anywhere; }
+.dw .day-title { display:block; text-align:left; background:none; color:inherit; font:inherit; font-weight:700; border:none; padding:0; cursor:pointer; overflow-wrap:anywhere; }
+.dw .day-title:hover { text-decoration:underline; }
+.day-queue .sev, .dw .dw-report { margin-bottom:8px; overflow-wrap:anywhere; }
+.day-queue .row { gap:6px; }
+.day-queue .work-main .row:empty { display:none; }
+.day-queue .work-main .row { margin-top:4px; }
+.dw .hd { flex-wrap:wrap; }
 .dw .dw-schedule { margin-bottom:4px; }
 .dw .dw-entry { border-bottom:1px dashed var(--line); padding:9px 0; overflow-wrap:anywhere; }
 .dw .dw-entry:last-child { border:0; }
@@ -14,6 +21,8 @@
 .day-checks .chk { padding:7px 4px; gap:9px; cursor:default; }
 .day-checks .chk label, .day-checks .chk input { cursor:pointer; }
 .day-checks .t { overflow-wrap:anywhere; }
+.day-checks label.chk { cursor:pointer; }
+.day-checks .t > span.sub { display:block; }
 .day-checks .day-dot { display:inline-block; height:9px; width:9px; background:var(--accent); border-radius:50%; }
 .day-icon { background:none; color:var(--ink2); border:0; cursor:pointer; padding:4px 7px; border-radius:6px; }
 .day-icon svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linejoin:round; stroke-linecap:round; }

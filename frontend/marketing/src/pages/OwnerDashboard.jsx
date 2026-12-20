@@ -68,8 +68,9 @@ function Health({ d, ops }) {
 }
 
 function Team() {
+  const { can } = useAuth()
   const result = useApi('/work/scorecards/team?period=m&compare=true')
-  return <Section title="Team performance" sub="This month vs last month" action={<Open page="score">Open scorecards</Open>}>
+  return <Section title="Team performance" sub="This month vs last month" action={<div className="row"><Open page="perfos">Performance OS</Open><Open page="score">Open scorecards</Open></div>}>
     <PageState loading={result.loading} error={result.error}>
       <Table rows={result.data?.cards} rowKey={r => r.user._id} cols={[
         { k: 'user', l: 'Person', render: r => <><b>{r.user.name}</b><div className="sub">{ROLE_LABEL[r.user.role]}</div></> },
@@ -84,7 +85,10 @@ function Team() {
           const delta = r.score - r.previous
           return <Pill c={delta < 0 ? 'bad' : 'good'}>{delta > 0 ? '+' : ''}{delta}</Pill>
         } },
-        { k: 'review', l: 'Review', render: r => <Open page="score" params={{ person: r.user._id }}>Review</Open> },
+        { k: 'review', l: 'Review', render: r => can('perfos')
+          ? <button className="btn sm" onClick={() => go('perfos', { tab: 'review', person: r.user._id })}>
+            <Pill c={!r.reviewedAt || Date.now() - Date.parse(r.reviewedAt) > 30 * 86400000 ? 'warn' : 'good'}>{r.reviewedAt ? 'Last review · ' + fmtD(r.reviewedAt) : 'No review yet'}</Pill>
+          </button> : <Open page="score" params={{ person: r.user._id }}>Review</Open> },
       ]} />
     </PageState>
   </Section>

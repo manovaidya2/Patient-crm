@@ -6,6 +6,7 @@ const campaignSchema = new mongoose.Schema(
     name: { type: String, required: true },
     platform: { type: String, enum: ["meta", "google"], required: true },
     objective: String,
+    audience: String,
     status: { type: String, default: "Active" },
     dailyBudget: { type: Number, default: 0 },
     funnel: String,

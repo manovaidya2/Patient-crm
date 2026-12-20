@@ -6,6 +6,7 @@ import AuditLog from "../models/AuditLog.js";
 import JobRun from "../models/JobRun.js";
 import RoleAccess from "../models/RoleAccess.js";
 import TrackingItem from "../models/TrackingItem.js";
+import { parseStack, replaceStack, stackVersion } from "../services/trackingService.js";
 import User from "../models/User.js";
 import { clearAccessCache, getAccessFor, getAccessMatrix } from "../services/accessService.js";
 import { audit } from "../services/auditService.js";
@@ -158,13 +159,26 @@ router.post(
   })
 );
 
-router.get("/tracking", requirePage(["track", "tech"], "v"), h(async (req, res) => res.json({ success: true, data: { items: await TrackingItem.find().sort("order") } })));
+router.get("/tracking", requirePage(["track", "tech"], "v"), h(async (_req, res) => {
+  const items = await TrackingItem.find().sort("order _id").lean();
+  res.json({ success: true, data: { items, version: stackVersion(items) } });
+}));
+
+router.put("/tracking", requirePage("track", "e"), h(async (req, res) => {
+  const rows = parseStack(req.body.lines);
+  if (!rows) return res.status(422).json({ success: false, message: "Enter 1 to 200 unique setup items, one per line." });
+  const before = await TrackingItem.find().sort("order _id").lean();
+  if (req.body.version !== stackVersion(before)) return res.status(409).json({ success: false, message: "The checklist changed. Reload before editing." });
+  const items = await replaceStack(before, rows, req.user._id);
+  await audit(req, "edit", "tracking_stack", { before, after: items });
+  res.json({ success: true, data: { items, version: stackVersion(items) } });
+}));
 
 router.patch(
   "/tracking/:id",
   requirePage(["track", "tech"], "e"),
   h(async (req, res) => {
-    const update = { done: !!req.body.done, updatedBy: req.user._id, updatedAt: new Date() };
+    const update = { done: !!req.body.done, inProgress: !req.body.done && req.body.inProgress === true, updatedBy: req.user._id, updatedAt: new Date() };
     const before = await TrackingItem.findByIdAndUpdate(req.params.id, { $set: update }, { timestamps: false }).lean();
     if (!before) return res.status(404).json({ success: false, message: "Not found." });
     const item = { ...before, ...update };

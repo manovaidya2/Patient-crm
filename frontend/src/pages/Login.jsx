@@ -38,15 +38,7 @@ const Login = () => {
 
   if (searchParams.get('system') === 'marketing') {
     return (
-      <div className="flex h-dvh flex-col overflow-hidden bg-[#e2eafa]">
-        <header className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-[#d6deed] bg-[#f5f8ff] px-4 sm:px-8">
-          <span className="font-display text-sm font-bold text-teal-950">Manovaidya Business OS</span>
-          <Link to="/login" className="flex items-center gap-1.5 text-sm font-semibold text-[#254e97] hover:underline">
-            <span aria-hidden="true">←</span> Operation CRM
-          </Link>
-        </header>
-        <iframe title="Marketing CRM" src={marketingModuleUrl().href} className="block min-h-0 w-full flex-1 border-0" />
-      </div>
+      <iframe title="Marketing CRM" src={marketingModuleUrl().href} className="block h-dvh w-full border-0 bg-[#e2eafa]" />
     );
   }
 

@@ -82,7 +82,7 @@ const checklistRate = async (user, from, to) => {
   let due = 0;
   const keys = new Set();
   tpls.forEach((t) => {
-    const list = t.frequency === "d" ? days.map((d) => periodKey("d", d)) : t.frequency === "w" ? weeks.map((w) => `W${w}`) : months.map((m) => `M${m}`);
+    const list = t.frequency === "d" ? days.filter(d => dow(d) !== 0).map((d) => periodKey("d", d)) : t.frequency === "w" ? weeks.map((w) => `W${w}`) : months.map((m) => `M${m}`);
     due += list.length;
     list.forEach((k) => keys.add(`${t._id}|${k}`));
   });
@@ -249,23 +249,26 @@ const attainment = (dir, actual, target) => {
 };
 
 // Role score = weighted average of KPI attainments. Missing values show "No data" and are left out.
-export const scorecard = async (user, period = "m", date = todayIST()) => {
+const liveOnly = new Set(["consistency","content_ready","cp_ready","cp_over","backlog","indexed_pct","kw_top10","partners_active","track_pct","approval_queue","consent_pending"]);
+export const scorecard = async (user, period = "m", date = todayIST(), range = null) => {
   const settings = await getSettings();
-  const cfg = ROLE_KPIS[user.role] || { kras: {}, kpis: [] };
-  const rows = [];
-  for (const k of cfg.kpis) {
+  const cfg = settings.scoreRoles?.[user.role] || ROLE_KPIS[user.role] || { kras: {}, kpis: [] };
+  const rows = await Promise.all(cfg.kpis.map(async k => {
     const p = period === "auto" ? k.period : period;
-    const [from, to] = periodRange(p === "d" ? "w" : p, date);
+    const [from, to] = range || periodRange(p === "d" ? "w" : p, date);
     let actual = null;
     if (k.key === "manual") {
-      const log = await KpiLog.findOne({ role: user.role, user: user._id, kpi: k.name, periodStart: from }).lean();
-      actual = log ? log.value : null;
-    } else {
+      const logs = await KpiLog.find({ role: user.role, user: user._id, kpi: k.name, periodStart: { $gte: from, $lte: to } }).lean();
+      if (logs.length) actual = sum(logs,"value") / (k.kind === "sum" ? 1 : logs.length);
+    } else if (to >= todayIST() || !liveOnly.has(k.key)) {
       actual = await autoVal(k.key, { user, role: user.role, from, to, settings });
     }
     if (typeof actual === "number") actual = Math.round(actual * 10) / 10;
-    rows.push({ ...k, from, to, actual, attainment: attainment(k.dir, actual, k.target) });
-  }
+    const total = k.kind ? k.kind === "sum" : ["posted","ideas","cw_out","exps_done","blog","seo_kwnew","seo_pagesrev","seo_links","referrals","events_done"].includes(k.key) || k.key.startsWith("chq:");
+    const units = p === k.period && !range ? 1 : daysList(from,to).reduce((n,d) => n + 1 / (k.period === "d" ? 1 : k.period === "w" ? 7 : Number(periodRange("m",d)[1].slice(-2))),0);
+    const target = total ? Math.round(k.target * units * 100) / 100 : k.target;
+    return { ...k, target, from, to, actual, attainment: attainment(k.dir, actual, target) };
+  }));
   const kras = Object.entries(cfg.kras).map(([name, weight]) => {
     const list = rows.filter((r) => r.kra === name && r.attainment !== null);
     const w = list.reduce((a, r) => a + r.w, 0);

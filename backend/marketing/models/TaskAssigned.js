@@ -9,6 +9,8 @@ const taskAssignedSchema = new mongoose.Schema(
     priority: { type: String, enum: ["normal", "high"], default: "normal" },
     done: { type: Boolean, default: false },
     doneAt: Date,
+    completionNote: { type: String, maxlength: 2000 },
+    extension: { date: String, reason: { type: String, maxlength: 1000 }, status: String },
     link: String,
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
   },

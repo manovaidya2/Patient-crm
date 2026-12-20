@@ -1,8 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { defaultAccess, LANDING } from "./config/roles.js";
+import { defaultAccess, LANDING, NAV } from "./config/roles.js";
 import { DEFAULT_SETTINGS } from "./config/seedData.js";
 import { planWork } from "./services/deskService.js";
+
+test("Owner sees My Dashboard between My Desk and My Day", () => {
+  const access = defaultAccess();
+  const menu = NAV[0][1].filter(([key]) => access.owner[key] !== "n");
+  assert.deepEqual(menu.slice(0,4).map(([key]) => key), ["owner","rdesk","home","myday"]);
+  assert.equal(access.owner.home, "e");
+  assert.equal(access.head.home, "n");
+  assert.equal(LANDING.owner, "owner");
+});
 
 test("management can open My Desk without changing the default landing page", () => {
   const access = defaultAccess();

@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api/client.js'
 import { useAuth } from '../context/AuthContext.jsx'
-import { act, Drawer, Field, fmtD, fmtDT, FORMAT_LABEL, go, PageState, Pill, PLATFORM_LABEL, PROD_LABEL, ROLE_LABEL } from './ui.jsx'
+import { act, Drawer, Field, fmtD, fmtDT, FORMAT_LABEL, go, PageState, Pill, PLATFORM_LABEL, PROD_LABEL, ROLE_LABEL, STEP_LABEL } from './ui.jsx'
 
 const PILLARS = ['Education', 'Parent guidance', 'Neuro-Ayurveda explained', 'Patient stories', 'Doctor authority', 'Myths vs facts', 'Behind the clinic']
 const FUNNEL = ['Awareness', 'Consideration', 'Engagement', 'Decision', 'Retention']
-const STEP_LABEL = { topic: 'Topic', kw: 'Keywords', script: 'Script', sappr: 'Script approval', shoot: 'Shoot', make: 'Make video', design: 'Design', edit: 'Edit', final: 'Final approval', sched: 'Schedule', posted: 'Posted' }
 
 // Fields each step must save (spec §7.5 "Must be saved to complete").
 const STEP_FIELDS = {
@@ -162,6 +161,7 @@ export default function ContentItemDrawer({ id, onClose, onChanged }) {
               <div className="card">
                 <div className="hd"><h3>{STEP_LABEL[step]}</h3></div>
                 <div className="stack">
+                  {it.studioPiece && can('wdesk') && <button className="btn" onClick={openStudio}>Review Studio script</button>}
                   {it.scriptLink && <a href={it.scriptLink} target="_blank" rel="noreferrer">Open script</a>}
                   {it.files?.final && <a href={it.files.final} target="_blank" rel="noreferrer">Open final file</a>}
                   {canApprove && step === 'final' && it.format === 'youtube' && (
@@ -175,7 +175,7 @@ export default function ContentItemDrawer({ id, onClose, onChanged }) {
                       <div className="row"><button className="btn pri" onClick={approve}>Approve</button></div>
                       <div className="fgrid">
                         <Field f={{ k: 'to', l: 'Send back to', t: 'sel', o: it.route.slice(0, it.route.indexOf(step)).map((s) => [s, STEP_LABEL[s]]) }} value={back.to} onChange={(k, x) => setBack((b) => ({ ...b, to: x }))} />
-                        <Field f={{ k: 'reason', l: 'Reason (at least 10 characters)', t: 'area' }} value={back.reason} onChange={(k, x) => setBack((b) => ({ ...b, reason: x }))} />
+                        <Field f={{ k: 'reason', l: 'Feedback (at least 10 characters)', t: 'area' }} value={back.reason} onChange={(k, x) => setBack((b) => ({ ...b, reason: x }))} />
                       </div>
                       <div className="row end"><button className="btn" style={{ color: 'var(--bad)' }} onClick={sendBack} disabled={!back.to}>Send back</button></div>
                     </>

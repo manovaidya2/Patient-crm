@@ -3,11 +3,33 @@ import { api } from '../api/client.js'
 import { useAuth } from '../context/AuthContext.jsx'
 import { fmtDT, go, useApi } from './ui.jsx'
 
+const leadIcons = {
+  track: 'M2 12h5l3-9 5 18 3-9h4',
+  engine: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M18 12a6 6 0 1 1-12 0 6 6 0 1 1 12 0M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+  ads: 'M13 2L3 14h8l-1 8 11-12h-9z',
+  aplan: 'M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z',
+  adeng: 'M13 2L3 14h8l-1 8 11-12h-9z',
+  budget: 'M2 18l7-7 4 4 9-9m-6 0h6v6',
+  bridge: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 3a4 4 0 0 1 0 8M18 15a4 4 0 0 1 4 4v2',
+  smx: 'M2 18l7-7 4 4 9-9m-6 0h6v6',
+}
 const subtitles = {
+  engine: "From today's leads to 200 qualified a day",
+  ads: 'Meta and Google, with human approval',
+  aplan: "Ads run one week ahead: this week we build and approve next week's tests",
+  adeng: 'Plan, build, launch, monitor and learn: every ad, every day',
+  budget: 'What marketing costs and what it returns',
+  bridge: 'Lead flow to Sales, quality feedback to Marketing',
+  smx: 'Every lead from ad spend to patient, for Marketing and Sales together',
+  perfos: 'KRAs, KPIs, daily reports, OKRs, growth, feedback, warnings, reviews and incentives · Marketing team',
   owner: 'Everything in marketing, on one page',
+  home: 'Your day, your numbers, your next steps',
   pplay: 'What works on each platform, the weekly research log, and the checklist every role follows',
   rdesk: "Only your work: today's plan, your queue, files, research and how you do each step",
   myday: 'Tasks, checklists and reports for each role',
+  reports: 'Daily, weekly and monthly, ready to send',
+  track: 'Enter the numbers and define a good lead',
+  insights: 'Results, what we learned and what we changed',
 }
 
 function Alerts() {
@@ -83,6 +105,7 @@ export default function Layout({ page, title, children, embedded = false }) {
                   setMenu(false)
                 }}
               >
+                  {leadIcons[key] && <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={leadIcons[key]} /></svg>}
                   {label}
               </button>
             ))}

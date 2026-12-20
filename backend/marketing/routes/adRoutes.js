@@ -85,6 +85,15 @@ router.patch(
     if (!ad) return res.status(404).json({ success: false, message: "Ad not found." });
     const before = ad.toObject();
     const writerOnlyCopy = req.user.role === "writer";
+    if (!writerOnlyCopy && ad.stage === "Idea") {
+      for (const score of ["impact", "confidence", "ease"]) {
+        if (req.body[score] !== undefined) {
+          const value = req.body[score];
+          if (!Number.isInteger(value) || value < 1 || value > 10) return res.status(422).json({success:false,message:"Use a score from 1 to 10."});
+          ad.set(score, value);
+        }
+      }
+    }
     for (const k of EDITABLE) if (req.body[k] !== undefined && (!writerOnlyCopy || k === "copy")) ad.set(k, req.body[k]);
     if (ad.hypothesis && ad.hypothesis.length < 15) return res.status(422).json({ success: false, message: "Hypothesis needs at least 15 characters." });
     await checkCopy(ad);

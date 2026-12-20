@@ -6,6 +6,17 @@ const dailyChannelSchema = new mongoose.Schema(
   {
     date: { type: String, required: true },
     channel: { type: String, enum: CHANNEL_KEYS, required: true },
+    sample: Boolean,
+    // Optional, mutually exclusive sales stages for this day's leads.
+    stages: {
+      unreached: Number,
+      talking: Number,
+      appointment: Number,
+      purchased: Number,
+      declined: Number,
+      nurturing: Number,
+      lost: Number,
+    },
     spend: { type: Number, default: 0, min: 0 },
     leads: { type: Number, default: 0, min: 0 },
     qualified: { type: Number, default: 0, min: 0 },

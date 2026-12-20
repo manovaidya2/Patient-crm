@@ -1,6 +1,7 @@
 import "../config/loadEnv.js";
 import mongoose from "mongoose";
-import { CHANNEL_KEYS, CLAIM_RULES, PLATFORMS, PLAYBOOK_RULES, RECURRING_TASKS, TRACKING_CHECKLIST } from "../config/seedData.js";
+import { CHANNEL_KEYS, CLAIM_RULES, PLATFORMS, PLAYBOOK_RULES, RECURRING_TASKS } from "../config/seedData.js";
+import { initializeTracking } from "../services/trackingService.js";
 import Ad from "../models/Ad.js";
 import Alert from "../models/Alert.js";
 import AuditLog from "../models/AuditLog.js";
@@ -69,11 +70,26 @@ async function seedReferenceData() {
   await Promise.all([
     ...CLAIM_RULES.map(({ label, ...fields }) => insert(ClaimRule, { label }, fields)),
     ...PLAYBOOK_RULES.map(({ platform, step, text, required }) => insert(PlaybookRule, { platform, step, text }, { required, status: "approved", source: "Base list" })),
-    ...TRACKING_CHECKLIST.map((text, order) => insert(TrackingItem, { text }, { order })),
+    initializeTracking(),
   ]);
 }
 
+function demoStages({ leads, qualified, fake, appointments, patients }) {
+  const remaining = leads - qualified - fake;
+  const unreached = Math.floor(remaining * 0.6);
+  const nurturing = Math.floor((qualified - appointments) / 3);
+  const declined = Math.floor((appointments - patients) / 2);
+  return {
+    unreached, talking: qualified - appointments - nurturing, nurturing,
+    appointment: appointments - patients - declined, purchased: patients,
+    declined, lost: remaining - unreached + fake,
+  };
+}
+
 async function seedLeadTracking(owner) {
+  // Older First Visit batches used one timestamp for their campaigns and CSV rows.
+  // Tag only rows that still match that batch's exact generated values.
+  const batches = await Campaign.distinct("createdAt", { extId: { $in: ["demo-first-visit-meta", "demo-first-visit-google"] } });
   const summaries = { meta: {}, google: {} };
   const rows = [];
   for (let ago = 30; ago >= 1; ago--) {
@@ -90,11 +106,19 @@ async function seedLeadTracking(owner) {
     for (const channel of CHANNEL_KEYS) {
       const [spend, leads, qualified, fake, appointments, patients] = counts[channel];
       const totals = { spend, leads, qualified, fake, appointments, patients };
+      const stages = demoStages(totals);
+      for (const createdAt of batches) {
+        rows.push({ updateOne: {
+          filter: { createdAt, date: addDays(todayIST(createdAt), -ago), channel, source: "csv", ...totals,
+            sample: { $ne: false }, stages: { $exists: false }, "corrections.0": { $exists: false } },
+          update: { $set: { sample: true, stages } }, timestamps: false,
+        } });
+      }
       const confirmation = ago > 2 ? { confirmedBy: owner._id, confirmedAt: new Date(`${day}T19:00:00+05:30`) } : {};
       rows.push({
         updateOne: {
           filter: { date: day, channel },
-          update: { $setOnInsert: { date: day, channel, ...totals, ...confirmation, source: "csv", createdAt: now, updatedAt: now } },
+          update: { $setOnInsert: { date: day, channel, ...totals, ...confirmation, source: "csv", sample: true, stages, createdAt: now, updatedAt: now } },
           upsert: true, timestamps: false,
         },
       });
@@ -103,7 +127,8 @@ async function seedLeadTracking(owner) {
       }
     }
   }
-  await DailyChannel.bulkWrite(rows);
+  const result = await DailyChannel.bulkWrite(rows);
+  console.log("Tracking rows inserted:", result.upsertedCount, "Existing demo rows tagged:", result.modifiedCount);
   for (const [platform, totals] of Object.entries(summaries)) {
     const name = title(platform === "meta" ? "Meta parent checklist" : "Google first appointment");
     await insert(Campaign, { name, platform }, {
@@ -284,15 +309,20 @@ try {
     User.findOne({ role: "owner", isActive: true }).sort("_id"),
     User.findOne({ role: "editor", isActive: true }).sort("_id"),
   ]);
-  if (!owner || !editor) throw new Error("The Marketing CRM needs an active owner and editor for the demo assignments.");
-  const settings = await getSettings();
-  await seedReferenceData();
-  await seedLeadTracking(owner);
-  const items = await seedContent(owner, editor, settings);
-  const ad = await seedAds(owner, items, settings);
-  await seedSeo(owner, settings);
-  await seedWork(owner, editor, items, ad);
-  console.log(`${demo} is ready. Lead dates: ${date(-30)} to ${date(-1)}. Content plan: ${month}.`);
+  if (process.argv.includes("--tracking-only")) {
+    if (process.env.NODE_ENV === "production" || !owner) throw new Error("Tracking demo requires a non-production database and an active owner.");
+    await seedLeadTracking(owner);
+  } else {
+    if (!owner || !editor) throw new Error("The Marketing CRM needs an active owner and editor for the demo assignments.");
+    const settings = await getSettings();
+    await seedReferenceData();
+    await seedLeadTracking(owner);
+    const items = await seedContent(owner, editor, settings);
+    const ad = await seedAds(owner, items, settings);
+    await seedSeo(owner, settings);
+    await seedWork(owner, editor, items, ad);
+    console.log(`${demo} is ready. Lead dates: ${date(-30)} to ${date(-1)}. Content plan: ${month}.`);
+  }
 } catch (error) {
   console.error("Marketing demo seed failed:", error.message);
   process.exitCode = 1;

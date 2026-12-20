@@ -1,0 +1,40 @@
+.marketing-reports .hd {
+  flex-wrap: wrap;
+}
+.marketing-reports .g21 > .card {
+  min-width: 0;
+}
+.marketing-reports #rpt {
+  white-space: pre-wrap;
+  font: 13px/1.55 var(--f-body);
+  margin: 0;
+  background: var(--surface2);
+  padding: 14px;
+  border-radius: 10px;
+  overflow-x: auto;
+}
+.marketing-reports .g21 > .card > h3 {
+  margin-bottom: 8px;
+}
+.marketing-reports .stack,
+.marketing-reports .report-analysis {
+  margin-top: 12px;
+}
+.marketing-reports .report-analysis .note > div {
+  white-space: pre-wrap;
+  margin-top: 6px;
+}
+.marketing-reports details {
+  border-top: 1px solid var(--line);
+}
+.marketing-reports summary {
+  padding: 10px 0;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--ink2);
+}
+@media (max-width: 760px) {
+  .marketing-reports .g21 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

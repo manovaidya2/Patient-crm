@@ -176,6 +176,7 @@ router.patch(
     if (req.body.done !== undefined) {
       item.done = !!req.body.done;
       item.doneAt = item.done ? new Date() : undefined;
+      item.completionNote = item.done ? String(req.body.completionNote || "").trim() : undefined;
     }
     if (isBoss(req.user)) ["text", "dueDate", "priority", "ownerRole", "ownerUser"].forEach((k) => req.body[k] !== undefined && (item[k] = req.body[k] || undefined));
     await item.save();
@@ -183,6 +184,13 @@ router.patch(
     res.json({ success: true, data: { item } });
   })
 );
+
+router.delete("/assigned/:id", requirePage("myday", "e"), bossOnly, h(async (req, res) => {
+  const before = await TaskAssigned.findByIdAndDelete(req.params.id);
+  if (!before) return res.status(404).json({ success: false, message: "Task not found." });
+  await audit(req, "delete", "task_assigned", { before });
+  res.json({ success: true, data: { id: before._id } });
+}));
 
 /* ---------- End-of-day report ---------- */
 router.post(
@@ -211,7 +219,9 @@ router.get(
   h(async (req, res) => {
     const q = can(req.access, "reports") ? {} : { user: req.user._id };
     if (typeof req.query.date === "string") q.date = req.query.date;
-    const items = await EodReport.find(q).populate("user", "name role").sort("-date").limit(300);
+    const recent = req.query.recent === "true";
+    if (recent && !isBoss(req.user)) q.user = req.user._id;
+    const items = await EodReport.find(q).populate("user", "name role").sort("-date -submittedAt").limit(recent ? 8 : 300);
     res.json({ success: true, data: { items } });
   })
 );

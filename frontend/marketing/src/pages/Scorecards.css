@@ -1,0 +1,17 @@
+.sc-page .card,.sc-page .sc-picker {margin-bottom:14px;min-width:0;overflow-wrap:anywhere}
+.sc-page .grid .card {margin-bottom:0}
+.sc-page .sc-picker label:first-child select {width:min(390px,48vw)}
+.sc-page .sc-picker label:last-of-type select {width:auto}
+.sc-page .sc-summary h2 {font-size:20px}
+.sc-line {display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;margin:3px 0}
+.sc-page fieldset {padding:0;border:0;min-width:0;margin:0}
+.sc-page fieldset .row {margin:5px 0}
+.sc-page fieldset select {max-width:175px}
+.sc-page fieldset input[type=text] {width:210px}
+.sc-page input[type=number] {width:76px}
+.sc-page .sev {font-size:13px}
+@media(max-width:640px){
+  .sc-page .sc-picker label:first-child {width:100%}
+  .sc-page .sc-picker label:first-child select {width:0;flex:1}
+  .sc-page fieldset input[type=text] {max-width:100%}
+}

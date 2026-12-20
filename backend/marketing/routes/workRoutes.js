@@ -14,6 +14,7 @@ import MonthlyPlan from "../models/MonthlyPlan.js";
 import Partner, { PARTNER_STAGES } from "../models/Partner.js";
 import PlatformWeek from "../models/PlatformWeek.js";
 import PlaybookRule from "../models/PlaybookRule.js";
+import PerformanceEntry from "../models/PerformanceEntry.js";
 import { prepareRule, weeklyResearch } from "../services/playbookService.js";
 import { deskSummary } from "../services/deskService.js";
 import Proposal from "../models/Proposal.js";
@@ -29,7 +30,8 @@ import { resetClaimCache, scanClaims } from "../services/claimScanner.js";
 import { autoVal, scorecard } from "../services/kpiService.js";
 import { organicTargets } from "../services/organicRules.js";
 import { stepOwner } from "../services/pipelineService.js";
-import { getSettings } from "../services/settingsService.js";
+import { details, validateSetup } from "../services/scoreView.js";
+import { getSettings, saveSettings } from "../services/settingsService.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { crudRouter } from "../utils/crudRouter.js";
 import { addDays, periodRange, todayIST } from "../utils/dates.js";
@@ -282,6 +284,40 @@ router.get(
 );
 
 /* ---------- Scorecards ---------- */
+router.get("/scorecards/view",requirePage("score"),h(async(req,res)=>{
+  const boss = isBoss(req.user);
+  const settings = await getSettings();
+  const weight = settings.scoreChecklistWeight ?? 40;
+  const { tab, period, person } = req.query;
+  if (tab === "setup" || tab === "team") {
+    if (!boss) return res.status(403).json({message:"Management access required."});
+    if (tab === "setup") return res.json({success:true,data:{weight,roles:{...ROLE_KPIS,...settings.scoreRoles},sources:ROLE_KPIS}});
+  }
+  const users = await User.find({isActive:true,...(boss ? {role:{$ne:"owner"}} : {_id:req.user._id})}).select("name role createdAt").sort("name").lean();
+  if (tab !== "team" && req.user.role === "owner" && person === String(req.user._id)) {
+    users.unshift({ _id: req.user._id, name: req.user.name, role: req.user.role, createdAt: req.user.createdAt });
+  }
+  const allowed = canAny(req.access,["perfos"]);
+  const selected = users.find(u=>String(u._id)===person) || users[0];
+  const data = {users,weight};
+  if(tab==="team"){
+    data.cards=[];
+    for(const user of users){
+      const card = await details(user,period,weight,allowed,false);
+      data.cards.push({...card,logs:undefined,history:undefined,reviews:card.reviews.slice(0,1)});
+    }
+  } else if(selected) data.card = await details(selected,period,weight,allowed,tab==="appraisal");
+  res.json({success:true,data});
+}));
+
+router.put("/scorecards/setup",requirePage("score","e"),requirePage("settings","e"),h(async(req,res)=>{
+  if(req.user.role!=="owner") return res.status(403).json({message:"Owner access required."});
+  const patch = validateSetup(req.body);
+  await saveSettings(patch,req.user._id);
+  await audit(req,"edit","score_setup",{label:req.body.role,after:patch});
+  res.json({success:true,data:patch});
+}));
+
 router.get(
   "/scorecards/me",
   requirePage("score", "v"),
@@ -297,12 +333,15 @@ router.get(
     const period = ["d", "w", "m"].includes(req.query.period) ? req.query.period : "auto";
     const cards = [];
     const compare = period === "m" && req.query.compare === "true";
+    const reviews = compare && canAny(req.access, ["perfos"], "v")
+      ? await PerformanceEntry.aggregate([{ $match: { kind: "review" } }, { $group: { _id: "$person", at: { $max: "$createdAt" } } }]) : [];
     const [from, to] = periodRange("m");
     for (const u of users) {
       const current = await scorecard(u, period);
       if (compare) {
         const previous = await scorecard(u, "m", addDays(from, -1));
         current.previous = previous.score;
+        current.reviewedAt = reviews.find(r => String(r._id) === String(u._id))?.at || null;
         current.checklist = await autoVal("chk", { user: u, from, to });
       }
       cards.push(current);
@@ -316,12 +355,15 @@ router.post(
   requirePage("score", "e"),
   h(async (req, res) => {
     if (!BOSS_ROLES.includes(req.user.role)) return res.status(403).json({ success: false, message: "Only the Head enters manual KPI values." });
-    const { userId, kpi, value, note } = req.body;
+    const { userId, kpi, value, note, date } = req.body;
+    if (typeof userId !== "string" || !/^[a-f\d]{24}$/i.test(userId) || !["number","string"].includes(typeof value) || !String(value).trim() || !Number.isFinite(+value) || +value<0 || (note!=null && typeof note !== "string")) return res.status(422).json({message:"Enter a valid KPI value."});
     const u = await User.findById(userId);
     if (!u) return res.status(404).json({ success: false, message: "User not found." });
-    const def = (ROLE_KPIS[u.role]?.kpis || []).find((k) => k.name === kpi && k.key === "manual");
+    const cfg = (await getSettings()).scoreRoles?.[u.role] || ROLE_KPIS[u.role];
+    const def = (cfg?.kpis || []).find((k) => k.name === kpi && k.key === "manual");
     if (!def) return res.status(422).json({ success: false, message: "That KPI is not a manual KPI for this role." });
-    const [periodStart] = periodRange(def.period === "d" ? "w" : def.period);
+    const periodStart = date ?? periodRange(def.period === "d" ? "w" : def.period)[0];
+    if (typeof periodStart !== "string" || !/^\d{4}-\d\d-\d\d$/.test(periodStart) || !Number.isFinite(Date.parse(periodStart)) || addDays(periodStart,0)!==periodStart || periodStart>todayIST()) return res.status(422).json({message:"Choose a valid date through today."});
     const row = await KpiLog.findOneAndUpdate({ role: u.role, user: u._id, kpi, periodStart }, { value: Number(value), note, enteredBy: req.user._id }, { upsert: true, new: true });
     await audit(req, "edit", "kpi_manual", { after: row, label: `${u.name}: ${kpi} = ${value}` });
     res.json({ success: true, data: { item: row } });

@@ -9,6 +9,7 @@ import connectDB from "./index.js";
 import { loadAccess } from "./middleware/access.js";
 import { protect } from "./middleware/auth.js";
 import adminRoutes from "./routes/adminRoutes.js";
+import { initializeTracking } from "./services/trackingService.js";
 import adRoutes from "./routes/adRoutes.js";
 import authRoutes from "./routes/authRoutes.js";
 import contentRoutes from "./routes/contentRoutes.js";
@@ -17,6 +18,7 @@ import seoRoutes from "./routes/seoRoutes.js";
 import studioRoutes from "./routes/studioRoutes.js";
 import taskRoutes from "./routes/taskRoutes.js";
 import workRoutes from "./routes/workRoutes.js";
+import performanceRoutes from "./routes/performanceRoutes.js";
 import { alertsFor } from "./services/alertService.js";
 import { startScheduler } from "./services/jobService.js";
 import { asyncHandler } from "./utils/asyncHandler.js";
@@ -93,6 +95,7 @@ app.use("/api/content", contentRoutes);
 app.use("/api/studio", studioRoutes);
 app.use("/api/seo", seoRoutes);
 app.use("/api/work", workRoutes);
+app.use("/api/performance", performanceRoutes);
 
 app.use((req, res) => {
   res.status(404).json({ success: false, message: "API route not found." });
@@ -120,6 +123,7 @@ app.use((err, req, res, next) => {
 
 export async function startMarketing() {
   await connectDB();
+  await initializeTracking();
   console.log("Marketing MongoDB connected");
   startScheduler();
 }

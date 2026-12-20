@@ -5,7 +5,7 @@
 import "../config/loadEnv.js";
 import mongoose from "mongoose";
 import { ROLES } from "../config/roles.js";
-import { CHANNEL_KEYS, CLAIM_RULES, PLATFORMS, PLAYBOOK_RULES, RECURRING_TASKS, ROUTES, TRACKING_CHECKLIST } from "../config/seedData.js";
+import { CHANNEL_KEYS, CLAIM_RULES, PLATFORMS, PLAYBOOK_RULES, RECURRING_TASKS, ROUTES } from "../config/seedData.js";
 import Ad from "../models/Ad.js";
 import ClaimRule from "../models/ClaimRule.js";
 import ContentItem from "../models/ContentItem.js";
@@ -16,7 +16,7 @@ import MonthlyPlan from "../models/MonthlyPlan.js";
 import PlaybookRule from "../models/PlaybookRule.js";
 import TaskTemplate from "../models/TaskTemplate.js";
 import Testimonial from "../models/Testimonial.js";
-import TrackingItem from "../models/TrackingItem.js";
+import { initializeTracking } from "../services/trackingService.js";
 import User from "../models/User.js";
 import { computeDeadlines } from "../services/pipelineService.js";
 import { getSettings } from "../services/settingsService.js";
@@ -63,7 +63,7 @@ const run = async () => {
 
   for (const r of CLAIM_RULES) await upsert(ClaimRule, { label: r.label }, { pattern: r.pattern, severity: r.severity, context: r.context || "all", reason: r.reason });
   for (const r of PLAYBOOK_RULES) await upsert(PlaybookRule, { platform: r.platform, step: r.step, text: r.text }, { required: r.required, status: "approved", source: "Base list" });
-  for (const [i, text] of TRACKING_CHECKLIST.entries()) await upsert(TrackingItem, { text }, { order: i });
+  await initializeTracking();
   await upsert(LibraryItem, { kind: "voice", text: "Do: warm, calm, parent-first, simple words, alongside therapy, phase goals reviewed monthly. Do not: cure, guarantee, timelines, fear, blame, diagnosis language." }, { version: 1 });
   console.log("Claim rules, playbook rules, tracking checklist and brand voice ready.");
 
@@ -83,7 +83,7 @@ const run = async () => {
         ref: { spend: 0, leads: Math.round(rnd() * 2), qualified: 1, fake: 0, appointments: 1, patients: 0 },
         events: { spend: 0, leads: 0, qualified: 0, fake: 0, appointments: 0, patients: 0 },
       };
-      for (const ch of CHANNEL_KEYS) await DailyChannel.findOneAndUpdate({ date, channel: ch }, { ...vals[ch], source: "manual", confirmedAt: i > 1 ? new Date() : undefined }, { upsert: true });
+      for (const ch of CHANNEL_KEYS) await DailyChannel.findOneAndUpdate({ date, channel: ch }, { ...vals[ch], source: "manual", sample: true, confirmedAt: i > 1 ? new Date() : undefined }, { upsert: true });
     }
     const month = nextMonth(today);
     await upsert(MonthlyPlan, { month }, {

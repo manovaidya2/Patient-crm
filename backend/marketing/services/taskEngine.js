@@ -1,5 +1,8 @@
 import { BOSS_ROLES } from "../config/roles.js";
 import DailyChannel from "../models/DailyChannel.js";
+import ContentItem from "../models/ContentItem.js";
+import MonthlyPlan from "../models/MonthlyPlan.js";
+import { can, canAny } from "./accessService.js";
 import EodReport from "../models/EodReport.js";
 import Keyword from "../models/Keyword.js";
 import LibraryItem from "../models/LibraryItem.js";
@@ -11,7 +14,7 @@ import TaskTemplate from "../models/TaskTemplate.js";
 import { addDays, parseD, periodKey, todayIST } from "../utils/dates.js";
 import { httpError, isFullUrl, listOf } from "../utils/validators.js";
 import { alertsFor } from "./alertService.js";
-import { queueFor } from "./pipelineService.js";
+import { APPROVAL_STEPS, queueFor, requiredRules } from "./pipelineService.js";
 import { getSettings } from "./settingsService.js";
 
 export const PROOF_NAME = { tick: "Tick only", number: "Number", link: "Link", note: "Short note", keywords: "Keywords or list" };
@@ -76,10 +79,28 @@ const settleAuto = async (user, templates, settings, queue, today, checks) => {
   return [...checks, ...settled];
 };
 
+export async function pendingPlans(today) {
+  const month = { $gte: today.slice(0, 7) };
+  const [slots, approved] = await Promise.all([
+    ContentItem.find({ lane: "plan", month }).select("month title").lean(),
+    MonthlyPlan.distinct("month", { month, status: "Approved" }),
+  ]);
+  const plans = new Map();
+  for (const slot of slots) {
+    if (approved.includes(slot.month)) continue;
+    const row = plans.get(slot.month) || { month: slot.month, total: 0, filled: 0,
+      due: addDays(slot.month + "-01", -1).slice(0, 7) + "-07" };
+    row.total++;
+    if (slot.title?.trim()) row.filled++;
+    plans.set(slot.month, row);
+  }
+  return [...plans.values()].filter(p => p.filled).sort((a,b) => a.month.localeCompare(b.month));
+}
+
 export const myDay = async (user, access) => {
   const today = todayIST();
   const settingsRequest = getSettings();
-  const [settings, templates, checks, delegated, eod, queue, alerts] = await Promise.all([
+  const [settings, templates, checks, delegated, eod, queue, alerts, plans] = await Promise.all([
     settingsRequest,
     TaskTemplate.find({ ownerRole: user.role, active: true }).sort("platform group frequency").lean(),
     TaskCheck.find({ user: user._id, periodKey: { $in: ["d", "w", "m"].map((frequency) => periodKey(frequency, today)) } }).lean(),
@@ -88,10 +109,20 @@ export const myDay = async (user, access) => {
       $and: [{ $or: [{ done: false }, { doneAt: todayRange(today) }] }],
     }).sort("dueDate").lean(),
     EodReport.findOne({ user: user._id, date: today }).lean(),
-    settingsRequest.then((s) => queueFor(user.role, s)),
+    settingsRequest.then((s) => queueFor(user.role === "owner" ? "head" : user.role, s)),
     alertsFor(user, { access }),
+    BOSS_ROLES.includes(user.role) && can(access, "cplan") ? pendingPlans(today) : [],
   ]);
-  const settled = await settleAuto(user, templates, settings, queue, today, checks);
+  const visible = canAny(access, ["cprod", "approve", "cplan", "wdesk", "rdesk"]) ? queue : [];
+  const [settled, top] = await Promise.all([
+    settleAuto(user, templates, settings, queue, today, checks),
+    Promise.all(visible.slice(0, 4).map(async item => {
+      if (APPROVAL_STEPS.includes(item.stage)) return item;
+      const rules = await requiredRules(item, item.stage);
+      const ticks = new Set(item.checklist?.[item.stage]);
+      return { ...item, checksTotal: rules.length, checksDone: rules.filter(r => ticks.has(String(r._id))).length };
+    })),
+  ]);
   const byTpl = new Map(settled.map((c) => [checkKey(c.template, c.periodKey), c]));
   const tasks = templates.map((t) => {
     const c = byTpl.get(checkKey(t._id, periodKey(t.frequency, today)));
@@ -109,7 +140,8 @@ export const myDay = async (user, access) => {
     eod,
     eodDue: settings.eodDueTime,
     eodRequired: user.role !== "med" && user.role !== "owner",
-    queue: { count: queue.length, overdue: queue.filter((q) => q.overdue).length, top: queue.slice(0, 5) },
+    queue: { count: visible.length, overdue: visible.filter(q => q.overdue).length,
+      dueToday: visible.filter(q => q.deadline === today).length, top, plans },
     alerts,
   };
 };

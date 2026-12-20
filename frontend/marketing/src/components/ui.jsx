@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api/client.js'
 
+export const STEP_LABEL = { topic: 'Topic', kw: 'Keywords', script: 'Script', sappr: 'Script approval', shoot: 'Shoot', make: 'Make video', design: 'Design', edit: 'Edit', final: 'Final approval', sched: 'Schedule', posted: 'Posted' }
 /* ---------- formatting ---------- */
 export const inr = (v) => (v === null || v === undefined || Number.isNaN(v) ? '–' : `₹${Math.round(v).toLocaleString('en-IN')}`)
 export const num = (v, d = 0) => (v === null || v === undefined || Number.isNaN(v) ? '–' : Number(v).toLocaleString('en-IN', { maximumFractionDigits: d }))
@@ -302,14 +303,14 @@ export function Field({ f, value, onChange }) {
         <input type="checkbox" checked={!!value} onChange={(e) => set(e.target.checked)} /> {f.l}
       </label>
     )
-  const inputType = ['number', 'date', 'url', 'email', 'password'].includes(f.t) ? f.t : 'text'
+  const inputType = ['number', 'date', 'time', 'url', 'email', 'password'].includes(f.t) ? f.t : 'text'
   return (
     <label className={cls} htmlFor={id}>
       {f.l}
       {f.t === 'area' ? (
-        <textarea id={id} value={value ?? ''} placeholder={f.ph} onChange={(e) => set(e.target.value)} />
+        <textarea id={id} required={f.required} minLength={f.minLength} value={value ?? ''} placeholder={f.ph} onChange={(e) => set(e.target.value)} />
       ) : f.t === 'sel' ? (
-        <select id={id} value={value ?? ''} onChange={(e) => set(e.target.value)}>
+        <select id={id} required={f.required} value={value ?? ''} onChange={(e) => set(e.target.value)}>
           {!f.req && <option value="">–</option>}
           {f.o.map((o) => {
             const [v, l] = Array.isArray(o) ? o : [o, o]
