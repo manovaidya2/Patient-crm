@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { Tabs } from '../components/ui.jsx'
+import { ClaimChecker, Compliance } from './OperatingChecks.jsx'
 import { api } from '../api/client.js'
 import ContentItemDrawer from '../components/ContentItemDrawer.jsx'
 import CrudList from '../components/CrudList.jsx'
@@ -9,12 +11,18 @@ export default function Approvals() {
   const { can } = useAuth()
   const review = can('approve', 'a')
   const { params } = useRoute()
-  const { data, loading, error, reload } = useApi('/work/approvals')
+  const [tab,setTab]=useState('queue')
+  const { data, loading, error, reload:refresh } = useApi('/work/approvals')
+  const reload=()=>{window.dispatchEvent(new Event('mv:review-changed'));return refresh()}
   const [notes, setNotes] = useState({})
   const decide = async (p, approve) => (await act(() => api.post(`/work/proposals/${p._id}/decide`, { approve, note: notes[p._id] }), approve ? 'Approved' : 'Rejected')) && reload()
   const total = data ? data.content.length + data.studio.length + data.ads.length + data.proposals.length + data.rules.length + data.articles.length + data.consent.length : 0
   return (
-    <PageState loading={loading} error={error}>
+    <>
+    <Tabs tabs={[['queue','Approval queue'],['claim','Claim checker'],['list','Compliance checklist']]} value={tab} onChange={setTab}/>
+    {tab==='claim'&&<ClaimChecker/>}
+    {tab==='list'&&<Compliance edit={can('approve','e')}/>}
+    {tab==='queue'&&<PageState loading={loading} error={error}>
       {data && (
         <>
           <p className="sub" style={{ marginBottom: 12 }}>{total} item(s) waiting for you. Approve, or send back with a reason of at least 10 characters. A person cannot approve what they authored.</p>
@@ -45,6 +53,7 @@ export default function Approvals() {
           {params.item && <ContentItemDrawer id={params.item} onClose={() => go('approve')} onChanged={reload} />}
         </>
       )}
-    </PageState>
+    </PageState>}
+    </>
   )
 }

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { MARKETING_HOME, marketingModuleUrl } from '../../systems/registry.js';
 import { sendMarketingCommand, setMarketingFrame, updateMarketingNavigation } from '../../systems/marketingBridge.js';
@@ -10,7 +10,9 @@ const marketingOrigin = url.origin;
 export default function MarketingCrm() {
   const iframe = useRef(null);
   const page = useParams()['*']?.split('/')[0];
+  const initialUrl = useRef(page ? marketingUrl + '#' + encodeURIComponent(page) : marketingUrl);
   const pendingPage = useRef(page || '');
+  const activePage = useRef('');
   const navigate = useNavigate();
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
@@ -20,12 +22,14 @@ export default function MarketingCrm() {
     const receive = (event) => {
       if (event.source !== iframe.current?.contentWindow || event.origin !== marketingOrigin || event.data?.type !== 'marketing:state') return;
       const next = event.data;
+      activePage.current = next.page || '';
       updateMarketingNavigation(next);
       if (next.page && next.nav?.length) {
         if (pendingPage.current) {
           const requested = pendingPage.current;
           pendingPage.current = '';
-          if (next.page !== requested) {
+          if (next.page !== requested && next.nav.some(([, pages]) => pages.some(([key]) => key === requested))) {
+            pendingPage.current = requested;
             sendMarketingCommand('go', requested);
             return;
           }
@@ -42,10 +46,11 @@ export default function MarketingCrm() {
     };
   }, []);
 
-  useEffect(() => {
-    if (page) {
-      pendingPage.current = page;
+  useLayoutEffect(() => {
+    pendingPage.current = page && activePage.current !== page ? page : '';
+    if (pendingPage.current) {
       sendMarketingCommand('go', page);
+      sendMarketingCommand('request-state');
     }
   }, [page]);
 
@@ -53,7 +58,7 @@ export default function MarketingCrm() {
     <iframe
       ref={iframe}
       title="Marketing CRM"
-      src={marketingUrl}
+      src={initialUrl.current}
       onLoad={() => {
         sendMarketingCommand('request-state');
         if (page) sendMarketingCommand('go', page);

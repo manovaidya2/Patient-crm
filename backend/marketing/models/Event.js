@@ -14,7 +14,7 @@ const eventSchema = new mongoose.Schema(
     appointments: { type: Number, default: 0 },
     patients: { type: Number, default: 0 },
     cost: { type: Number, default: 0 },
-    status: { type: String, enum: ["Planned", "Approved", "Done", "Cancelled"], default: "Planned" },
+    status: { type: String, enum: ["Idea", "Planned", "Approved", "Promoting", "Done", "Cancelled"], default: "Planned" },
     checklist: { type: Map, of: Boolean, default: {} },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
   },

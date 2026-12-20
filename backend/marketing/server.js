@@ -18,6 +18,7 @@ import seoRoutes from "./routes/seoRoutes.js";
 import studioRoutes from "./routes/studioRoutes.js";
 import taskRoutes from "./routes/taskRoutes.js";
 import workRoutes from "./routes/workRoutes.js";
+import publishingRoutes from "./routes/publishingRoutes.js";
 import strategyRoutes from "./routes/strategyRoutes.js";
 import performanceRoutes from "./routes/performanceRoutes.js";
 import { alertsFor } from "./services/alertService.js";
@@ -96,6 +97,7 @@ app.use("/api/content", contentRoutes);
 app.use("/api/studio", studioRoutes);
 app.use("/api/seo", seoRoutes);
 app.use("/api/work", workRoutes);
+app.use("/api/publishing", publishingRoutes);
 app.use("/api/strategy", strategyRoutes);
 app.use("/api/performance", performanceRoutes);
 

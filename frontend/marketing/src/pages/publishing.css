@@ -1,0 +1,17 @@
+.pub-cal{display:grid;grid-template-columns:repeat(7,minmax(115px,1fr));min-width:805px;gap:1px;background:#dae4df;border:1px solid #dae4df;border-radius:14px;overflow:hidden}
+.pub-cal>b,.pub-cal>div{background:white;padding:9px;font-size:12px}
+.pub-cal>b{text-align:center;background:#f4f7f5;color:#64766e}
+.pub-cal>div{min-height:114px}
+.pub-cal .outside{background:#f8faf9;color:#a6b5ae}
+.pub-cal .current{box-shadow:inset 0 0 0 2px #238173}
+.pub-cal button,.pub-board button:not(.btn){display:block;text-align:left;border:none;background:transparent;font:inherit;color:inherit;padding:0;cursor:pointer}
+.pub-board{display:flex;gap:10px;overflow:auto;padding-bottom:12px}
+.pub-board section{background:#eff4f1;border-radius:12px;padding:12px;flex:1 0 154px;min-height:205px;font-size:13px}
+.pub-board article{padding:12px;border-radius:10px;background:white;border:1px solid #dde6e0;margin-top:10px;overflow-wrap:anywhere}
+.pub-board article .sub{margin:7px 0}
+.pub-cal button.pub-chip,.pub-board button.pub-chip{padding:7px;border-radius:6px;background:#eef1f6;color:#374661;margin:5px 0;width:100%;overflow-wrap:anywhere;font-size:12px}
+.pub-chip strong{display:block;font-size:10px;text-transform:uppercase;margin-bottom:3px}
+button.pub-chip.step4{background:#fff2d9;color:#97600f}
+button.pub-chip.step5{background:#e4edff;color:#294d99}
+button.pub-chip.step6{background:#dcf4e8;color:#15614e}
+button.pub-chip:hover{box-shadow:inset 0 0 0 1px currentColor}

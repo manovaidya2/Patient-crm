@@ -37,7 +37,7 @@ export class ApiError extends Error {
 }
 
 async function request(method, path, body, token = getToken()) {
-  const headers = { 'Content-Type': 'application/json' }
+  const headers = { 'Content-Type': path === '/admin/data/replace' ? 'application/vnd.manovaidya.backup+json' : 'application/json' }
   if (token) headers.Authorization = `Bearer ${token}`
   const res = await fetch(`${BASE}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
   let json = null

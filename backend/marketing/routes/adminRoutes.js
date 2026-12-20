@@ -1,5 +1,7 @@
 import express from "express";
-import { BOSS_ROLES, defaultAccess, LEVELS, PAGE_KEYS, ROLE_KEYS } from "../config/roles.js";
+import dataRoutes from "./dataRoutes.js";
+import { BOSS_ROLES, defaultAccess, LANDING, LEVELS, PAGE_KEYS, ROLE_KEYS } from "../config/roles.js";
+import { DEFAULT_SETTINGS } from "../config/seedData.js";
 import { ownerOnly, requirePage } from "../middleware/access.js";
 import AiCall from "../models/AiCall.js";
 import AuditLog from "../models/AuditLog.js";
@@ -16,6 +18,7 @@ import { getSettings, saveSettings } from "../services/settingsService.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 
 const router = express.Router();
+router.use("/data",dataRoutes);
 const h = asyncHandler;
 
 /* ---------- Users (Roles & Access) ---------- */
@@ -70,7 +73,12 @@ router.get(
   requirePage("access", "v"),
   h(async (req, res) => {
     const matrix = await getAccessMatrix();
-    res.json({ success: true, data: { matrix, pages: PAGE_KEYS, levels: LEVELS, defaults: defaultAccess() } });
+    const landing = Object.fromEntries(ROLE_KEYS.map(role=>{
+      const preferred=LANDING[role] || "myday";
+      const visible=key=>matrix[role][key] && matrix[role][key]!=="n";
+      return [role,visible(preferred)?preferred:PAGE_KEYS.find(visible)||""];
+    }));
+    res.json({ success: true, data: { matrix, pages: PAGE_KEYS, levels: LEVELS, defaults: defaultAccess(),landing } });
   })
 );
 
@@ -99,7 +107,7 @@ router.put(
 );
 
 /* ---------- Settings ---------- */
-router.get("/settings", requirePage("settings"), h(async (req, res) => res.json({ success: true, data: { settings: await getSettings() } })));
+router.get("/settings", requirePage("settings"), h(async (req, res) => res.json({ success: true, data: { settings: await getSettings(),defaults:DEFAULT_SETTINGS } })));
 
 router.put(
   "/settings",
@@ -119,7 +127,12 @@ router.get(
     const q = {};
     ["entity", "action", "role"].forEach((k) => typeof req.query[k] === "string" && req.query[k] && (q[k] = req.query[k]));
     const items = await AuditLog.find(q).sort("-at").limit(Math.min(Number(req.query.limit) || 200, 1000)).lean();
-    res.json({ success: true, data: { items } });
+    const contribution = await AuditLog.aggregate([
+      { $match: {at:{$gte:new Date(Date.now()-7*86400000)}} },
+      { $group: {_id:{user:"$user",name:"$userName",role:"$role"},count:{$sum:1},last:{$max:"$at"}} },
+      { $sort:{count:-1} }
+    ]);
+    res.json({ success: true, data: { items, contribution } });
   })
 );
 

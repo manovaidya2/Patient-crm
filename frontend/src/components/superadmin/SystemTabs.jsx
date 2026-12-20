@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Activity, Target, Zap, Sparkle, TrendingUp, Users, LayoutDashboard, LogOut, Settings2, Layers, Search } from 'lucide-react';
-const leadIcons = { track: Activity, engine: Target, ads: Zap, aplan: Sparkle, adeng: Zap, budget: TrendingUp, bridge: Users, smx: TrendingUp, strategy: Layers, intel: Search, lab: Sparkle };
+import { Briefcase, Shield, MapPin, SlidersVertical, Calendar, Book, Grid2X2, Globe, Star, FileText, Activity, Target, Zap, Sparkle, TrendingUp, Users, LayoutDashboard, LogOut, Settings2, Layers, Search } from 'lucide-react';
+const leadIcons = { team:Briefcase,training:Book,sops:Book,approve:Shield,assets:MapPin,tech:SlidersVertical,connect:Zap,scale:MapPin,activity:Activity,access:Shield,settings:SlidersVertical, content: Calendar, wdesk: Book, cauto: Sparkle, cstrat: Target, cplan: Calendar, cprod: Layers, pplay: Book, orgeng: TrendingUp, platforms: Grid2X2, social: TrendingUp, seo: Globe, seoap: Search, trust: Star, orm: Star, pr: FileText, growth: Zap, track: Activity, engine: Target, ads: Zap, aplan: Sparkle, adeng: Zap, budget: TrendingUp, bridge: Users, smx: TrendingUp, strategy: Layers, intel: Search, lab: Sparkle };
 import useBusinessSystems from '../../hooks/useBusinessSystems.js';
 import { OPERATION_KEY } from '../../constants/platform.js';
 import { MARKETING_HOME, MARKETING_SYSTEM, SYSTEM_MODULES, systemModule } from '../../systems/registry.js';
@@ -90,6 +90,7 @@ export function SystemNav({ systemKey, collapsed, onNavigate }) {
         {pages.map(([key, label]) => { const Icon = leadIcons[key] || LayoutDashboard; return <NavLink key={key} to={`${MARKETING_HOME}/${key}`} onClick={onNavigate} title={collapsed ? label : undefined} className={itemClass(collapsed)}>
           {(collapsed || leadIcons[key]) && <Icon size={16} strokeWidth={2} className="shrink-0" />}
           {!collapsed && <span className="min-w-0 flex-1 break-words">{label}</span>}
+          {!collapsed && key==='approve' && marketing.pending>0 && <span className="rounded-full bg-amber-500 px-2 text-xs font-bold text-teal-950">{marketing.pending}</span>}
         </NavLink> })}
       </div>)}
       <button type="button" onClick={() => sendMarketingCommand('logout')} title={collapsed ? 'Marketing sign out' : undefined} className={`mt-4 flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[12.5px] text-teal-100/70 hover:bg-teal-800 hover:text-offwhite-100 ${collapsed ? 'justify-center' : ''}`}>

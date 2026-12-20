@@ -146,6 +146,7 @@ textarea{width:100%;min-height:70px;resize:vertical}
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--brand);color:var(--brand-ink);padding:9px 16px;border-radius:99px;font-weight:600;font-size:13px;z-index:200;box-shadow:0 6px 20px rgba(0,0,0,.25);max-width:90vw}
 .sev{display:flex;gap:10px;padding:10px 12px;border-radius:10px;border-left:4px solid var(--warn);background:var(--surface2);align-items:flex-start}
 .sev.bad{border-color:var(--bad)}.sev.good{border-color:var(--good)}.sev.info{border-color:var(--info)}
+.settings-data .sev b{display:block}
 .sev b{display:block}
 .ring{position:relative;display:inline-grid;place-items:center}
 .ring span{position:absolute;font:700 13px var(--f-display)}

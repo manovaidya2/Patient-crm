@@ -2,6 +2,7 @@ import { DEFAULT_SETTINGS } from "../config/seedData.js";
 import Setting from "../models/Setting.js";
 
 let cache = null;
+export const invalidateSettings = () => { cache = null; };
 let cacheAt = 0;
 
 const merge = (base, over) => {

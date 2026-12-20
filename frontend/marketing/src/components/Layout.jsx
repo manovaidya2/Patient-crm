@@ -4,6 +4,33 @@ import { useAuth } from '../context/AuthContext.jsx'
 import { fmtDT, go, useApi } from './ui.jsx'
 
 const leadIcons = {
+  team:'M3 7h18v14H3zM9 7V3h6v4M7 7v14M17 7v14',
+  training:'M5 3h15v18H5a2 2 0 0 1 0-4h15M3 19V5a2 2 0 0 1 2-2',
+  sops:'M5 3h15v18H5a2 2 0 0 1 0-4h15M3 19V5a2 2 0 0 1 2-2',
+  approve:'M12 2l9 4v6q0 6-9 10Q3 18 3 12V6z',
+  access:'M12 2l9 4v6q0 6-9 10Q3 18 3 12V6z',
+  assets:'M12 22S3 15 3 10a9 9 0 0 1 18 0c0 5-9 12-9 12M9 10a3 3 0 1 0 6 0 3 3 0 0 0-6 0',
+  scale:'M12 22S3 15 3 10a9 9 0 0 1 18 0c0 5-9 12-9 12M9 10a3 3 0 1 0 6 0 3 3 0 0 0-6 0',
+  settings:'M5 3v8m0 4v6m7-18v3m0 4v11m7-18v11m0 4v3M2 11h6m1-5h6m1 8h6',
+  tech:'M5 3v8m0 4v6m7-18v3m0 4v11m7-18v11m0 4v3M2 11h6m1-5h6m1 8h6',
+  connect:'M13 2L3 14h8l-1 8 11-12h-9z',
+  activity:'M2 12h5l3-9 5 18 3-9h4',
+  content: 'M3 5h18v16H3zM7 3v4m10-4v4M3 10h18',
+  cplan: 'M3 5h18v16H3zM7 3v4m10-4v4M3 10h18',
+  wdesk: 'M5 20V5q0-2 2-2h12v18H7q-4-1 0-4h12',
+  pplay: 'M5 20V5q0-2 2-2h12v18H7q-4-1 0-4h12',
+  cauto: 'M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z',
+  cstrat: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M18 12a6 6 0 1 1-12 0 6 6 0 1 1 12 0M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+  cprod: 'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
+  orgeng: 'M2 18l7-7 4 4 9-9m-6 0h6v6',
+  platforms: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  social: 'M2 18l7-7 4 4 9-9m-6 0h6v6',
+  seo: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2q-9 10 0 20 9-10 0-20',
+  seoap: 'M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0M16 16l6 6',
+  trust: 'M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z',
+  orm: 'M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z',
+  pr: 'M5 2h9l5 5v15H5zM14 2v6h5M8 13h8M8 17h8',
+  growth: 'M13 2L3 14h8l-1 8 11-12h-9z',
   strategy: 'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
   intel: 'M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0M16 16l6 6',
   lab: 'M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z',
@@ -17,6 +44,19 @@ const leadIcons = {
   smx: 'M2 18l7-7 4 4 9-9m-6 0h6v6',
 }
 const subtitles = {
+  team:'Roles, rhythm and accountability', training:'Skills, training plans and feedback', sops:'Processes everyone follows',
+  assets:'Files, subscriptions and skills in one place', tech:'Website, tracking and automation projects',
+  connect:'How live data and agents connect', scale:'One engine for every branch', approve:'Nothing goes live unchecked',
+  activity:'Who added and changed what', access:'Who can see and change what', settings:'Export, import and reset',
+  content: 'Plan, write, produce, approve, post',
+  cauto: 'Claude fills empty topics and writes each planned piece in its platform format. People review and approve.',
+  cstrat: 'Monthly plan that turns into daily writing targets',
+  social: 'Followers, organic vs paid growth, engagement',
+  seoap: 'The system picks keywords, writes briefs and drafts, checks them and finds opportunities',
+  orm: 'Reviews, ratings and replies',
+  pr: 'Stories, media, coverage',
+  growth: 'Referrals, PR, creators and landing pages',
+  partners: 'Referrals and events',
   strategy: 'Who we serve, what we say, where they are in the journey',
   intel: 'Know the field and the parent',
   lab: 'Test one thing at a time',
@@ -80,7 +120,7 @@ function Alerts() {
   )
 }
 
-export default function Layout({ page, title, children, embedded = false }) {
+export default function Layout({ page, title, children, embedded = false, pending=0 }) {
   const { session, logout, can } = useAuth()
   const [menu, setMenu] = useState(false)
   const switchRole = (event) => {
@@ -113,6 +153,7 @@ export default function Layout({ page, title, children, embedded = false }) {
               >
                   {leadIcons[key] && <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={leadIcons[key]} /></svg>}
                   {label}
+                  {key==='approve'&&pending>0&&<span className="pill" style={{marginLeft:'auto',background:'#e5931d',color:'#152721'}}>{pending}</span>}
               </button>
             ))}
           </div>

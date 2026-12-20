@@ -8,6 +8,7 @@ const contentItemSchema = new mongoose.Schema(
   {
     month: { type: String, index: true }, // YYYY-MM of posting
     postDate: { type: String, required: true },
+    seedKey: String,
     platform: { type: String, required: true },
     format: { type: String, required: true },
     productionType: { type: String, enum: ["doctor", "faceless", "design", "text", "repurpose"], required: true },

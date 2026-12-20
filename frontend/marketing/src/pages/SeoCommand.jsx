@@ -114,14 +114,15 @@ function Articles() {
   )
 }
 
-export default function SeoCommand() {
+export default function SeoCommand({ embeddedTab }) {
   const { can } = useAuth()
-  const [tab, setTab] = useState('kw')
+  const [selected, setTab] = useState('kw')
+  const tab = embeddedTab || selected
   const edit = can('seo', 'e')
   const dataCol = (k, l) => ({ k, l, render: (r) => r.data?.[k] })
   return (
     <>
-      <Tabs value={tab} onChange={setTab} tabs={[['kw', 'Keyword bank'], ['opp', 'Opportunities'], ['art', 'Articles'], ['pages', 'Page reviews'], ['links', 'Backlinks'], ['gbp', 'Google Business'], ['comp', 'Competitors'], ['report', 'Weekly report']]} />
+      {!embeddedTab && <Tabs value={tab} onChange={setTab} tabs={[['kw', 'Keyword bank'], ['opp', 'Opportunities'], ['art', 'Articles'], ['pages', 'Page reviews'], ['links', 'Backlinks'], ['gbp', 'Google Business'], ['comp', 'Competitors'], ['report', 'Weekly report']]} />}
       {tab === 'kw' && <Keywords />}
       {tab === 'opp' && <Opportunities />}
       {tab === 'art' && <Articles />}

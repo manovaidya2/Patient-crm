@@ -11,7 +11,7 @@ export const useMarketingNavigation = () => useSyncExternalStore(
 );
 
 export const updateMarketingNavigation = (next) => {
-  state = { nav: Array.isArray(next.nav) ? next.nav : [], page: next.page || '' };
+  state = { nav: Array.isArray(next.nav) ? next.nav : [], page: next.page || '', pending: next.page ? next.pending ?? state.pending : 0 };
   listeners.forEach((listener) => listener());
 };
 
