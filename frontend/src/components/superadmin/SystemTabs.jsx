@@ -1,11 +1,11 @@
 import { useEffect } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Briefcase, Shield, MapPin, SlidersVertical, Calendar, Book, Grid2X2, Globe, Star, FileText, Activity, Target, Zap, Sparkle, TrendingUp, Users, LayoutDashboard, LogOut, Settings2, Layers, Search } from 'lucide-react';
-const leadIcons = { team:Briefcase,training:Book,sops:Book,approve:Shield,assets:MapPin,tech:SlidersVertical,connect:Zap,scale:MapPin,activity:Activity,access:Shield,settings:SlidersVertical, content: Calendar, wdesk: Book, cauto: Sparkle, cstrat: Target, cplan: Calendar, cprod: Layers, pplay: Book, orgeng: TrendingUp, platforms: Grid2X2, social: TrendingUp, seo: Globe, seoap: Search, trust: Star, orm: Star, pr: FileText, growth: Zap, track: Activity, engine: Target, ads: Zap, aplan: Sparkle, adeng: Zap, budget: TrendingUp, bridge: Users, smx: TrendingUp, strategy: Layers, intel: Search, lab: Sparkle };
+import { LayoutDashboard, Settings2 } from 'lucide-react';
+import MarketingNav from './MarketingNav.jsx';
 import useBusinessSystems from '../../hooks/useBusinessSystems.js';
 import { OPERATION_KEY } from '../../constants/platform.js';
-import { MARKETING_HOME, MARKETING_SYSTEM, SYSTEM_MODULES, systemModule } from '../../systems/registry.js';
-import { sendMarketingCommand, useMarketingNavigation } from '../../systems/marketingBridge.js';
+import { MARKETING_SYSTEM, SYSTEM_MODULES, systemModule } from '../../systems/registry.js';
+import { useMarketingNavigation } from '../../systems/marketingBridge.js';
 
 // The Super Admin's sidebar: a tab per business system on top; the open system's own menu below
 // (Operation = the current CRM menu).
@@ -84,19 +84,7 @@ export function SystemNav({ systemKey, collapsed, onNavigate }) {
   const module = systemModule(systemKey);
   const items = module?.navItems?.length ? module.navItems : [{ to: systemHomePath(systemKey), icon: LayoutDashboard, label: `${system?.name || 'System'} home`, end: true }];
   if (systemKey === 'marketing' && marketing.nav.length) {
-    return <>
-      {marketing.nav.map(([group, pages]) => <div key={group} className="pt-3">
-        {!collapsed && <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-widest text-teal-100/50">{group}</p>}
-        {pages.map(([key, label]) => { const Icon = leadIcons[key] || LayoutDashboard; return <NavLink key={key} to={`${MARKETING_HOME}/${key}`} onClick={onNavigate} title={collapsed ? label : undefined} className={itemClass(collapsed)}>
-          {(collapsed || leadIcons[key]) && <Icon size={16} strokeWidth={2} className="shrink-0" />}
-          {!collapsed && <span className="min-w-0 flex-1 break-words">{label}</span>}
-          {!collapsed && key==='approve' && marketing.pending>0 && <span className="rounded-full bg-amber-500 px-2 text-xs font-bold text-teal-950">{marketing.pending}</span>}
-        </NavLink> })}
-      </div>)}
-      <button type="button" onClick={() => sendMarketingCommand('logout')} title={collapsed ? 'Marketing sign out' : undefined} className={`mt-4 flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[12.5px] text-teal-100/70 hover:bg-teal-800 hover:text-offwhite-100 ${collapsed ? 'justify-center' : ''}`}>
-        <LogOut size={16} />{!collapsed && 'Marketing sign out'}
-      </button>
-    </>;
+    return <MarketingNav marketing={marketing} collapsed={collapsed} onNavigate={onNavigate} />;
   }
   return (
     <>

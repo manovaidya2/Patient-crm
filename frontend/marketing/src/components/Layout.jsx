@@ -1,26 +1,39 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import './MarketingShell.css'
 import { api } from '../api/client.js'
 import { useAuth } from '../context/AuthContext.jsx'
 import { fmtDT, go, useApi } from './ui.jsx'
 
 const leadIcons = {
-  team:'M3 7h18v14H3zM9 7V3h6v4M7 7v14M17 7v14',
-  training:'M5 3h15v18H5a2 2 0 0 1 0-4h15M3 19V5a2 2 0 0 1 2-2',
-  sops:'M5 3h15v18H5a2 2 0 0 1 0-4h15M3 19V5a2 2 0 0 1 2-2',
-  approve:'M12 2l9 4v6q0 6-9 10Q3 18 3 12V6z',
-  access:'M12 2l9 4v6q0 6-9 10Q3 18 3 12V6z',
-  assets:'M12 22S3 15 3 10a9 9 0 0 1 18 0c0 5-9 12-9 12M9 10a3 3 0 1 0 6 0 3 3 0 0 0-6 0',
-  scale:'M12 22S3 15 3 10a9 9 0 0 1 18 0c0 5-9 12-9 12M9 10a3 3 0 1 0 6 0 3 3 0 0 0-6 0',
-  settings:'M5 3v8m0 4v6m7-18v3m0 4v11m7-18v11m0 4v3M2 11h6m1-5h6m1 8h6',
-  tech:'M5 3v8m0 4v6m7-18v3m0 4v11m7-18v11m0 4v3M2 11h6m1-5h6m1 8h6',
-  connect:'M13 2L3 14h8l-1 8 11-12h-9z',
-  activity:'M2 12h5l3-9 5 18 3-9h4',
+  owner: 'M3 3h7v10H3zM14 3h7v5h-7zM3 17h7v4H3zM14 12h7v9h-7z',
+  home: 'M3 10l9-8 9 8v11h-7v-8h-4v8H3z',
+  rdesk: 'M3 7h18v14H3zM9 7V3h6v4M7 7v14M17 7v14',
+  myday: 'M3 5h18v16H3zM7 3v4m10-4v4M3 10h18m-13 5 3 3 5-5',
+  perfos: 'M2 19l7-7 4 4 9-10m-7 0h7v7',
+  score: 'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M7 12a5 5 0 1 0 10 0 5 5 0 1 0-10 0M12 12h.1',
+  insights: 'M3 3v18h18M8 16v-4m5 4V6m5 10V9',
+  reports: 'M5 3h10l4 4v14H5zM9 12h6m-6 4h6',
+  verify: 'M3 6l2 2 4-4M3 16l2 2 4-4m4-8h8m-8 10h8',
+  partners:
+    'M3 20v-2a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v2M6 7a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0M17 4q6 3 0 6M18 14q4 1 3 6',
+  team: 'M3 7h18v14H3zM9 7V3h6v4M7 7v14M17 7v14',
+  training: 'M5 3h15v18H5a2 2 0 0 1 0-4h15M3 19V5a2 2 0 0 1 2-2',
+  sops: 'M5 3h15v18H5a2 2 0 0 1 0-4h15M3 19V5a2 2 0 0 1 2-2',
+  approve: 'M12 2l9 4v6q0 6-9 10Q3 18 3 12V6z',
+  access: 'M12 2l9 4v6q0 6-9 10Q3 18 3 12V6z',
+  assets: 'M12 22S3 15 3 10a9 9 0 0 1 18 0c0 5-9 12-9 12M9 10a3 3 0 1 0 6 0 3 3 0 0 0-6 0',
+  scale: 'M12 22S3 15 3 10a9 9 0 0 1 18 0c0 5-9 12-9 12M9 10a3 3 0 1 0 6 0 3 3 0 0 0-6 0',
+  settings: 'M5 3v8m0 4v6m7-18v3m0 4v11m7-18v11m0 4v3M2 11h6m1-5h6m1 8h6',
+  tech: 'M5 3v8m0 4v6m7-18v3m0 4v11m7-18v11m0 4v3M2 11h6m1-5h6m1 8h6',
+  connect: 'M13 2L3 14h8l-1 8 11-12h-9z',
+  activity: 'M2 12h5l3-9 5 18 3-9h4',
   content: 'M3 5h18v16H3zM7 3v4m10-4v4M3 10h18',
   cplan: 'M3 5h18v16H3zM7 3v4m10-4v4M3 10h18',
   wdesk: 'M5 20V5q0-2 2-2h12v18H7q-4-1 0-4h12',
   pplay: 'M5 20V5q0-2 2-2h12v18H7q-4-1 0-4h12',
   cauto: 'M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z',
-  cstrat: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M18 12a6 6 0 1 1-12 0 6 6 0 1 1 12 0M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+  cstrat:
+    'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M18 12a6 6 0 1 1-12 0 6 6 0 1 1 12 0M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
   cprod: 'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
   orgeng: 'M2 18l7-7 4 4 9-9m-6 0h6v6',
   platforms: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
@@ -35,19 +48,28 @@ const leadIcons = {
   intel: 'M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0M16 16l6 6',
   lab: 'M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z',
   track: 'M2 12h5l3-9 5 18 3-9h4',
-  engine: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M18 12a6 6 0 1 1-12 0 6 6 0 1 1 12 0M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+  engine:
+    'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M18 12a6 6 0 1 1-12 0 6 6 0 1 1 12 0M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
   ads: 'M13 2L3 14h8l-1 8 11-12h-9z',
   aplan: 'M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z',
   adeng: 'M13 2L3 14h8l-1 8 11-12h-9z',
   budget: 'M2 18l7-7 4 4 9-9m-6 0h6v6',
-  bridge: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 3a4 4 0 0 1 0 8M18 15a4 4 0 0 1 4 4v2',
+  bridge:
+    'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 3a4 4 0 0 1 0 8M18 15a4 4 0 0 1 4 4v2',
   smx: 'M2 18l7-7 4 4 9-9m-6 0h6v6',
 }
 const subtitles = {
-  team:'Roles, rhythm and accountability', training:'Skills, training plans and feedback', sops:'Processes everyone follows',
-  assets:'Files, subscriptions and skills in one place', tech:'Website, tracking and automation projects',
-  connect:'How live data and agents connect', scale:'One engine for every branch', approve:'Nothing goes live unchecked',
-  activity:'Who added and changed what', access:'Who can see and change what', settings:'Export, import and reset',
+  team: 'Roles, rhythm and accountability',
+  training: 'Skills, training plans and feedback',
+  sops: 'Processes everyone follows',
+  assets: 'Files, subscriptions and skills in one place',
+  tech: 'Website, tracking and automation projects',
+  connect: 'How live data and agents connect',
+  scale: 'One engine for every branch',
+  approve: 'Nothing goes live unchecked',
+  activity: 'Who added and changed what',
+  access: 'Who can see and change what',
+  settings: 'Export, import and reset',
   content: 'Plan, write, produce, approve, post',
   cauto: 'Claude fills empty topics and writes each planned piece in its platform format. People review and approve.',
   cstrat: 'Monthly plan that turns into daily writing targets',
@@ -120,9 +142,186 @@ function Alerts() {
   )
 }
 
-export default function Layout({ page, title, children, embedded = false, pending=0 }) {
+const sections = {
+  'Lead Engine': 'engine',
+  Strategy: 'strategy',
+  'Content & platforms': 'content',
+  'Growth partners': 'partners',
+  'Operating system': 'settings',
+}
+function MenuIcon({ name, size = 16 }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d={leadIcons[name] || leadIcons.owner} />
+    </svg>
+  )
+}
+function preference(key, initial) {
+  try {
+    return JSON.parse(localStorage.getItem(key)) ?? initial
+  } catch {
+    return initial
+  }
+}
+function remember(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    /* Session only. */
+  }
+}
+function MarketingSidebar({ session, page, pending, menu, setMenu, logout }) {
+  const [pinned, pin] = useState(() => preference('marketing_sidebar_pinned', false))
+  const [expanded, expand] = useState(() => preference('marketing_sidebar_groups', {}))
+  const [hover, show] = useState(false)
+  const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 767px)').matches)
+  const timer = useRef(null)
+  const compact = !mobile && !pinned && !hover
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 767px)')
+    const resize = () => {
+      setMobile(query.matches)
+      setMenu(false)
+      show(false)
+    }
+    const close = (e) => {
+      if (e.key === 'Escape') setMenu(false)
+    }
+    query.addEventListener('change', resize)
+    document.addEventListener('keydown', close)
+    return () => {
+      clearTimeout(timer.current)
+      query.removeEventListener('change', resize)
+      document.removeEventListener('keydown', close)
+    }
+  }, [setMenu])
+  const delayed = (value) => {
+    clearTimeout(timer.current)
+    if (!pinned && !mobile) timer.current = setTimeout(() => show(value), value ? 120 : 200)
+  }
+  const link = ([key, label]) => (
+    <button
+      key={key}
+      className={'ni' + (page === key ? ' on' : '')}
+      title={compact ? label : undefined}
+      aria-label={label}
+      aria-current={page === key ? 'page' : undefined}
+      onClick={() => {
+        clearTimeout(timer.current)
+        show(false)
+        setMenu(false)
+        go(key)
+      }}
+    >
+      <MenuIcon name={key} />
+      {!compact && <span>{label}</span>}
+      {key === 'approve' && pending > 0 && (
+        <span className="mk-count">{compact ? '' : pending > 99 ? '99+' : pending}</span>
+      )}
+    </button>
+  )
+  return (
+    <>
+      <aside
+        className={'side mk-rail' + (menu ? ' open' : '') + (compact ? ' compact' : '')}
+        inert={mobile && !menu}
+        onMouseEnter={() => delayed(true)}
+        onMouseLeave={() => delayed(false)}
+      >
+        {!mobile && (
+          <button
+            className="mk-pin"
+            aria-label={pinned ? 'Unpin sidebar (open on hover)' : 'Keep sidebar open'}
+            onClick={() => {
+              clearTimeout(timer.current)
+              pin(!pinned)
+              remember('marketing_sidebar_pinned', !pinned)
+              show(false)
+            }}
+          >
+            {pinned ? '‹' : '›'}
+          </button>
+        )}
+        <div className="mk-brand">
+          <span>M</span>
+          {!compact && <b>Manovaidya Business OS</b>}
+          {mobile && (
+            <button aria-label="Close navigation" onClick={() => setMenu(false)}>
+              ×
+            </button>
+          )}
+        </div>
+        <nav aria-label="Main">
+          {session.nav.map(([group, pages]) => {
+            if (compact || group === 'Overview' || session.nav.length === 1)
+              return <div key={group}>{pages.map(link)}</div>
+            const active = pages.some(([key]) => key === page)
+            const open = active || !!expanded[group]
+            return (
+              <div key={group} className="mk-group">
+                <button
+                  className="ni"
+                  aria-expanded={open}
+                  onClick={() => {
+                    const next = { ...expanded, [group]: !open }
+                    expand(next)
+                    remember('marketing_sidebar_groups', next)
+                  }}
+                >
+                  <MenuIcon name={sections[group]} />
+                  <span>{group}</span>
+                  {!open && pending > 0 && pages.some(([k]) => k === 'approve') && (
+                    <span className="mk-count">{pending > 99 ? '99+' : pending}</span>
+                  )}
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    aria-hidden="true"
+                  >
+                    <path d={open ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'} />
+                  </svg>
+                </button>
+                {open && <div className="mk-links">{pages.map(link)}</div>}
+              </div>
+            )
+          })}
+        </nav>
+        <div className="mk-account">
+          {!compact && (
+            <div>
+              <b>{session.user.name}</b>
+              <div>{session.user.roleName}</div>
+            </div>
+          )}
+          <button onClick={logout} title="Sign out" aria-label="Sign out">
+            ↪
+          </button>
+        </div>
+      </aside>
+      <div className={'scrim' + (menu ? ' on' : '')} onClick={() => setMenu(false)} />
+    </>
+  )
+}
+export default function Layout({ page, title, children, embedded = false, pending = 0 }) {
   const { session, logout, can } = useAuth()
   const [menu, setMenu] = useState(false)
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [page])
   const switchRole = (event) => {
     const role = event.target.value
     if (role === session.user.role) return
@@ -130,57 +329,41 @@ export default function Layout({ page, title, children, embedded = false, pendin
     logout()
   }
   return (
-    <div className={`app ${embedded ? 'embedded' : ''}`}>
-      {!embedded && <nav className={`side ${menu ? 'open' : ''}`} aria-label="Main">
-        <div className="logo">
-          <div className="mk">M</div>
-          <div>
-            <b>Manovaidya</b>
-            <small>Business OS · Marketing</small>
-          </div>
-        </div>
-        {session.nav.map(([group, pages]) => (
-          <div key={group}>
-            <div className="ng">{group}</div>
-            {pages.map(([key, label]) => (
-              <button
-                key={key}
-                className={`ni ${page === key ? 'on' : ''}`}
-                onClick={() => {
-                  go(key)
-                  setMenu(false)
-                }}
-              >
-                  {leadIcons[key] && <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={leadIcons[key]} /></svg>}
-                  {label}
-                  {key==='approve'&&pending>0&&<span className="pill" style={{marginLeft:'auto',background:'#e5931d',color:'#152721'}}>{pending}</span>}
-              </button>
-            ))}
-          </div>
-        ))}
-        <div style={{ marginTop: 'auto', padding: '16px 10px 0', fontSize: 12, color: 'var(--side-ink2)' }}>
-          <div style={{ color: '#fff', fontWeight: 600 }}>{session.user.name}</div>
-          <div>{session.user.roleName}</div>
-          <button className="btn sm" style={{ marginTop: 8 }} onClick={logout}>
-            Sign out
-          </button>
-        </div>
-      </nav>}
-      {!embedded && <div className={`scrim ${menu ? 'on' : ''}`} onClick={() => setMenu(false)} />}
+    <div className={`app marketing-shell ${embedded ? 'embedded' : ''}`}>
+      {!embedded && <MarketingSidebar {...{ session, page, pending, menu, setMenu, logout }} />}
       <main className="main">
         <div className="top">
-          {!embedded && <button className="btn sm menu" onClick={() => setMenu(true)} aria-label="Open menu">
-            ☰
-          </button>}
-          {subtitles[page] ? <div>
-            <h1>{title}</h1>
-            <div className="sub">{subtitles[page]} · Your access: {can(page, 'a') ? 'Approve' : can(page, 'e') ? 'Full edit' : 'View only'}</div>
-          </div> : <h1>{title}</h1>}
+          {!embedded && (
+            <button className="btn sm menu" onClick={() => setMenu(true)} aria-label="Open menu">
+              ☰
+            </button>
+          )}
+          {subtitles[page] ? (
+            <div>
+              <h1>
+                <MenuIcon name={page} size={20} />
+                {title}
+              </h1>
+              <div className="sub">
+                {subtitles[page]} · Your access:{' '}
+                {can(page, 'a') ? 'Approve' : can(page, 'e') ? 'Full edit' : 'View only'}
+              </div>
+            </div>
+          ) : (
+            <h1>
+              <MenuIcon name={page} size={20} />
+              {title}
+            </h1>
+          )}
           <div className="sp" />
           <label className="role-switch">
             <span>View as</span>
             <select aria-label="View as Marketing role" value={session.user.role} onChange={switchRole}>
-              {(session.roles || []).map(([role, label]) => <option key={role} value={role}>{label}</option>)}
+              {(session.roles || []).map(([role, label]) => (
+                <option key={role} value={role}>
+                  {label}
+                </option>
+              ))}
             </select>
           </label>
           <Alerts />
