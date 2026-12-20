@@ -43,6 +43,11 @@ export const NAV = [
     ["bridge", "Sales Bridge"],
     ["smx", "Lead Journey & ROI"],
   ]],
+  ["Strategy", [
+    ["strategy", "Strategy & Audiences"],
+    ["intel", "Competitors & Market"],
+    ["lab", "Ideas & Experiments"],
+  ]],
   ["Content & platforms", [
     ["wdesk", "Writer's Desk"],
     ["cplan", "Content Plan (next month)"],
@@ -51,7 +56,6 @@ export const NAV = [
     ["platforms", "Platforms Hub"],
     ["orgeng", "Organic Growth Engine"],
     ["seo", "SEO Command"],
-    ["lab", "Ideas & Libraries"],
     ["trust", "Trust & Testimonials"],
   ]],
   ["Growth partners", [["partners", "Partners & Events"]]],
@@ -95,6 +99,8 @@ const MATRIX = {
   platforms: M("e e v e e n n n n n n"),
   orgeng:    M("e e v v e v v e n v n"),
   seo:       M("e e v e v n n v n v n"),
+  strategy:  M("e e n n n n n n v v n"),
+  intel:     M("e e n v n n n e v v n"),
   lab:       M("e e e v e v v e n v v"),
   trust:     M("e e v v v n n v n v a"),
   partners:  M("e e n n n n n n e v n"),

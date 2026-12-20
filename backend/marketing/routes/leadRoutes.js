@@ -14,6 +14,7 @@ import { channelStats, leadConsistency, summarizeChannelRows } from "../services
 import { queueFor, STEP_LABEL } from "../services/pipelineService.js";
 import { getSettings } from "../services/settingsService.js";
 import { ownerOperations } from "../services/ownerDashboardService.js";
+import { ownerSample } from "../services/ownerSampleService.js";
 import { marketingReports } from "../services/reportService.js";
 import { askClaude } from "../services/claudeService.js";
 import { canAny } from "../services/accessService.js";
@@ -46,6 +47,11 @@ router.post("/reports/:period/analysis", requirePage("reports"), h(async (req, r
   });
   res.json({ success: true, data: { analysis: data } });
 }));
+
+/* ---------- Owner dashboard, sample data (read-only: built from seed data, never reads or writes the database) ---------- */
+router.get("/dashboard/sample", requirePage("owner", "v"), (_req, res) => {
+  res.json({ success: true, data: ownerSample() });
+});
 
 /* ---------- Owner / Head dashboard (spec §9 summary) ---------- */
 router.get("/dashboard/operations", requirePage("owner", "v"), h(async (req, res) => {

@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Activity, Target, Zap, Sparkle, TrendingUp, Users, LayoutDashboard, LogOut, Settings2 } from 'lucide-react';
-const leadIcons = { track: Activity, engine: Target, ads: Zap, aplan: Sparkle, adeng: Zap, budget: TrendingUp, bridge: Users, smx: TrendingUp };
+import { Activity, Target, Zap, Sparkle, TrendingUp, Users, LayoutDashboard, LogOut, Settings2, Layers, Search } from 'lucide-react';
+const leadIcons = { track: Activity, engine: Target, ads: Zap, aplan: Sparkle, adeng: Zap, budget: TrendingUp, bridge: Users, smx: TrendingUp, strategy: Layers, intel: Search, lab: Sparkle };
 import useBusinessSystems from '../../hooks/useBusinessSystems.js';
 import { OPERATION_KEY } from '../../constants/platform.js';
 import { MARKETING_HOME, MARKETING_SYSTEM, SYSTEM_MODULES, systemModule } from '../../systems/registry.js';

@@ -10,7 +10,8 @@
     "migrate:users": "node scripts/migrateUsers.js",
     "seed": "node scripts/seed.js",
     "seed:demo": "node scripts/seedFirstVisitDemo.js",
-    "seed:lead-engine": "node scripts/seedLeadWorkspace.js"
+    "seed:lead-engine": "node scripts/seedLeadWorkspace.js",
+    "seed:strategy": "node scripts/seedStrategy.js"
   },
   "dependencies": {
     "@google/genai": "^2.10.0",

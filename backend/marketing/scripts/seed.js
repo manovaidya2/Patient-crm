@@ -5,7 +5,8 @@
 import "../config/loadEnv.js";
 import mongoose from "mongoose";
 import { ROLES } from "../config/roles.js";
-import { CHANNEL_KEYS, CLAIM_RULES, PLATFORMS, PLAYBOOK_RULES, RECURRING_TASKS, ROUTES } from "../config/seedData.js";
+import { CLAIM_RULES, PLATFORMS, PLAYBOOK_RULES, RECURRING_TASKS, ROUTES } from "../config/seedData.js";
+import { sampleChannelDays } from "../config/sampleData.js";
 import Ad from "../models/Ad.js";
 import ClaimRule from "../models/ClaimRule.js";
 import ContentItem from "../models/ContentItem.js";
@@ -69,22 +70,10 @@ const run = async () => {
 
   if (SAMPLE) {
     const today = todayIST();
-    let seed = 20261009;
-    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    for (let i = 30; i >= 1; i--) {
-      const date = addDays(today, -i);
-      const L = Math.round(40 + rnd() * 30);
-      const q = Math.round(L * (0.5 + rnd() * 0.18));
-      const vals = {
-        meta: { spend: Math.round(L * (190 + rnd() * 70)), leads: L, qualified: q, fake: Math.round(L * 0.1), appointments: Math.round(q * 0.18), patients: Math.round(q * 0.06) },
-        google: { spend: Math.round(1500 + rnd() * 900), leads: 4, qualified: 3, fake: 0, appointments: 1, patients: 0 },
-        seo: { spend: 0, leads: Math.round(rnd() * 3), qualified: 1, fake: 0, appointments: 0, patients: 0 },
-        social: { spend: 0, leads: Math.round(rnd() * 3), qualified: 1, fake: 0, appointments: 0, patients: 0 },
-        ref: { spend: 0, leads: Math.round(rnd() * 2), qualified: 1, fake: 0, appointments: 1, patients: 0 },
-        events: { spend: 0, leads: 0, qualified: 0, fake: 0, appointments: 0, patients: 0 },
-      };
-      for (const ch of CHANNEL_KEYS) await DailyChannel.findOneAndUpdate({ date, channel: ch }, { ...vals[ch], source: "manual", sample: true, confirmedAt: i > 1 ? new Date() : undefined }, { upsert: true });
-    }
+    const yesterday = addDays(today, -1);
+    // Same numbers as the owner sample API (config/sampleData.js), so the seeded sample and the page agree.
+    for (const { date, channel, ...values } of sampleChannelDays(today))
+      await DailyChannel.findOneAndUpdate({ date, channel }, { ...values, source: "manual", sample: true, confirmedAt: date === yesterday ? undefined : new Date() }, { upsert: true });
     const month = nextMonth(today);
     await upsert(MonthlyPlan, { month }, {
       theme: "Growth that starts from within", focus: "S4 Tried everything", goals: "60 qualified leads per day; 90% ready by day 28",

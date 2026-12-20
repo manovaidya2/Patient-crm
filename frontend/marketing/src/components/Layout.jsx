@@ -4,6 +4,9 @@ import { useAuth } from '../context/AuthContext.jsx'
 import { fmtDT, go, useApi } from './ui.jsx'
 
 const leadIcons = {
+  strategy: 'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
+  intel: 'M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0M16 16l6 6',
+  lab: 'M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z',
   track: 'M2 12h5l3-9 5 18 3-9h4',
   engine: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M18 12a6 6 0 1 1-12 0 6 6 0 1 1 12 0M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
   ads: 'M13 2L3 14h8l-1 8 11-12h-9z',
@@ -14,6 +17,9 @@ const leadIcons = {
   smx: 'M2 18l7-7 4 4 9-9m-6 0h6v6',
 }
 const subtitles = {
+  strategy: 'Who we serve, what we say, where they are in the journey',
+  intel: 'Know the field and the parent',
+  lab: 'Test one thing at a time',
   engine: "From today's leads to 200 qualified a day",
   ads: 'Meta and Google, with human approval',
   aplan: "Ads run one week ahead: this week we build and approve next week's tests",

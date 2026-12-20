@@ -7,7 +7,7 @@ const AdEngine = lazy(() => import('./pages/AdEngine.jsx'))
 import Approvals from './pages/Approvals.jsx'
 import ContentPlan from './pages/ContentPlan.jsx'
 import ContentProduction from './pages/ContentProduction.jsx'
-import Libraries from './pages/Libraries.jsx'
+const Strategy = lazy(() => import('./pages/Strategy.jsx'))
 import Login from './pages/Login.jsx'
 import MyDay from './pages/MyDay.jsx'
 import MyDesk from './pages/MyDesk.jsx'
@@ -62,7 +62,9 @@ const PAGES = {
   platforms: ['Platforms Hub', PlatformsHub],
   orgeng: ['Organic Growth Engine', OrganicGrowth],
   seo: ['SEO Command', SeoCommand],
-  lab: ['Ideas & Libraries', Libraries],
+  strategy: ['Strategy & Audiences', Strategy],
+  intel: ['Competitors & Market', Strategy],
+  lab: ['Ideas & Experiments', Strategy],
   trust: ['Trust & Testimonials', Trust],
   partners: ['Partners & Events', Partners],
   approve: ['Approvals & Compliance', Approvals],

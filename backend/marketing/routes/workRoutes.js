@@ -66,6 +66,7 @@ router.use(
 
 /* ---------- Libraries: hooks, swipe file, CTAs, brand voice, idea inbox, VoC, research log, ad learnings, trends, series ---------- */
 const libraryPages = {
+  voc: ["lab", "intel"],
   idea: ["lab", "rdesk"], research: ["lab", "rdesk", "pplay"],
   adlearning: ["lab", "adeng"], trend: ["lab", "orgeng"], series: ["lab", "orgeng"],
 };
