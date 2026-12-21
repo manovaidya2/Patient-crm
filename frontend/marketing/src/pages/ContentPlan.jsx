@@ -46,7 +46,7 @@ export default function ContentPlan() {
       reload()
     } catch (e) {
       if (e.status === 409 && window.confirm(`${e.message}`)) return approve(true)
-      toast(e.message)
+      toast(e.message, 'error')
     }
   }
   const fillAi = async () => {

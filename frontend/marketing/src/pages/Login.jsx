@@ -84,7 +84,7 @@ export default function Login() {
       }
       if (!creating || s.user.role !== 'owner' || !['e', 'a'].includes(s.access.access)) {
         go(s.landing)
-        if (creating) toast('Creating a role login requires edit access to Roles & Access.')
+        if (creating) toast('Creating a role login requires edit access to Roles & Access.', 'info')
       }
     } catch (ex) {
       setErr(ex.message)

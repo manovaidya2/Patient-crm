@@ -114,7 +114,7 @@ export default function MyDay({ dashboard = false }) {
   const isDone = (row) => pending.get(row._id) ?? queued.value(row)
   const isSaving = (id) => pending.has(id) || queued.saving(id)
   const toggle = (t, done) => {
-    if (t.auto) return toast('This task ticks itself when the system sees the work done.')
+    if (t.auto) return toast('This task ticks itself when the system sees the work done.', 'info')
     if (t.proof === 'tick') return queued.save(t, done, (checked) => persistCheck(t, checked))
     if (done) return setProof(t)
     return act(() => saveProof(t, false))

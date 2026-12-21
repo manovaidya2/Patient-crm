@@ -65,7 +65,7 @@ function Studio({ id, onClose, onChanged }) {
       setP({ ...r.item, author: p.author })
       if (to === 8) setRules((await api.get(`/studio/${id}`)).rules || [])
     } catch (e) {
-      toast(e.message)
+      toast(e.message, 'error')
     }
   }
   const submit = async () => {
@@ -237,7 +237,7 @@ function ItemRedirect({ id }) {
         if (r) return go('wdesk', { piece: r.item._id })
       }
       go('cprod', { item: id })
-    }).catch((e) => toast(e.message))
+    }).catch((e) => toast(e.message, 'error'))
   }, [id])
   return null
 }

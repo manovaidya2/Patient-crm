@@ -1,6 +1,7 @@
 /* eslint-disable react-refresh/only-export-components */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api/client.js'
+import { toast } from './notify.jsx'
 
 export const STEP_LABEL = { topic: 'Topic', kw: 'Keywords', script: 'Script', sappr: 'Script approval', shoot: 'Shoot', make: 'Make video', design: 'Design', edit: 'Edit', final: 'Final approval', sched: 'Schedule', posted: 'Posted' }
 /* ---------- formatting ---------- */
@@ -110,22 +111,8 @@ export function usePendingRows() {
   return { pending, save }
 }
 
-/* ---------- toast ---------- */
-export const toast = (msg) => window.dispatchEvent(new CustomEvent('mv:toast', { detail: msg }))
-export function Toaster() {
-  const [m, setM] = useState('')
-  useEffect(() => {
-    let t
-    const f = (e) => {
-      setM(e.detail)
-      clearTimeout(t)
-      t = setTimeout(() => setM(''), 3200)
-    }
-    window.addEventListener('mv:toast', f)
-    return () => window.removeEventListener('mv:toast', f)
-  }, [])
-  return m ? <div className="toast" role="status">{m}</div> : null
-}
+/* ---------- toast (see notify.jsx) ---------- */
+export { toast, Toaster } from './notify.jsx'
 
 // Run an API action, toast the result, and report errors.
 export const act = async (fn, ok) => {
@@ -134,7 +121,7 @@ export const act = async (fn, ok) => {
     if (ok) toast(ok)
     return r
   } catch (e) {
-    toast(e.message)
+    toast(e.message, 'error')
     return null
   }
 }

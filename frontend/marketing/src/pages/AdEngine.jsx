@@ -51,7 +51,7 @@ function AdDrawer({ id, onClose, onChanged, readOnly = false }) {
     api
       .get(`/ads/${id}`)
       .then((d) => setAd(d.item))
-      .catch((e) => toast(e.message))
+      .catch((e) => toast(e.message, 'error'))
   useEffect(() => {
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps

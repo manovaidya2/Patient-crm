@@ -264,7 +264,7 @@ function Auto({ settings, edit, save, boss }) {
   const due = waiting.filter((r) => (r.deadlines?.script || r.postDate) <= addDays(today, 7)).slice(0, 6)
   const modes = { writer_finishes: 'Writer finishes', no_writer: 'No writer' }
   const draft = async (batch) => {
-    if (!settings.connected) return toast('Claude is not connected. Configure the server API key first.')
+    if (!settings.connected) return toast('Claude is not connected. Configure the server API key first.', 'error')
     setBusy(true)
     try {
       for (const r of batch) {
