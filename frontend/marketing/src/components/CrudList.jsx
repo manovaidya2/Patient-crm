@@ -3,7 +3,7 @@ import { api } from '../api/client.js'
 import { Card, FormModal, PageState, Table, toast, useApi } from './ui.jsx'
 
 // Table + add/edit form over one API collection that returns { items }.
-export default function CrudList({ title, sub, path, cols, fields, canEdit = true, defaults = {}, toForm = (r) => r, fromForm = (v) => v, addLabel = 'Add', openAdd = false, extraActions, rowActions, canDelete = true, filterRows = (r) => r }) {
+export default function CrudList({ title, sub, path, cols, fields, canEdit = true, defaults = {}, toForm = (r) => r, fromForm = (v) => v, addLabel = 'Add', openAdd = false, extraActions, rowActions, canDelete = true, filterRows = (r) => r, onSaved }) {
   const { data, loading, error, reload, updateData } = useApi(path)
   const [edit, setEdit] = useState(() => canEdit && fields && openAdd ? { ...defaults } : null)
   const base = path.split('?')[0]
@@ -31,6 +31,7 @@ export default function CrudList({ title, sub, path, cols, fields, canEdit = tru
             }))
             toast('Saved')
             reload()
+            if (onSaved) await onSaved()
           }}
         />
       )}

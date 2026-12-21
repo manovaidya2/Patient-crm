@@ -57,7 +57,7 @@ function Matrix({onSaved}) {
 }
 
 export default function RolesAccess() {
-  const { can, user } = useAuth()
+  const { can, user, notifyAccessChanged } = useAuth()
   const { params } = useRoute()
   const [tab, setTab] = useState(params.create==='login'?'users':'matrix')
   const roles=useApi('/admin/access')
@@ -66,7 +66,7 @@ export default function RolesAccess() {
     <>
       <Tabs value={tab} onChange={setTab} tabs={[['matrix', 'Access matrix'],['users', 'Team']]} />
       {tab === 'users' && (
-        <CrudList key={String(openAdd)} title="Users" sub="The Marketing Owner creates team logins and assigns roles." path="/admin/users" canEdit={user.role === 'owner' && can('access', 'e')} canDelete={false} defaults={{ role: 'social', isActive: true }} addLabel="Create role login" openAdd={openAdd}
+        <CrudList key={String(openAdd)} title="Users" sub="The Marketing Owner creates team logins and assigns roles." path="/admin/users" canEdit={user.role === 'owner' && can('access', 'e')} canDelete={false} defaults={{ role: 'social', isActive: true }} addLabel="Create role login" openAdd={openAdd} onSaved={notifyAccessChanged}
           cols={[{ k: 'name', l: 'Name' }, { k: 'email', l: 'Email' }, { k: 'role', l: 'Role', render: (r) => ROLE_LABEL[r.role] }, { k: 'title', l: 'Title' }, { k: 'isActive', l: 'Status', render: (r) => (r.isActive ? <Pill c="good">Active</Pill> : <Pill>Inactive</Pill>) }]}
           toForm={(r) => ({ ...r, password: '' })} fromForm={(v) => { const b = { name: v.name, email: v.email, role: v.role, title: v.title, isActive: v.isActive !== false }; if (v.password) b.password = v.password; return b }}
           fields={(user) => [

@@ -1,6 +1,6 @@
 import express from "express";
 import rateLimit from "express-rate-limit";
-import { DESK_NAME, LANDING, NAV, ROLE_NAME, ROLES } from "../config/roles.js";
+import { DESK_NAME, LANDING, NAV, ROLE_KEYS, ROLE_NAME, ROLES } from "../config/roles.js";
 import { protect } from "../middleware/auth.js";
 import User from "../models/User.js";
 import { getAccessFor } from "../services/accessService.js";
@@ -17,13 +17,17 @@ export const sessionFor = async (user, { fresh = false } = {}) => {
   const nav = NAV.map(([group, pages]) => [group, pages.filter(([key]) => access[key] && access[key] !== "n")]).filter(([, pages]) => pages.length);
   let landing = LANDING[user.role] || "myday";
   if (!access[landing] || access[landing] === "n") landing = nav[0]?.[1]?.[0]?.[0] || "";
+  const activeRoles = await User.find({ isActive: true }).distinct("role");
+  const dynamicRoles = ROLES.filter(([role]) =>
+    role === "owner" || role === user.role || (ROLE_KEYS.includes(role) && activeRoles.includes(role))
+  );
   return {
     user: { _id: user._id, name: user.name, email: user.email, role: user.role, roleName: ROLE_NAME[user.role], title: user.title },
     access,
     nav,
     landing,
     deskName: DESK_NAME[user.role] || "My Desk",
-    roles: ROLES,
+    roles: dynamicRoles,
   };
 };
 
