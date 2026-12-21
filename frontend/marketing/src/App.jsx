@@ -121,11 +121,13 @@ function Shell() {
     window.addEventListener('message', receive)
     return () => window.removeEventListener('message', receive)
   }, [embedded, logout])
+  // Report the current page to whichever frame embeds this app (embedded or not), so the parent
+  // URL can follow in-app navigation. Standalone use (no parent frame) sends nothing.
   useEffect(() => {
-    if (!embedded || window.parent === window) return
+    if (window.parent === window) return
     const parentOrigin = document.referrer ? new URL(document.referrer).origin : '*'
     window.parent.postMessage({ type: 'marketing:state', nav: session?.nav || [], page: session ? page : '', pending }, parentOrigin)
-  }, [embedded, session, page,pending])
+  }, [session, page, pending])
   const allowed = session && PAGES[page] && can(page, 'v')
   useEffect(() => {
     if (session?.landing && !allowed) go(session.landing)

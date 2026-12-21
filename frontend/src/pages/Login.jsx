@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Lock, AlertCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -7,6 +7,35 @@ import Button from '../components/ui/Button.jsx';
 import { getDefaultRoute } from '../constants/roles.js';
 import BrandLogo from '../components/BrandLogo.jsx';
 import { marketingModuleUrl } from '../systems/registry.js';
+
+// Marketing CRM inside the login page. Its own pages report back (marketing:state), so the
+// address bar shows the page you are on, and a refresh reopens that same page.
+const MarketingLogin = () => {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const frame = useRef(null);
+  const [src] = useState(() => {
+    const url = marketingModuleUrl();
+    if (location.hash) url.hash = location.hash;
+    return url.toString();
+  });
+  const marketingOrigin = new URL(src).origin;
+
+  useEffect(() => {
+    const receive = (event) => {
+      if (event.source !== frame.current?.contentWindow || event.origin !== marketingOrigin) return;
+      if (event.data?.type !== 'marketing:state' || !event.data.page) return;
+      const hash = `#${event.data.page}`;
+      if (window.location.hash !== hash) {
+        navigate({ pathname: '/login', search: '?system=marketing', hash }, { replace: true });
+      }
+    };
+    window.addEventListener('message', receive);
+    return () => window.removeEventListener('message', receive);
+  }, [navigate, marketingOrigin]);
+
+  return <iframe ref={frame} title="Marketing CRM" src={src} className="block h-dvh w-full border-0 bg-[#e2eafa]" />;
+};
 
 const Login = () => {
   const { login, user } = useAuth();
@@ -36,11 +65,7 @@ const Login = () => {
     }
   };
 
-  if (searchParams.get('system') === 'marketing') {
-    return (
-      <iframe title="Marketing CRM" src={marketingModuleUrl().href} className="block h-dvh w-full border-0 bg-[#e2eafa]" />
-    );
-  }
+  if (searchParams.get('system') === 'marketing') return <MarketingLogin />;
 
   if (user) return <Navigate to={getDefaultRoute(user.role)} replace />;
 
