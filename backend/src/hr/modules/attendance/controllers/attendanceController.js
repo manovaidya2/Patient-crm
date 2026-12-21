@@ -244,7 +244,7 @@ const markAllPresent = asyncHandler(async (req, res) => {
     const profile = await ensureProfile(row.id, req);
     if (!profile) continue;
     const done = await HrAttendance.updateOne({ employee: profile._id, date }, { $setOnInsert: { employee: profile._id, date, code: 'P', source: 'hr', byName: req.user.name || '' } }, { upsert: true });
-    if (done.upsertedCount) marked += 1;
+    if (done.upsertedCount) { marked += 1; require('../changeLog').recordAllPresent(req, { profile, person: row, date }); }
   }
   if (marked) logActivity(req, { area: 'attendance', action: 'Marked present', text: `${marked} people marked present on ${date}` });
   res.json({ success: true, marked });
