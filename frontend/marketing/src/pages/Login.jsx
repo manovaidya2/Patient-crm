@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api/client.js'
-import { go, ROLE_LABEL, toast, useRoute } from '../components/ui.jsx'
+import { go, parseHash, ROLE_LABEL, toast, useRoute } from '../components/ui.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import brandMark from '../assets/manovaidya-mark.jpg'
 import signInImage from '../assets/marketing-sign-in.webp'
@@ -82,8 +82,12 @@ export default function Login() {
       if (!creating && switchRole && switchRole !== s.user.role) {
         toast(`Signed in as ${s.user.roleName || ROLE_LABEL[s.user.role] || s.user.role} using this account's permissions.`)
       }
+      // If the session expired while the user was on a page, sign them back into that page
+      // (when this role can open it) instead of always jumping to the landing page.
+      const returnPage = parseHash().page
+      const canReturn = !creating && !!returnPage && s.nav.some(([, pages]) => pages.some(([key]) => key === returnPage))
       if (!creating || s.user.role !== 'owner' || !['e', 'a'].includes(s.access.access)) {
-        go(s.landing)
+        if (!canReturn) go(s.landing)
         if (creating) toast('Creating a role login requires edit access to Roles & Access.', 'info')
       }
     } catch (ex) {

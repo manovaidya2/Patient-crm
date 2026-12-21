@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api/client.js'
 import { toast } from './notify.jsx'
+import { useInView } from './useInView.js'
 
 export const STEP_LABEL = { topic: 'Topic', kw: 'Keywords', script: 'Script', sappr: 'Script approval', shoot: 'Shoot', make: 'Make video', design: 'Design', edit: 'Edit', final: 'Final approval', sched: 'Schedule', posted: 'Posted' }
 /* ---------- formatting ---------- */
@@ -151,20 +152,24 @@ export const Kpi = ({ label, value, sub, tone }) => (
     </div>
   </div>
 )
-export const Bar = ({ p, c = '' }) => (
-  <div className="bar" role="progressbar" aria-valuenow={Math.round(p || 0)} aria-valuemin={0} aria-valuemax={100}>
-    <i className={c} style={{ width: `${Math.max(0, Math.min(100, p || 0))}%` }} />
-  </div>
-)
+export const Bar = ({ p, c = '' }) => {
+  const [ref, inView] = useInView()
+  return (
+    <div ref={ref} className="bar" role="progressbar" aria-valuenow={Math.round(p || 0)} aria-valuemin={0} aria-valuemax={100}>
+      <i className={`${c} tw-origin-left ${inView ? '[@media(prefers-reduced-motion:no-preference)]:tw-animate-chart-bar' : ''}`} style={{ width: `${Math.max(0, Math.min(100, p || 0))}%` }} />
+    </div>
+  )
+}
 export function Ring({ p = 0, size = 54, col = 'var(--c1)' }) {
+  const [ref, inView] = useInView()
   const r = size / 2 - 5
-  const c = 2 * Math.PI * r
   const v = Math.max(0, Math.min(100, p))
   return (
-    <span className="ring" style={{ width: size, height: size }}>
+    <span ref={ref} className="ring" style={{ width: size, height: size }}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--surface2)" strokeWidth="5" />
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={col} strokeWidth="5" strokeLinecap="round" strokeDasharray={`${(c * v) / 100} ${c}`} transform={`rotate(-90 ${size / 2} ${size / 2})`} />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={col} strokeWidth="5" strokeLinecap="round" pathLength="100" strokeDasharray={`${v} 100`}
+          className={inView ? '[@media(prefers-reduced-motion:no-preference)]:tw-animate-chart-ring' : ''} style={{ '--chart-v': v, '--chart-g': 100 }} transform={`rotate(-90 ${size / 2} ${size / 2})`} />
       </svg>
       <span>{Math.round(v)}%</span>
     </span>
@@ -368,6 +373,12 @@ const niceMax = (v) => {
   return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p
 }
 export function LineChart({ labels, series, target, targetLabel = 'Target', h = 230, aria = 'Line chart' }) {
+  const [ref, inView] = useInView()
+  // Full class names are written out literally so Tailwind generates them.
+  const reveal = (delayMs, animClass = '[@media(prefers-reduced-motion:no-preference)]:tw-animate-chart-fade') => ({
+    className: inView ? animClass : '',
+    style: { animationDelay: `${delayMs}ms` },
+  })
   const W = 720
   const L = 42
   const R = 14
@@ -379,7 +390,7 @@ export function LineChart({ labels, series, target, targetLabel = 'Target', h = 
   const y = (v) => T + (h - T - B) * (1 - v / mx)
   const step = Math.ceil(n / 7)
   return (
-    <svg viewBox={`0 0 ${W} ${h}`} width="100%" role="img" aria-label={aria} style={{ display: 'block', maxWidth: '100%', height: 'auto' }}>
+    <svg ref={ref} viewBox={`0 0 ${W} ${h}`} width="100%" role="img" aria-label={aria} style={{ display: 'block', maxWidth: '100%', height: 'auto' }}>
       {[0, 1, 2, 3, 4].map((i) => {
         const v = (mx * i) / 4
         return (
@@ -399,22 +410,34 @@ export function LineChart({ labels, series, target, targetLabel = 'Target', h = 
         ) : null
       )}
       {target ? (
-        <g>
+        <g {...reveal(400)}>
           <line x1={L} x2={W - R} y1={y(target)} y2={y(target)} stroke="var(--accent)" strokeWidth="1.6" strokeDasharray="6 5" />
           <text x={W - R} y={y(target) - 5} textAnchor="end" style={{ fill: 'var(--accent)', fontWeight: 600 }}>
             {targetLabel} {target}
           </text>
         </g>
       ) : null}
-      {series.map((s) => {
+      {series.map((s, si) => {
         const pts = s.v.map((v, i) => [x(i), y(v)])
         const d = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ')
         const e = pts[pts.length - 1]
         return (
           <g key={s.n}>
-            {s.area && pts.length > 0 && <path d={`${d} L${e[0]} ${y(0)} L${pts[0][0]} ${y(0)} Z`} fill={s.c} opacity=".13" />}
-            <path d={d} fill="none" stroke={s.c} strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" />
-            {e && <circle cx={e[0]} cy={e[1]} r="4" fill={s.c} stroke="var(--surface)" strokeWidth="2" />}
+            {s.area && pts.length > 0 && (
+              <g {...reveal(900 + si * 150)}>
+                <path d={`${d} L${e[0]} ${y(0)} L${pts[0][0]} ${y(0)} Z`} fill={s.c} opacity=".13" />
+              </g>
+            )}
+            <path d={d} fill="none" stroke={s.c} strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round"
+              pathLength="100" strokeDasharray="100" {...reveal(si * 200, '[@media(prefers-reduced-motion:no-preference)]:tw-animate-chart-draw')} />
+            {e && (
+              <g {...reveal(1100 + si * 150)}>
+                {/* Live pulse on the latest point, playing while the chart is on screen */}
+                <circle cx={e[0]} cy={e[1]} r="4" fill={s.c}
+                  className={inView ? '[@media(prefers-reduced-motion:no-preference)]:tw-animate-chart-pulse' : ''} style={{ transformBox: 'fill-box', transformOrigin: 'center' }} />
+                <circle cx={e[0]} cy={e[1]} r="4" fill={s.c} stroke="var(--surface)" strokeWidth="2" />
+              </g>
+            )}
           </g>
         )
       })}

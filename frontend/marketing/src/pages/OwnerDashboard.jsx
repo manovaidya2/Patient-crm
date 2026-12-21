@@ -1,5 +1,6 @@
 import { useAuth } from '../context/AuthContext.jsx'
 import { Bar, fmtD, go, inr, Kpi, Legend, LineChart, num, PageState, pct, Pill, Ring, ROLE_LABEL, Table, tone, useApi } from '../components/ui.jsx'
+import { useInView } from '../components/useInView.js'
 import './OwnerDashboard.css'
 
 // Colours follow the Business OS owner page: each channel and platform has a fixed token.
@@ -101,17 +102,20 @@ function Team({ rows }) {
 }
 
 function Donut({ items, center }) {
+  const [ref, inView] = useInView()
   const total = items.reduce((sum, item) => sum + item.v, 0) || 1
   let offset = 25
-  return <svg className="od-donut" viewBox="0 0 42 42" width="150" height="150" role="img" aria-label="Share of qualified leads by channel">
+  return <svg ref={ref} className="od-donut" viewBox="0 0 42 42" width="150" height="150" role="img" aria-label="Share of qualified leads by channel">
     <circle cx="21" cy="21" r="15.9155" fill="none" style={{ stroke: 'var(--surface2)' }} strokeWidth="6" />
     {items.map((item, i) => {
       const p = (item.v / total) * 100
-      const arc = <circle key={i} cx="21" cy="21" r="15.9155" fill="none" style={{ stroke: item.c }} strokeWidth="6" strokeDasharray={`${p} ${100 - p}`} strokeDashoffset={offset} />
+      const arc = <circle key={i} cx="21" cy="21" r="15.9155" fill="none" style={{ stroke: item.c, '--chart-v': p, '--chart-g': 100 - p, animationDelay: `${i * 160}ms` }}
+        strokeWidth="6" pathLength="100" strokeDasharray={`${p} ${100 - p}`} strokeDashoffset={offset}
+        className={inView ? '[@media(prefers-reduced-motion:no-preference)]:tw-animate-chart-ring' : ''} />
       offset -= p
       return arc
     })}
-    <text x="21" y="22.5" textAnchor="middle" className="od-donut-total">{center}</text>
+    <text x="21" y="22.5" textAnchor="middle" className={`od-donut-total ${inView ? '[@media(prefers-reduced-motion:no-preference)]:tw-animate-chart-fade' : ''}`}>{center}</text>
   </svg>
 }
 
