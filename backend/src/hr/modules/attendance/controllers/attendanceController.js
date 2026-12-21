@@ -44,7 +44,7 @@ const getDay = asyncHandler(async (req, res) => {
   const settings = await loadSettings();
   const [register, frozen] = await Promise.all([dayRegister(date, settings), S.isFrozen(R.monthOf(date))]);
   const holiday = settings.holidays.find((h) => h.date === date) || null;
-  res.json({ success: true, date, today, frozen, holiday, networks: { on: Boolean(settings.officeNetworkOnly), saved: settings.officeNetworks.length }, officeOff: weekdayOf(date) === settings.weeklyOff, office: { shiftStart: settings.shiftStart, shiftEnd: settings.shiftEnd, graceMinutes: settings.graceMinutes, weeklyOff: settings.weeklyOff }, leaveTypes: settings.leaveTypes, rules: S.rulesOf(settings), ...register });
+  res.json({ success: true, date, today, frozen, holiday, unmarkedDay: settings.unmarkedDay, networks: { on: Boolean(settings.officeNetworkOnly), saved: settings.officeNetworks.length }, officeOff: weekdayOf(date) === settings.weeklyOff, office: { shiftStart: settings.shiftStart, shiftEnd: settings.shiftEnd, graceMinutes: settings.graceMinutes, weeklyOff: settings.weeklyOff }, leaveTypes: settings.leaveTypes, rules: S.rulesOf(settings), ...register });
 });
 
 const longLeaveMessage = (leave) => `This day is part of a leave from ${leave.from} to ${leave.to}. Cancel that leave in Leave requests to change its days.`;

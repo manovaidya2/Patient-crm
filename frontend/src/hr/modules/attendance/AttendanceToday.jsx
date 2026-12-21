@@ -7,7 +7,7 @@ import Modal from '../../../components/ui/Modal.jsx';
 import { WEEKDAYS, addMinutes, formatClock, formatDay, todayDay } from '../../constants.js';
 import { errorText } from '../../useHr.js';
 import { Avatar, Empty, Field, Loading, Notice, TodayTile, inputClass } from '../../components/HrUi.jsx';
-import { AWAY_CODES, FLAG_TEXT, codeName, downloadCsv, flagText, flagTone, hoursText, isUnderHours } from './shared.js';
+import { AWAY_CODES, FLAG_TEXT, codeName, downloadCsv, flagText, flagTone, hoursText, isTimelessAbsent, isUnderHours } from './shared.js';
 import StatusSelect, { leaveOf, statusValue } from './StatusSelect.jsx';
 
 const TIMES = [['inTime', 'Start'], ['lunchOut', 'Lunch out'], ['lunchIn', 'Lunch in'], ['teaOut', 'Tea out'], ['teaIn', 'Tea in'], ['outTime', 'End']];
@@ -168,6 +168,8 @@ export default function AttendanceToday({ personId = '' }) {
                 const longLeave = Boolean(mark?.leave && mark.leaveFrom !== mark.leaveTo);
                 const locked = data.frozen || saving[row.id] || longLeave;
                 const fullLeave = Boolean(mark?.leave && !mark.half);
+                // Absent: no times can be typed until the status is changed.
+                const absent = isTimelessAbsent(mark);
                 const live = liveOf(mark, isToday);
                 const short = isUnderHours(mark);
                 return (
@@ -181,6 +183,7 @@ export default function AttendanceToday({ personId = '' }) {
                           {row.auto && !mark && <Badge tone="default">{row.auto === 'W' ? 'Weekly off' : 'Holiday'}</Badge>}
                           {mark?.leave && <Badge tone="purple">{mark.leaveName || 'Leave'}{mark.half ? ', half day' : ''}{longLeave ? ` · ${formatDay(mark.leaveFrom, { day: 'numeric', month: 'short' })} to ${formatDay(mark.leaveTo, { day: 'numeric', month: 'short' })}` : ''}</Badge>}
                           {mark?.source === 'self' && <Badge tone="teal">Marked by self</Badge>}
+                          {mark?.code === 'A' && mark.byName === 'System' && !mark.inTime && <Badge tone="danger">Absent: no Start day</Badge>}
                           {(row.wfh || mark?.wfh) && <Badge tone="purple">Work from home</Badge>}
                           {mark?.inNetwork && !mark.wfh && <Badge tone="default">Started on {mark.inNetwork}</Badge>}
                           {mark?.inIp && !mark.inNetwork && !mark.wfh && data.networks?.saved > 0 && <Badge tone="amber">Started outside the office network</Badge>}
@@ -191,6 +194,7 @@ export default function AttendanceToday({ personId = '' }) {
                           ? <p className="mt-0.5 text-xs text-charcoal/70">Set by {mark.regularised.byName}: {mark.regularised.reason}{mark.ruleNote ? <span className="text-charcoal/45"> · By the rules: {mark.ruleNote}</span> : null}</p>
                           : mark?.ruleNote && <p className={`mt-0.5 text-xs font-semibold ${NOTE_TONE[mark.code] || 'text-charcoal/60'}`}>{mark.ruleNote}{mark.chargedTo ? ` · half day taken from ${mark.chargedTo} leave` : ''}</p>}
                         {longLeave && <p className="mt-0.5 text-xs text-charcoal/55">Part of a longer leave: change it in Leave requests.</p>}
+                        {absent && !locked && <p className="mt-0.5 text-xs text-charcoal/55">Marked Absent: change the status to enter times.</p>}
                       </div>
                     </div>
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 2xl:grid-cols-[minmax(0,2fr)_repeat(6,minmax(0,1fr))_minmax(0,0.9fr)] min-[1800px]:w-[70rem]">
@@ -202,7 +206,7 @@ export default function AttendanceToday({ personId = '' }) {
                       {TIMES.map(([key, label]) => (
                         <label key={key} className="block">
                           <span className="mb-0.5 block text-[10.5px] font-bold uppercase tracking-wide text-charcoal/45">{label}</span>
-                          <input aria-label={`${label} time of ${row.name}`} className={`${inputClass} px-2`} type="time" disabled={locked || fullLeave} defaultValue={mark?.[key] || ''} key={`${key}-${row.id}-${mark?.[key] || ''}-${mark?.updatedAt || ''}`}
+                          <input aria-label={`${label} time of ${row.name}`} className={`${inputClass} px-2`} type="time" disabled={locked || fullLeave || absent} title={absent ? 'Absent: change the status to enter times' : undefined} defaultValue={mark?.[key] || ''} key={`${key}-${row.id}-${mark?.[key] || ''}-${mark?.updatedAt || ''}`}
                             onBlur={(e) => saveTime(row, key, e.target.value)} />
                         </label>
                       ))}
@@ -221,6 +225,7 @@ export default function AttendanceToday({ personId = '' }) {
               The rules (HR Settings, counted from each person's own shift; office shift {formatClock(data.office.shiftStart)} to {formatClock(data.office.shiftEnd)}): a start by {formatClock(addMinutes(data.office.shiftStart, rules.graceMinutes))} is on time, before {formatClock(addMinutes(data.office.shiftStart, rules.shortLeaveUntilMinutes))} a Short leave, before {formatClock(addMinutes(data.office.shiftStart, rules.halfDayUntilMinutes))} a Half day, later Absent.
               An end from {formatClock(addMinutes(data.office.shiftEnd, -rules.earlyShortLeaveMinutes))} is a Short leave, from {formatClock(addMinutes(data.office.shiftStart, rules.halfDayLeaveAfterMinutes))} a Half day, earlier Absent. Each month {rules.shortLeavesFree} short leave{rules.shortLeavesFree === 1 ? '' : 's'} and {rules.halfDaysFree} half day{rules.halfDaysFree === 1 ? '' : 's'} are free; after that a short leave cuts {rules.shortLeaveCutDays} of a day's pay and a half day cuts half.
               Lunch {rules.lunchMinutes} minutes and one tea break of {rules.teaMinutes} minutes after it, both taken out of the working time. A full day is {rules.fullDayHours} hours of work: a shorter day is shown in red; under {rules.absentBelowHours} hours of work is Absent. Leave is chosen in the Status box by its type: it becomes an approved leave and comes off the balance.
+              Half an hour after a person's shift ends, a day not ended is ended at the shift end{data.unmarkedDay === 'absent' ? ', and a day with no Start day and no leave is marked Absent' : ''}.
             </p>
           )}
         </>

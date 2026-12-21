@@ -181,6 +181,8 @@ const PORT = process.env.PORT || 5000;
 server.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
   require('./src/daily/scheduler').start(); // takes the day's reports at their times
+  // HR: half an hour after the shift ends, a day not ended is ended and a day with no Start day becomes Absent.
+  require('./src/hr/modules/attendance/dayClose').start(io);
   // A report the system took by itself is said on the open Daily pages ("Morning report is in").
   require('./src/daily/service').onTaken((info) => { io.emit('daily:report', info); io.emit('daily:changed', { user: '' }); });
 });
