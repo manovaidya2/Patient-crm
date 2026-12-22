@@ -39,7 +39,7 @@ function paperView(values) {
     files: defs[key].filter((f) => f.type === 'files').map((f) => ({ label: f.label, files: Array.isArray(values[f.key]) ? values[f.key] : [] })).filter((x) => x.files.length),
   })).filter((s) => s.rows.length || s.files.length);
   const t = values.totals || {};
-  const totals = [['Approved program fee', t.approvedProgramFee], ['Card charge (3%)', t.cardCharge], ['Outstanding balance', t.outstandingBalance]]
+  const totals = [['Approved program fee', t.approvedProgramFee], ['Card charge (apart from the amount received)', t.cardCharge], ['Outstanding balance', t.outstandingBalance]]
     .filter(([, v]) => v !== undefined && v !== null).map(([label, v]) => ({ label, value: `Rs ${Number(v || 0).toLocaleString('en-IN')}` }));
   return { sections, totals };
 }
@@ -83,6 +83,9 @@ const formatPayment = (p) => ({
   receivedBy: p.receivedBy || '',
   splits: p.splits || [],
   modeLabel: require('./splitPayment').modeLabelOf(p),
+  // Card charge collected with this payment: apart from `amount`, never counted in the balance.
+  paidByCard: Boolean(p.paidByCard),
+  cardCharge: num(p.cardCharge),
   bank: p.payToBankName || '',
   notes: p.notes || '',
   recordedByName: p.recordedByName || '',

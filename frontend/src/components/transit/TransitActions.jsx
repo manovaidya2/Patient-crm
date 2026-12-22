@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Bike, Check, Stethoscope, Store, Truck } from 'lucide-react';
 import api from '../../api/axios.js';
 import SplitRows, { emptySplitRows, splitTotal, splitsPayload, splitHasOnline } from '../payments/SplitRows.jsx';
+import CardChargeField, { CARD_MODE, isOnlineLike, cardAmountOf, cardChargeToSend } from '../payments/CardChargeField.jsx';
 import ProofPicker from '../ui/ProofPicker.jsx';
 import PccCalendar, { pccSlotProblem } from './PccCalendar.jsx';
 import UtrRows, { emptyUtrRow, isMultiUtr, utrTotal, utrEntriesPayload } from '../payments/UtrRows.jsx';
@@ -51,7 +52,9 @@ export const FORMS = {
   },
   add_payment: {
     title: 'Record a payment', note: 'Saved in Patient Details as pending. In Transit verifies it before it counts toward the balance.', button: 'Save payment', files: { label: 'Payment proof (optional)' },
-    fields: [['amount', 'Amount (Rs)', 'number', true, null, (v) => v.paymentMode !== 'split'], ['paymentMode', 'Mode', 'pills', true, [['online', 'Online'], ['cash', 'Cash'], ['split', 'Split']]], ['splitRows', 'Parts', 'splits', true, null, (v) => v.paymentMode === 'split'], ['utrRows', 'UTR / reference', 'utrs', true, null, (v) => v.paymentMode === 'online'], ['receivedBy', 'Cash received by', 'text', true, null, (v) => v.paymentMode === 'cash'], ['date', 'Payment date', 'date', true], ['notes', 'Note', 'text']],
+    // "Card": a payment made fully by card (the server saves it as online + paid by card). The card charge has its own
+    // box and is never typed into the amount, so the balance goes down by the amount only.
+    fields: [['amount', 'Amount (Rs)', 'number', true, null, (v) => v.paymentMode !== 'split'], ['paymentMode', 'Mode', 'pills', true, [['online', 'Online'], ['cash', 'Cash'], [CARD_MODE, 'Card'], ['split', 'Split']]], ['splitRows', 'Parts', 'splits', true, null, (v) => v.paymentMode === 'split'], ['utrRows', 'UTR / reference', 'utrs', true, null, (v) => isOnlineLike(v.paymentMode)], ['cardCharge', 'Card charge (Rs)', 'cardCharge', false, null, (v) => v.paymentMode === CARD_MODE || paymentCardAmount(v) > 0], ['receivedBy', 'Cash received by', 'text', true, null, (v) => v.paymentMode === 'cash'], ['date', 'Payment date', 'date', true], ['notes', 'Note', 'text']],
   },
   schedule_visit: { title: 'Schedule the patient visit', note: 'When the patient will come to the clinic to collect the medicine.', button: 'Schedule visit', fields: [['visitAt', 'Visit date & time', 'datetime-local', true], ['note', 'Note', 'text']] },
   schedule_dispatch: { title: 'Schedule dispatch', button: 'Save schedule', fields: [['dispatchAt', 'Dispatch date & time', 'datetime-local', true], ['courierPartner', 'Courier / porter', 'text', true], ['address', 'Delivery address', 'textarea', true], ['note', 'Note', 'text']] },
@@ -62,6 +65,8 @@ export const FORMS = {
   confirm_received_shipped: { title: 'Medicine received by patient', button: 'Confirm received', files: { label: 'Delivery proof (optional)' }, fields: [['receivedByName', 'Received by', 'text', true], ['receivedAt', 'Received on', 'datetime-local', true], ['notes', 'Note', 'text']] },
   confirm_received_pickup: { title: 'Medicine collected at clinic', button: 'Confirm collected', files: { label: 'Photo / signature (optional)' }, fields: [['receivedByName', 'Collected by', 'text', true], ['receiverPhone', 'Phone', 'text'], ['receivedAt', 'Collected on', 'datetime-local', true], ['notes', 'Note', 'text']] },
 };
+// The part of the payment being typed that is paid by card (all of a "Card" payment, the card parts of a split).
+function paymentCardAmount(values) { return cardAmountOf({ mode: values.paymentMode, amount: values.amount, splitRows: values.splitRows }); }
 export const formKeyFor = (action, item) => {
   if (action === 'dispatch') return item.mode === 'courier' ? 'dispatch_courier' : item.mode === 'porter' ? 'dispatch_porter' : 'dispatch_shipped';
   if (action === 'confirm_received') return item.mode === 'pickup' ? 'confirm_received_pickup' : 'confirm_received_shipped';
@@ -138,11 +143,17 @@ export function ActionForm({ formKey, item, onDone, onCancel, compact }) {
     event.preventDefault();
     const missingPill = visible.find((f) => ['pills', 'staff'].includes(f[2]) && f[3] && !values[f[0]]);
     if (missingPill) { setError(`Select ${missingPill[1].toLowerCase()}`); return; }
-    if ((form.files?.req || (formKey === 'add_payment' && (values.paymentMode === 'online' || (values.paymentMode === 'split' && splitHasOnline(values.splitRows || emptySplitRows()))))) && !files.length) { setError('Upload the required document / payment proof'); return; }
+    if ((form.files?.req || (formKey === 'add_payment' && (isOnlineLike(values.paymentMode) || (values.paymentMode === 'split' && splitHasOnline(values.splitRows || emptySplitRows()))))) && !files.length) { setError('Upload the required document / payment proof'); return; }
     setSaving(true); setError('');
     try {
       const payload = {};
       visible.forEach(([key, , type]) => {
+        if (type === 'cardCharge') {
+          // The charge typed, or 3% of the card amount when the box is empty.
+          const cardAmount = paymentCardAmount(values);
+          if (cardAmount > 0) payload.cardCharge = cardChargeToSend(values.cardCharge, cardAmount);
+          return;
+        }
         if (type === 'splits') {
           // Paid in parts the same day: one payment of the total.
           const rows = values[key] || emptySplitRows();
@@ -170,7 +181,7 @@ export function ActionForm({ formKey, item, onDone, onCancel, compact }) {
       {form.note && <p className="text-xs leading-5 text-charcoal/60">{form.note}</p>}
       {error && <p className="rounded-lg bg-[#8C3B2E]/8 px-3 py-2 text-sm text-[#8C3B2E]">{error}</p>}
       <div className="grid gap-3 sm:grid-cols-2">
-        {visible.map((field) => <div key={field[0]} className={['textarea', 'pills', 'utrs', 'splits'].includes(field[2]) ? 'sm:col-span-2' : ''}><Field field={field} staff={staff} locked={dateLocked && field[0] === 'readyByDate'} value={values[field[0]]} onChange={(k, v) => setValues((old) => ({ ...old, [k]: v, ...(k === 'utrRows' && isMultiUtr(v) ? { amount: String(utrTotal(v)) } : {}) }))} /></div>)}
+        {visible.map((field) => field[2] === 'cardCharge' ? <CardChargeField key={field[0]} id="transit-card-charge" className="sm:col-span-2" cardAmount={paymentCardAmount(values)} value={values.cardCharge ?? ''} onChange={(next) => setValues((old) => ({ ...old, cardCharge: next }))} inputClass={inputClass} labelClass="mb-1 block text-sm font-medium text-charcoal" /> : <div key={field[0]} className={['textarea', 'pills', 'utrs', 'splits'].includes(field[2]) ? 'sm:col-span-2' : ''}><Field field={field} staff={staff} locked={dateLocked && field[0] === 'readyByDate'} value={values[field[0]]} onChange={(k, v) => setValues((old) => ({ ...old, [k]: v, ...(k === 'utrRows' && isMultiUtr(v) ? { amount: String(utrTotal(v)) } : {}) }))} /></div>)}
       </div>
       {form.files && <ProofPicker label={form.files.label} required={form.files.req} files={files} setFiles={setFiles} />}
       <div className="flex flex-wrap gap-2 pt-1">

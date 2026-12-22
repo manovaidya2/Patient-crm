@@ -263,7 +263,9 @@ const ACTIONS = {
     return `Patient confirmed: ${MODE_LABEL[mode]}${body.note ? ` - ${clean(body.note, 300)}` : ''}`;
   },
   async add_payment({ patient, stage, request, body, req }) {
-    const paymentMode = body.paymentMode;
+    // "Card" on the form: saved as online + paid by card, with its card charge in its own field (utils/cardCharge).
+    const cardMode = require('../utils/cardCharge').readCardMode(body.paymentMode, body.paidByCard);
+    const paymentMode = cardMode.paymentMode;
     if (!['cash', 'online', 'split'].includes(paymentMode)) fail('Select cash, online or split');
     // Paid partly online / cash / card the same day: one payment of the total.
     const split = paymentMode === 'split' ? require('../utils/splitPayment').resolveSplit(body.splits) : null;
@@ -272,11 +274,14 @@ const ACTIONS = {
     const amount = split ? split.amount : Number(utrs.amount);
     if (!Number.isFinite(amount) || amount <= 0) fail('Enter a valid payment amount');
     const files = fileItems(req);
-    if ((paymentMode === 'online' || split?.needsProof) && !files.length) fail('Payment proof is required for an online payment');
+    if ((paymentMode === 'online' || split?.needsProof) && !files.length) fail(cardMode.paidByCard ? 'Payment proof (the card slip) is required for a card payment' : 'Payment proof is required for an online payment');
     const utr = paymentMode === 'online' ? required(utrs.utr, 'UTR / reference', 1000) : split ? split.utr : '';
     const receivedBy = paymentMode === 'cash' ? required(body.receivedBy, 'Cash received by', 120) : split ? split.receivedBy : '';
+    // The card charge never goes into the amount: the balance goes down by the amount only.
+    const card = require('../utils/cardCharge').resolveCardCharge({ paymentMode, paidByCard: cardMode.paidByCard, amount, splits: split?.splits, cardCharge: body.cardCharge });
     stage.payments.push({
       amount, date: body.date ? parseDate(body.date, 'payment date') : new Date(), paymentMode, utr, receivedBy,
+      paidByCard: card.paidByCard, cardCharge: card.cardCharge,
       transactionId: paymentMode === 'online' ? clean(utrs.transactionId, 1000) : '', utrEntries: paymentMode === 'online' ? utrs.utrEntries : [], splits: split ? split.splits : [],
       notes: clean(body.notes, 2000), screenshotUrl: files[0]?.url || null, screenshotFiles: files,
       recordedByName: req.user.name, recordedBy: req.user._id, approvalStatus: 'pending',
@@ -284,7 +289,7 @@ const ACTIONS = {
     // It pays for the medicine In Transit is handling: goes on that request's PO.
     const po = poOfRequest(await phasePurchaseOrders(patient._id, stage.number), request);
     if (po) await linkPaymentToPo(po._id, stage.payments[stage.payments.length - 1]._id);
-    return `Payment added: Rs ${amount} via ${split ? `split (${require('../utils/splitPayment').splitText(split)})` : paymentMode}${utrs.utrEntries.length ? ` (${utrs.utrEntries.length} transfers)` : ''} - pending accounts approval`;
+    return `Payment added: Rs ${amount} via ${split ? `split (${require('../utils/splitPayment').splitText(split)})` : card.paidByCard ? 'card' : paymentMode}${require('../utils/cardCharge').chargeText(card.cardCharge)}${utrs.utrEntries.length ? ` (${utrs.utrEntries.length} transfers)` : ''} - pending accounts approval`;
   },
   // Step 2: only the estimated date - self pickup (the day the patient comes) or porter / courier (the day it goes).
   // Porter or courier, its name and the address are filled at dispatch.

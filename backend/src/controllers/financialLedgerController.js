@@ -53,6 +53,11 @@ const ledgerMatch = (query) => {
     if (!['cash', 'online'].includes(query.mode)) throw badRequest('Invalid payment mode');
     match.paymentMode = query.mode;
   }
+  // The "Card charges" tab: only payments that carry a card charge.
+  if (query.card) {
+    if (query.card !== '1') throw badRequest('Invalid card charge filter');
+    match.cardCharge = { $gt: 0 };
+  }
   const search = String(query.search || '').trim().slice(0, 150);
   if (search) match.$or = ['patientName', 'patientCode', 'patientNumber', 'appointmentCode', 'transactionId', 'utr', 'reference', 'notes', 'bankName'].map((key) => ({ [key]: { $regex: escapeRegex(search), $options: 'i' } }));
   return match;
@@ -73,6 +78,9 @@ const ledgerPipeline = (kind = 'all') => [
     utr: { $ifNull: ['$stages.payments.utr', ''] },
     utrEntries: { $ifNull: ['$stages.payments.utrEntries', []] },
     splits: { $ifNull: ['$stages.payments.splits', []] },
+    // Card charge collected with the payment: apart from `amount` (utils/cardCharge).
+    paidByCard: { $ifNull: ['$stages.payments.paidByCard', false] },
+    cardCharge: { $ifNull: ['$stages.payments.cardCharge', 0] },
     reference: { $ifNull: ['$stages.payments.utr', ''] },
     notes: '$stages.payments.notes', recordedByName: '$stages.payments.recordedByName',
     receivedBy: '$stages.payments.receivedBy', editedByName: '$stages.payments.editedByName', editedAt: '$stages.payments.editedAt',
@@ -90,7 +98,8 @@ const ledgerPipeline = (kind = 'all') => [
       patientApproval: { $ifNull: [{ $arrayElemAt: ['$linkedPatient.approvalStatus', 0] }, 'unlinked'] },
       kind: { $literal: 'consultation' }, collectionStage: 1, amount: 1, date: 1, status: 1, paymentMode: 1, splits: 1, bankName: 1, bank: 1, cashReceivedByName: 1,
       reference: 1, notes: 1, files: 1, recordedByName: 1, editedByName: 1, editedAt: 1, approvedByName: 1, approvedAt: 1,
-      cancelledAt: 1, cancelledByName: 1, cancellationReason: 1, createdAt: 1, refunded: { $literal: 0 }, refunds: { $literal: [] } } },
+      cancelledAt: 1, cancelledByName: 1, cancellationReason: 1, createdAt: 1, refunded: { $literal: 0 }, refunds: { $literal: [] },
+      paidByCard: { $ifNull: ['$paidByCard', false] }, cardCharge: { $ifNull: ['$cardCharge', 0] } } },
   ] } }]),
 ];
 const getLedger = asyncHandler(async (req, res) => {
@@ -106,10 +115,14 @@ const getLedger = asyncHandler(async (req, res) => {
       approved: { $sum: { $cond: [{ $eq: ['$status', 'approved'] }, '$amount', 0] } },
       pending: { $sum: { $cond: [{ $eq: ['$status', 'pending'] }, '$amount', 0] } },
       refunded: { $sum: '$refunded' },
+      // Card charges are counted apart from the receipts above (a cancelled payment's charge is not counted).
+      cardApproved: { $sum: { $cond: [{ $eq: ['$status', 'approved'] }, '$cardCharge', 0] } },
+      cardPending: { $sum: { $cond: [{ $eq: ['$status', 'pending'] }, '$cardCharge', 0] } },
+      cardCount: { $sum: { $cond: [{ $and: [{ $gt: ['$cardCharge', 0] }, { $ne: ['$status', 'cancelled'] }] }, 1, 0] } },
     } }],
   } }]);
-  const summary = result?.summary?.[0] || { count: 0, approved: 0, pending: 0, refunded: 0 };
-  for (const key of ['approved', 'pending', 'refunded']) summary[key] = Math.round((summary[key] || 0) * 100) / 100;
+  const summary = result?.summary?.[0] || { count: 0, approved: 0, pending: 0, refunded: 0, cardApproved: 0, cardPending: 0, cardCount: 0 };
+  for (const key of ['approved', 'pending', 'refunded', 'cardApproved', 'cardPending']) summary[key] = Math.round((summary[key] || 0) * 100) / 100;
   res.json({ rows: result?.rows || [], summary, page, pages: Math.max(1, Math.ceil(summary.count / limit)) });
 });
 

@@ -4,12 +4,12 @@ const { SUPPLY_OPTIONS, AGE_BANDS, CUSTOM_PICK_LABEL, CUSTOM_MAX_DAYS, isCustomP
 const { applyParts } = require('./paymentParts');
 const { parseUtrEntries, resolveUtrs } = require('./utrEntries');
 const { parseSplits, resolveSplit } = require('./splitPayment');
+const { CARD_RATE, chargeFor, cardAmountOf } = require('./cardCharge');
 
 // Split: paid the same day partly online / cash / card (one payment of the total, utils/splitPayment).
 const MODES = ['Cash', 'Online', 'Card (+3%)', 'Split', 'EMI', 'Other'];
 const PLANS = ['Full', '2 Parts', '3 Parts', 'Other Approved'];
 const EMI_STATUSES = ['Approved', 'Pending', 'Declined'];
-const CARD_RATE = 0.03;
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 // type: text | money | date | time | single | check | bank (an active bank account id) | files (uploaded payment screenshots)
@@ -87,13 +87,27 @@ const money = (value, label) => {
   return amount;
 };
 
-// Worked out here, never trusted from the browser.
+// The part of the "amount received now" paid by card: all of it on "Card (+3%)", the card parts of a split.
+const paperCardAmount = (values) => (values.mode === 'Card (+3%)' ? Number(values.amountReceivedNow || 0)
+  : values.mode === 'Split' ? cardAmountOf({ paymentMode: 'split', splits: values.splits }) : 0);
+// The card charge of a paper: the one saved in its own box (`cardCharge`). A paper saved before that box existed has
+// none: 3% on "Card (+3%)" and nothing on a split, as it always read.
+const paperCardCharge = (values) => {
+  const cardAmount = paperCardAmount(values);
+  if (!(cardAmount > 0)) return 0;
+  const saved = values.cardCharge;
+  if (saved !== '' && saved !== undefined && saved !== null && Number.isFinite(Number(saved))) return Math.round(Number(saved) * 100) / 100;
+  return values.mode === 'Card (+3%)' ? Math.round(cardAmount * CARD_RATE * 100) / 100 : 0;
+};
+
+// Worked out here, never trusted from the browser. The card charge is apart from the amount received: the
+// outstanding balance is the fee less the amount received only.
 const totals = (values, approvedFee) => {
   const fee = Number(approvedFee || 0);
   const received = Number(values.amountReceivedNow || 0);
   return {
     approvedProgramFee: fee,
-    cardCharge: values.mode === 'Card (+3%)' ? Math.round(received * CARD_RATE * 100) / 100 : 0,
+    cardCharge: paperCardCharge(values),
     outstandingBalance: Math.max(fee - received, 0),
     poValue: fee,
     partPayment: received,
@@ -126,6 +140,7 @@ const defaults = ({ record, registration, counselorName, today, phase = 1 }) => 
   const base = Object.fromEntries(ALL_FIELDS.map((field) => [field.key, field.type === 'check' ? false : field.type === 'files' ? [] : '']));
   return {
     ...base,
+    cardCharge: '',
     mode: emi ? 'EMI' : '',
     plan: PLANS.includes(e.paymentPlan) ? e.paymentPlan : '',
     ...planFromRecord(record),
@@ -182,6 +197,12 @@ const cleanPurchase = (raw = {}, approvedFee) => {
   }
   if (values.mode === 'Cash') { values.utrReference = ''; values.transactionId = ''; values.payToBank = ''; values.screenshots = []; values.utrEntries = []; }
   else { values.cashHandedTo = ''; values.cashReceiver = ''; }
+  // Card charge: typed in its own box beside the amount, 3% of the card amount when the box is left empty. It is
+  // never part of the amount received, so the balance goes down by the amount only.
+  {
+    const cardAmount = paperCardAmount(values);
+    values.cardCharge = cardAmount > 0 ? chargeFor(cardAmount, raw?.cardCharge) : '';
+  }
   if (Number(values.amountReceivedNow || 0) > Number(approvedFee || 0)) throw fail('The amount received cannot be more than the approved program fee');
   applyParts(values, raw, approvedFee);
   values.ageGroup = AGE_BANDS[ageBandFor(values.patientAge)] || '';

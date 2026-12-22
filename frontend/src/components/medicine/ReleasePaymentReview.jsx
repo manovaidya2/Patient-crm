@@ -40,7 +40,7 @@ export default function ReleasePaymentReview({ jobId, onVerified, onSaved, disab
         <div className="max-h-[520px] space-y-3 overflow-y-auto pr-1">
           {!details.payments.length && <p className="text-sm text-charcoal/60">No payment records found.</p>}
           {details.payments.map((payment) => <article key={`${payment.phase}-${payment.id}`} className={`space-y-2 rounded-lg border p-3 text-xs ${payment.forRelease ? 'border-sage/40 bg-[#F6FBF7]' : 'border-cardline'}`}>
-            <p className="font-bold text-charcoal">{money(payment.amount)} · Phase {payment.phase} · {payment.mode} · {payment.approvalStatus}{payment.forRelease ? ' · For this release' : ''}</p>
+            <p className="font-bold text-charcoal">{money(payment.amount)} · Phase {payment.phase} · {payment.paidByCard ? 'card' : payment.mode}{payment.cardCharge > 0 ? ` (+ card charge ${money(payment.cardCharge)}, apart from the amount)` : ''} · {payment.approvalStatus}{payment.forRelease ? ' · For this release' : ''}</p>
             <p>Paid: {when(payment.date)} · Recorded by: {payment.recordedByName || '—'}</p>
             {payment.bank && <p>Bank: {payment.bank}</p>}
             {(payment.utr || payment.transactionId) && <p>UTR: {payment.utr || '—'} · Transaction ID: {payment.transactionId || '—'}</p>}

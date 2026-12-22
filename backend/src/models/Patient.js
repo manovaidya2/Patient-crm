@@ -141,6 +141,10 @@ const paymentEntrySchema = new mongoose.Schema(
       default: [],
     },
     receivedBy: { type: String, trim: true, default: '' },
+    // Paid fully by card: saved as "online" with this flag (the forms call it "Card"). See utils/cardCharge.
+    paidByCard: { type: Boolean, default: false },
+    // The card charge collected with this payment (3% by default). Never part of `amount`: every balance uses `amount` only.
+    cardCharge: { type: Number, min: 0, default: 0 },
     // paymentMode "split": the parts of this one payment (online / cash / card), same day; utr / receivedBy hold them joined.
     splits: {
       type: [{ _id: false, mode: { type: String, enum: ['online', 'cash', 'card'] }, amount: { type: Number, min: 0, default: 0 }, utr: { type: String, trim: true, default: '' }, receivedBy: { type: String, trim: true, default: '' } }],

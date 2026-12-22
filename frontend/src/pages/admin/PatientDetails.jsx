@@ -10,6 +10,7 @@ import PhasePoPayments from '../../components/purchaseOrders/PhasePoPayments.jsx
 import PaymentCancelAlerts from '../../components/payments/PaymentCancelAlerts.jsx';
 import SessionOutcomeModal, { OUTCOME_LABELS } from '../../components/patients/SessionOutcomeModal.jsx';
 import SplitRows, { emptySplitRows, splitTotal, splitsPayload, splitRowsFrom } from '../../components/payments/SplitRows.jsx';
+import CardChargeField, { CARD_MODE, isOnlineLike, cardAmountOf, cardChargeToSend, cardFormFrom } from '../../components/payments/CardChargeField.jsx';
 import UtrRows, { emptyUtrRow, isMultiUtr, utrTotal, utrEntriesPayload, utrRowsFrom } from '../../components/payments/UtrRows.jsx';
 import api from '../../api/axios.js';
 import Card from '../../components/ui/Card.jsx';
@@ -222,8 +223,13 @@ const FileLinks = ({ files = [], fallbackUrl, fallbackName = 'View file', label 
   <CompactAttachments files={files} fallbackUrl={fallbackUrl} fallbackName={fallbackName} label={label} deleteUrl={deleteUrl} onDeleted={onDeleted} />
 );
 
+// The mode choices of the payment forms. "Card" is a payment made fully by card: the server saves it as online +
+// "paid by card", and its card charge is typed in its own box (never in the amount).
+const PAYMENT_FORM_MODES = [PAYMENT_MODE_OPTIONS[0], PAYMENT_MODE_OPTIONS[1], { value: CARD_MODE, label: 'Card' }, PAYMENT_MODE_OPTIONS[2]];
+
 const emptyPaymentForm = {
   amount: '',
+  cardCharge: '',
   utrRows: [emptyUtrRow()],
   splitRows: emptySplitRows(),
   date: new Date().toISOString().slice(0, 10),
@@ -263,7 +269,9 @@ const AddPaymentField = ({ onAdd, extra = null, trigger = null }) => {
     setModalOpen(true);
   };
 
-  const multiUtr = form.paymentMode === PAYMENT_MODES.ONLINE && isMultiUtr(form.utrRows);
+  const multiUtr = isOnlineLike(form.paymentMode) && isMultiUtr(form.utrRows);
+  // The part paid by card (all of a "Card" payment, the card parts of a split): its charge is kept apart from the amount.
+  const cardAmountNow = cardAmountOf({ mode: form.paymentMode, amount: multiUtr ? utrTotal(form.utrRows) : form.amount, splitRows: form.splitRows });
   const handleSubmit = async (e) => {
     e.preventDefault();
     const isSplit = form.paymentMode === PAYMENT_MODES.SPLIT;
@@ -276,7 +284,7 @@ const AddPaymentField = ({ onAdd, extra = null, trigger = null }) => {
     setError('');
     try {
       const first = form.utrRows[0] || {};
-      await onAdd({ ...form, amount: amt, utr: first.utr || '', transactionId: first.transactionId || '', utrEntries: multiUtr ? utrEntriesPayload(form.utrRows) : '', splits: isSplit ? splitsPayload(form.splitRows) : '', files, ...(extra || {}) });
+      await onAdd({ ...form, amount: amt, utr: first.utr || '', transactionId: first.transactionId || '', utrEntries: multiUtr ? utrEntriesPayload(form.utrRows) : '', splits: isSplit ? splitsPayload(form.splitRows) : '', cardCharge: cardAmountNow > 0 ? cardChargeToSend(form.cardCharge, cardAmountNow) : '', files, ...(extra || {}) });
       setModalOpen(false);
     } catch (err) {
       setError(err.response?.data?.message || 'Could not add payment');
@@ -308,7 +316,7 @@ const AddPaymentField = ({ onAdd, extra = null, trigger = null }) => {
               id="paymentAmount"
               type="number"
               min="0"
-              label={form.paymentMode === PAYMENT_MODES.SPLIT ? 'Amount (total of the parts)' : multiUtr ? 'Amount (total of UTRs)' : 'Amount'}
+              label={form.paymentMode === PAYMENT_MODES.SPLIT ? 'Amount (total of the parts)' : multiUtr ? 'Amount (total of UTRs)' : form.paymentMode === CARD_MODE ? 'Amount (without card charge)' : 'Amount'}
               placeholder="0"
               value={form.paymentMode === PAYMENT_MODES.SPLIT ? splitTotal(form.splitRows) : multiUtr ? utrTotal(form.utrRows) : form.amount}
               disabled={multiUtr || form.paymentMode === PAYMENT_MODES.SPLIT}
@@ -326,7 +334,7 @@ const AddPaymentField = ({ onAdd, extra = null, trigger = null }) => {
           <div>
             <label className="block text-sm font-medium text-charcoal mb-1.5">Payment Mode</label>
             <div className="flex gap-2">
-              {PAYMENT_MODE_OPTIONS.map((opt) => (
+              {PAYMENT_FORM_MODES.map((opt) => (
                 <button
                   key={opt.value}
                   type="button"
@@ -358,6 +366,9 @@ const AddPaymentField = ({ onAdd, extra = null, trigger = null }) => {
               {form.paymentMode === PAYMENT_MODES.SPLIT
                 ? <SplitRows idPrefix="split" rows={form.splitRows} onChange={(splitRows) => setForm({ ...form, splitRows })} />
                 : <UtrRows idPrefix="utr" rows={form.utrRows} onChange={(utrRows) => setForm({ ...form, utrRows })} />}
+              {(cardAmountNow > 0 || form.paymentMode === CARD_MODE) && (
+                <CardChargeField id={"paymentCardCharge"} cardAmount={cardAmountNow} value={form.cardCharge ?? ''} onChange={(cardCharge) => setForm((current) => ({ ...current, cardCharge }))} inputClass="w-full rounded-lg border border-cardline bg-offwhite-200 px-3.5 py-2.5 text-sm text-charcoal focus:border-sage focus:outline-none focus:ring-2 focus:ring-sage/20" labelClass="block text-sm font-medium text-charcoal mb-1.5" />
+              )}
             </>
           ) : (
             <Input
@@ -456,7 +467,7 @@ const EditPaymentButton = ({ payment, onSave }) => {
     setForm({
       amount: payment.amount || '',
       date: payment.date ? String(payment.date).slice(0, 10) : new Date().toISOString().slice(0, 10),
-      paymentMode: payment.paymentMode || PAYMENT_MODES.ONLINE,
+      ...cardFormFrom(payment),
       payToBank: payment.payToBank || '',
       utr: payment.utr || '',
       transactionId: payment.transactionId || '',
@@ -470,7 +481,9 @@ const EditPaymentButton = ({ payment, onSave }) => {
     setModalOpen(true);
   };
 
-  const multiUtr = form.paymentMode === PAYMENT_MODES.ONLINE && isMultiUtr(form.utrRows);
+  const multiUtr = isOnlineLike(form.paymentMode) && isMultiUtr(form.utrRows);
+  // The part paid by card (all of a "Card" payment, the card parts of a split): its charge is kept apart from the amount.
+  const cardAmountNow = cardAmountOf({ mode: form.paymentMode, amount: multiUtr ? utrTotal(form.utrRows) : form.amount, splitRows: form.splitRows });
   const handleSubmit = async (e) => {
     e.preventDefault();
     const isSplit = form.paymentMode === PAYMENT_MODES.SPLIT;
@@ -483,7 +496,7 @@ const EditPaymentButton = ({ payment, onSave }) => {
     setError('');
     try {
       const first = form.utrRows?.[0] || {};
-      await onSave(payment.id, { ...form, amount: amt, utr: first.utr || '', transactionId: first.transactionId || '', utrEntries: multiUtr ? utrEntriesPayload(form.utrRows) : '', splits: isSplit ? splitsPayload(form.splitRows) : '', files });
+      await onSave(payment.id, { ...form, amount: amt, utr: first.utr || '', transactionId: first.transactionId || '', utrEntries: multiUtr ? utrEntriesPayload(form.utrRows) : '', splits: isSplit ? splitsPayload(form.splitRows) : '', cardCharge: cardAmountNow > 0 ? cardChargeToSend(form.cardCharge, cardAmountNow) : '', files });
       setModalOpen(false);
     } catch (err) {
       setError(err.response?.data?.message || 'Could not update payment');
@@ -511,7 +524,7 @@ const EditPaymentButton = ({ payment, onSave }) => {
               id={`editPaymentAmount-${payment.id}`}
               type="number"
               min="0"
-              label={form.paymentMode === PAYMENT_MODES.SPLIT ? 'Amount (total of the parts)' : multiUtr ? 'Amount (total of UTRs)' : 'Amount'}
+              label={form.paymentMode === PAYMENT_MODES.SPLIT ? 'Amount (total of the parts)' : multiUtr ? 'Amount (total of UTRs)' : form.paymentMode === CARD_MODE ? 'Amount (without card charge)' : 'Amount'}
               placeholder="0"
               value={form.paymentMode === PAYMENT_MODES.SPLIT ? splitTotal(form.splitRows) : multiUtr ? utrTotal(form.utrRows) : form.amount}
               disabled={multiUtr || form.paymentMode === PAYMENT_MODES.SPLIT}
@@ -529,7 +542,7 @@ const EditPaymentButton = ({ payment, onSave }) => {
           <div>
             <label className="block text-sm font-medium text-charcoal mb-1.5">Payment Mode</label>
             <div className="flex gap-2">
-              {PAYMENT_MODE_OPTIONS.map((opt) => (
+              {PAYMENT_FORM_MODES.map((opt) => (
                 <button
                   key={opt.value}
                   type="button"
@@ -561,6 +574,9 @@ const EditPaymentButton = ({ payment, onSave }) => {
               {form.paymentMode === PAYMENT_MODES.SPLIT
                 ? <SplitRows idPrefix="editSplit" rows={form.splitRows} onChange={(splitRows) => setForm({ ...form, splitRows })} />
                 : <UtrRows idPrefix="editUtr" rows={form.utrRows} onChange={(utrRows) => setForm({ ...form, utrRows })} />}
+              {(cardAmountNow > 0 || form.paymentMode === CARD_MODE) && (
+                <CardChargeField id={`editPaymentCardCharge-${payment.id}`} cardAmount={cardAmountNow} value={form.cardCharge ?? ''} onChange={(cardCharge) => setForm((current) => ({ ...current, cardCharge }))} inputClass="w-full rounded-lg border border-cardline bg-offwhite-200 px-3.5 py-2.5 text-sm text-charcoal focus:border-sage focus:outline-none focus:ring-2 focus:ring-sage/20" labelClass="block text-sm font-medium text-charcoal mb-1.5" />
+              )}
             </>
           ) : (
             <Input
@@ -2456,7 +2472,9 @@ const PatientDetails = () => {
     formData.append('date', payload.date);
     formData.append('paymentMode', payload.paymentMode);
     formData.append('notes', payload.notes || '');
-    if (payload.paymentMode === PAYMENT_MODES.ONLINE) {
+    // Card charge: in its own field, never in the amount (the balance goes down by the amount only).
+    if (payload.cardCharge !== '' && payload.cardCharge != null) formData.append('cardCharge', payload.cardCharge);
+    if (isOnlineLike(payload.paymentMode)) {
       formData.append('payToBank', payload.payToBank || '');
       formData.append('utr', payload.utr || '');
       formData.append('transactionId', payload.transactionId || '');
@@ -2479,7 +2497,9 @@ const PatientDetails = () => {
     formData.append('date', payload.date);
     formData.append('paymentMode', payload.paymentMode);
     formData.append('notes', payload.notes || '');
-    if (payload.paymentMode === PAYMENT_MODES.ONLINE) {
+    // Card charge: in its own field, never in the amount (the balance goes down by the amount only).
+    if (payload.cardCharge !== '' && payload.cardCharge != null) formData.append('cardCharge', payload.cardCharge);
+    if (isOnlineLike(payload.paymentMode)) {
       formData.append('payToBank', payload.payToBank || '');
       formData.append('utr', payload.utr || '');
       formData.append('transactionId', payload.transactionId || '');
@@ -3590,6 +3610,9 @@ const PatientDetails = () => {
                 )}
                 {pay.paymentMode === 'cash' && pay.receivedBy && (
                   <p className="mt-1.5 text-[11px] text-charcoal/60">Received by: {pay.receivedBy}</p>
+                )}
+                {pay.cardCharge > 0 && (
+                  <p className="mt-1.5 inline-block rounded-md bg-[#FBF3DC] px-2 py-1 text-[11px] font-semibold text-[#7A5A12]">Card charge: Rs {Number(pay.cardCharge).toLocaleString('en-IN')} (apart from the amount, not counted in the balance)</p>
                 )}
                 {pay.notes && (
                   <div className="mt-2 rounded-md border border-cardline-soft bg-offwhite-100 px-3 py-2">

@@ -14,6 +14,7 @@ const { assertPurchaseComplete, withBankName, paymentFromPaper } = require('../u
 const { createWithPoNumber } = require('../utils/poNumber');
 const { parseUtrEntries, resolveUtrs } = require('../utils/utrEntries');
 const { resolveSplit, modeLabelOf } = require('../utils/splitPayment');
+const { readCardMode, resolveCardCharge, chargeText } = require('../utils/cardCharge');
 const { buildPoView, STAGE_KEYS, isPendingStage, findRequest } = require('../utils/purchaseOrderFlow');
 const { poPaymentSummary, earlierPhaseBalance } = require('../utils/poPayment');
 const { beginSupplyRound } = require('../utils/transitFlow');
@@ -96,7 +97,9 @@ const respond = async (res, po, patient, status = 200) => {
 
 // Validates the payment typed on a PO form. Returns null when no payment was entered.
 const paymentFromBody = async (body, files, user, poNumber) => {
-  const mode = body.paymentMode;
+  // "Card" on the form: saved as online + paid by card, with its card charge in its own field (utils/cardCharge).
+  const cardMode = readCardMode(body.paymentMode, body.paidByCard);
+  const mode = cardMode.paymentMode;
   // Paid partly online / cash / card the same day: one payment, its amount is the total of the parts.
   const split = mode === 'split' && (body.splits || body.paymentAmount) ? resolveSplit(body.splits) : null;
   // Several same-day transfers (UTRs) make up one payment: its amount is their total.
@@ -106,8 +109,8 @@ const paymentFromBody = async (body, files, user, poNumber) => {
   if (!['cash', 'online', 'split'].includes(mode)) fail('Select cash, online or split for the payment');
   let bank = { payToBank: null, payToBankName: '' };
   if (mode === 'online' || split) {
-    if (!split && !clean(utrs.utr, 120) && !utrs.utrEntries.length) fail('Enter the UTR / reference of the online payment');
-    if (split ? split.needsProof && !files.length : !files.length) fail(split ? 'Attach the payment screenshot of the online part' : 'Attach the payment screenshot');
+    if (!split && !clean(utrs.utr, 120) && !utrs.utrEntries.length) fail(cardMode.paidByCard ? 'Enter the card slip / approval number of the card payment' : 'Enter the UTR / reference of the online payment');
+    if (split ? split.needsProof && !files.length : !files.length) fail(split ? 'Attach the payment screenshot of the online part' : cardMode.paidByCard ? 'Attach the card slip / payment screenshot' : 'Attach the payment screenshot');
     const bankId = clean(body.payToBank, 24);
     if (bankId) {
       if (!mongoose.Types.ObjectId.isValid(bankId)) fail('Select a valid bank');
@@ -117,9 +120,12 @@ const paymentFromBody = async (body, files, user, poNumber) => {
     }
   } else if (mode === 'cash' && !clean(body.receivedBy, 120)) fail('Enter who received the cash');
   const items = fileItems(files);
+  // The card charge never goes into the amount: the PO balance goes down by the amount only.
+  const card = resolveCardCharge({ paymentMode: mode, paidByCard: cardMode.paidByCard, amount, splits: split?.splits, cardCharge: body.cardCharge });
   return {
     _id: new mongoose.Types.ObjectId(),
     amount, date: parseDay(body.paymentDate, 'payment date') || new Date(), paymentMode: mode,
+    paidByCard: card.paidByCard, cardCharge: card.cardCharge,
     ...bank,
     utr: mode === 'online' ? clean(utrs.utr, 1000) : split ? split.utr : '',
     transactionId: mode === 'online' ? clean(utrs.transactionId, 1000) : '',
@@ -385,7 +391,7 @@ const createPurchaseOrder = asyncHandler(async (req, res) => {
     if (payment) {
       stage.payments.push(payment);
       po.paymentIds.push(payment._id);
-      event(po, req.user, 'Payment added', `Rs ${payment.amount} via ${paper.mode} - pending verification`);
+      event(po, req.user, 'Payment added', `Rs ${payment.amount} via ${paper.mode}${chargeText(payment.cardCharge)} - pending verification`);
       logActivity(patient, req.user, `Payment added for Phase ${phase}`, `${payment.amount} via ${paper.mode} — PO ${po.poNumber}, pending accounts approval`);
     }
     // Keep the phase fields the older screens read in step with its first purchase order.
@@ -490,8 +496,8 @@ const addPurchaseOrderPayment = asyncHandler(async (req, res) => {
   if (!payment) fail('Enter the payment amount');
   stageOf(patient, po.phase).payments.push(payment);
   po.paymentIds.push(payment._id);
-  event(po, req.user, 'Payment added', `Rs ${payment.amount} via ${payment.paymentMode} - pending verification`);
-  logActivity(patient, req.user, `Payment added for Phase ${po.phase}`, `${payment.amount} via ${modeLabelOf(payment)} — PO ${po.poNumber}, pending accounts approval`);
+  event(po, req.user, 'Payment added', `Rs ${payment.amount} via ${payment.paidByCard ? 'card' : payment.paymentMode}${chargeText(payment.cardCharge)} - pending verification`);
+  logActivity(patient, req.user, `Payment added for Phase ${po.phase}`, `${payment.amount} via ${modeLabelOf(payment)}${chargeText(payment.cardCharge)} — PO ${po.poNumber}, pending accounts approval`);
   await patient.save();
   await po.save();
   await respond(res, po, patient, 201);

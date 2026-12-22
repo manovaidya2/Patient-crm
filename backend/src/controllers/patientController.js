@@ -212,6 +212,7 @@ const withLegacyFile = (files = [], url, fileName) => {
 const sameValue = (left, right) => String(left ?? '') === String(right ?? '');
 
 const { resolveSplit, splitText, bankAmountOf, modeLabelOf } = require('../utils/splitPayment');
+const { readCardMode, resolveCardCharge, chargeText } = require('../utils/cardCharge');
 // A split payment's online / card parts go to the bank chosen for it.
 const resolvePayToBank = async (paymentMode, bankId) => {
   if (![PAYMENT_MODES.ONLINE, PAYMENT_MODES.SPLIT].includes(paymentMode)) return { payToBank: null, payToBankName: '' };
@@ -660,6 +661,8 @@ const formatPatient = (p, user = null, { includeActivity = false } = {}) => ({
           updatedAt: pay.updatedAt || pay.createdAt || pay.date,
           paymentMode: pay.paymentMode || PAYMENT_MODES.ONLINE,
           paymentModeLabel: modeLabelOf(pay),
+          paidByCard: Boolean(pay.paidByCard),
+          cardCharge: Number(pay.cardCharge || 0),
           splits: pay.splits || [],
           payToBank: pay.payToBank || null,
           payToBankName: pay.payToBankName || '',
@@ -1442,6 +1445,8 @@ const getPaymentsLedger = asyncHandler(async (req, res) => {
           updatedAt,
           paymentMode: payment.paymentMode,
           paymentModeLabel: modeLabelOf(payment),
+          paidByCard: Boolean(payment.paidByCard),
+          cardCharge: Number(payment.cardCharge || 0),
           splits: payment.splits || [],
           bankAmount: bankAmountOf(payment),
           payToBank: payment.payToBank || null,
@@ -1905,6 +1910,8 @@ const pendingPaymentsOf = (patient) => {
         date: payment.date,
         paymentMode: payment.paymentMode,
         paymentModeLabel: modeLabelOf(payment),
+        paidByCard: Boolean(payment.paidByCard),
+        cardCharge: Number(payment.cardCharge || 0),
         splits: payment.splits || [],
         payToBankName: payment.payToBankName || '',
         utr: payment.utr || '',
@@ -2493,6 +2500,9 @@ const addStagePayment = asyncHandler(async (req, res) => {
     return res.status(400).json({ success: false, message: 'Invalid phase number' });
   }
 
+  // "Card" on the form: saved as online + paid by card, with its card charge in its own field (utils/cardCharge).
+  const cardMode = readCardMode(req.body.paymentMode, req.body.paidByCard);
+  req.body.paymentMode = cardMode.paymentMode;
   const isOnline = (req.body.paymentMode || PAYMENT_MODES.ONLINE) === PAYMENT_MODES.ONLINE;
   const split = req.body.paymentMode === PAYMENT_MODES.SPLIT ? resolveSplit(req.body.splits) : null;
   const utrs = resolveUtrs({ entries: isOnline ? parseUtrEntries(req.body.utrEntries) : [], amount: Number(req.body.amount), utr: req.body.utr, transactionId: req.body.transactionId });
@@ -2531,10 +2541,14 @@ const addStagePayment = asyncHandler(async (req, res) => {
     forPo = mongoose.Types.ObjectId.isValid(String(req.body.purchaseOrderId)) ? await PurchaseOrder.findOne({ _id: req.body.purchaseOrderId, patient: patient._id, phase: stageNum }).select('poNumber').lean() : null;
     if (!forPo) return res.status(400).json({ success: false, message: 'That purchase order is not in this phase' });
   }
+  // The card charge never goes into the amount: the balance goes down by the amount only.
+  const card = resolveCardCharge({ paymentMode, paidByCard: cardMode.paidByCard, amount: amountNum, splits: split?.splits, cardCharge: req.body.cardCharge });
   const screenshotFiles = toFileItems(filesFromRequest(req), 'payments');
   const bank = await resolvePayToBank(paymentMode, req.body.payToBank);
   stageEntry.payments.push({
     amount: amountNum,
+    paidByCard: card.paidByCard,
+    cardCharge: card.cardCharge,
     date: req.body.date || new Date(),
     paymentMode,
     payToBank: bank.payToBank,
@@ -2555,7 +2569,7 @@ const addStagePayment = asyncHandler(async (req, res) => {
     patient,
     req.user,
     `Payment added for Phase ${stageNum}${forPo ? ` (${forPo.poNumber})` : ''}`,
-    `${amountNum} via ${split ? `split: ${splitText(split)}` : PAYMENT_MODE_LABELS[paymentMode]}${utrs.utrEntries.length ? ` (${utrs.utrEntries.length} transfers: ${utrs.utr})` : ''} — pending accounts approval${req.body.notes ? ` | Note: ${String(req.body.notes).trim()}` : ''}`
+    `${amountNum} via ${split ? `split: ${splitText(split)}` : card.paidByCard ? 'Card' : PAYMENT_MODE_LABELS[paymentMode]}${chargeText(card.cardCharge)}${utrs.utrEntries.length ? ` (${utrs.utrEntries.length} transfers: ${utrs.utr})` : ''} — pending accounts approval${req.body.notes ? ` | Note: ${String(req.body.notes).trim()}` : ''}`
   );
 
   await patient.save();
@@ -2593,6 +2607,8 @@ const updateStagePayment = asyncHandler(async (req, res) => {
     return res.status(409).json({ success: false, message: 'Approved or cancelled payments cannot be edited. Use cancellation or refund.' });
   }
 
+  const editCardMode = readCardMode(req.body.paymentMode, req.body.paidByCard);
+  req.body.paymentMode = editCardMode.paymentMode;
   const editOnline = (req.body.paymentMode || PAYMENT_MODES.ONLINE) === PAYMENT_MODES.ONLINE;
   const editSplit = req.body.paymentMode === PAYMENT_MODES.SPLIT ? resolveSplit(req.body.splits) : null;
   const editUtrs = resolveUtrs({ entries: editOnline ? parseUtrEntries(req.body.utrEntries) : [], amount: Number(req.body.amount), utr: req.body.utr, transactionId: req.body.transactionId });
@@ -2606,8 +2622,11 @@ const updateStagePayment = asyncHandler(async (req, res) => {
     return res.status(400).json({ success: false, message: `Payment mode must be one of: ${ALL_PAYMENT_MODES.join(', ')}` });
   }
 
-  const previousSummary = `${payment.amount || 0} via ${modeLabelOf(payment)}${payment.notes ? ` | Note: ${payment.notes}` : ''}`;
+  const editCard = resolveCardCharge({ paymentMode, paidByCard: editCardMode.paidByCard, amount: amountNum, splits: editSplit?.splits, cardCharge: req.body.cardCharge });
+  const previousSummary = `${payment.amount || 0} via ${modeLabelOf(payment)}${chargeText(payment.cardCharge)}${payment.notes ? ` | Note: ${payment.notes}` : ''}`;
   payment.amount = amountNum;
+  payment.paidByCard = editCard.paidByCard;
+  payment.cardCharge = editCard.cardCharge;
   payment.date = req.body.date || payment.date || new Date();
   payment.paymentMode = paymentMode;
   const bank = await resolvePayToBank(paymentMode, req.body.payToBank);
@@ -2631,7 +2650,7 @@ const updateStagePayment = asyncHandler(async (req, res) => {
     patient,
     req.user,
     `Payment edited for Phase ${stageNum}`,
-    `From ${previousSummary} to ${amountNum} via ${editSplit ? `split: ${splitText(editSplit)}` : PAYMENT_MODE_LABELS[paymentMode]}${payment.notes ? ` | Note: ${payment.notes}` : ''}`
+    `From ${previousSummary} to ${amountNum} via ${editSplit ? `split: ${splitText(editSplit)}` : editCard.paidByCard ? 'Card' : PAYMENT_MODE_LABELS[paymentMode]}${chargeText(editCard.cardCharge)}${payment.notes ? ` | Note: ${payment.notes}` : ''}`
   );
 
   await patient.save();

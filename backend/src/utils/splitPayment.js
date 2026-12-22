@@ -56,6 +56,11 @@ const bankAmountOf = (payment) => {
   return (payment?.paymentMode || 'online') === 'online' ? Number(payment?.amount || 0) : 0;
 };
 // The label pages show for the mode.
-const modeLabelOf = (payment) => (isSplit(payment) ? `Split: ${splitText(payment)}` : ({ cash: 'Cash', online: 'Online', split: 'Split' }[payment?.paymentMode || 'online'] || payment?.paymentMode));
+// A payment made fully by card is saved as online + paidByCard (utils/cardCharge): it reads "Card".
+const modeLabelOf = (payment) => {
+  if (isSplit(payment)) return `Split: ${splitText(payment)}`;
+  if (payment?.paidByCard && (payment.paymentMode || 'online') === 'online') return 'Card';
+  return { cash: 'Cash', online: 'Online', split: 'Split' }[payment?.paymentMode || 'online'] || payment?.paymentMode;
+};
 
 module.exports = { SPLIT_MODES, BANK_MODES, parseSplits, resolveSplit, splitText, isSplit, bankAmountOf, modeLabelOf };

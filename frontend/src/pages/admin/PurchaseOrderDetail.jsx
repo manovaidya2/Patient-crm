@@ -16,6 +16,7 @@ import { PoPipelineBoxes, PoStepStrip, PoTimeline, medicineTrack, poDateTime } f
 import useLiveEvent from '../../api/useLiveEvent.js';
 import CreatePurchaseOrderModal, { Chip, FieldLabel, poInput } from '../../components/purchaseOrders/CreatePurchaseOrderModal.jsx';
 import SplitRows, { emptySplitRows, splitTotal, splitsPayload, splitHasOnline } from '../../components/payments/SplitRows.jsx';
+import CardChargeField, { CARD_MODE, isOnlineLike, cardAmountOf, cardChargeToSend, cardChargeLabel } from '../../components/payments/CardChargeField.jsx';
 import ProofPicker from '../../components/ui/ProofPicker.jsx';
 import { ActionForm, AssignPccForm, CALL, FORMS, MODE, formKeyFor, sendAction } from '../../components/transit/TransitActions.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -135,7 +136,7 @@ function doneItems(step, po) {
   } else if (step.key === 'payment') {
     items = [
       ...ticked(po.paymentChecks, 'payment'),
-      ...po.payments.filter((p) => p.status === 'approved').map((p) => ({ text: `${money(p.amount)} verified`, sub: line(p.mode === 'split' ? p.modeLabel : p.mode === 'cash' ? `Cash${p.receivedBy ? ` - ${p.receivedBy}` : ''}` : `Online${p.utr ? ` - UTR ${p.utr}` : ''}`, p.bank, day(p.date), p.approvedByName && `verified by ${p.approvedByName}`) })),
+      ...po.payments.filter((p) => p.status === 'approved').map((p) => ({ text: `${money(p.amount)} verified`, sub: line(p.mode === 'split' ? p.modeLabel : p.mode === 'cash' ? `Cash${p.receivedBy ? ` - ${p.receivedBy}` : ''}` : `${p.paidByCard ? 'Card' : 'Online'}${p.utr ? ` - ${p.paidByCard ? 'Ref' : 'UTR'} ${p.utr}` : ''}`, cardChargeLabel(p), p.bank, day(p.date), p.approvedByName && `verified by ${p.approvedByName}`) })),
       ...events(['Payment verified']),
     ];
   } else if (step.key === 'requested' && med) {
@@ -205,7 +206,7 @@ function handoverItems(step, po, line) {
       { text: `PO value ${money(po.poPayment.totalAmount)} · verified paid ${money(po.poPayment.amountPaid)} · balance ${money(po.poPayment.remaining)}` },
       h.poPaperSignedAt ? { text: 'PO paper signed by patient', sub: line(h.poPaperSignedByName && `saved by ${h.poPaperSignedByName}`, poDateTime(h.poPaperSignedAt)) } : null,
       h.poPaperSignedNote ? { text: h.poPaperSignedNote } : null,
-      ...h.approvedPayments.map((p) => ({ text: `${money(p.amount)} verified`, sub: line(p.mode === 'split' ? p.modeLabel : p.mode === 'cash' ? `Cash${p.receivedBy ? ` - ${p.receivedBy}` : ''}` : `Online${p.utr ? ` - UTR ${p.utr}` : ''}`, p.bank, day(p.date), p.recordedByName && `added by ${p.recordedByName}`, p.approvedByName && `verified by ${p.approvedByName}`), files: p.files })),
+      ...h.approvedPayments.map((p) => ({ text: `${money(p.amount)} verified`, sub: line(p.mode === 'split' ? p.modeLabel : p.mode === 'cash' ? `Cash${p.receivedBy ? ` - ${p.receivedBy}` : ''}` : `${p.paidByCard ? 'Card' : 'Online'}${p.utr ? ` - ${p.paidByCard ? 'Ref' : 'UTR'} ${p.utr}` : ''}`, cardChargeLabel(p), p.bank, day(p.date), p.recordedByName && `added by ${p.recordedByName}`, p.approvedByName && `verified by ${p.approvedByName}`), files: p.files })),
     ];
     case 'handover': return h.mode === 'pickup' ? [
       field('Collected by', c.receivedByName), field('Phone', c.receiverPhone), field('Collected on', poDateTime(c.deliveredAt)), field('Note', c.notes),
@@ -592,11 +593,15 @@ function EditRejectedForm({ po, onDone }) {
 }
 
 function AddPaymentModal({ po, open, onClose, onDone }) {
-  const [values, setValues] = useState({ paymentAmount: '', paymentMode: 'online', paymentDate: inputDay(new Date()), utr: '', receivedBy: '', paymentNotes: '' });
+  const [values, setValues] = useState({ paymentAmount: '', paymentMode: 'online', paymentDate: inputDay(new Date()), utr: '', receivedBy: '', paymentNotes: '', cardCharge: '' });
   const [utrRows, setUtrRows] = useState([emptyUtrRow()]);
-  const multiUtr = values.paymentMode === 'online' && isMultiUtr(utrRows);
+  // "Card": a payment made fully by card (the server saves it as online + paid by card); its card charge has its own box.
+  const onlineLike = isOnlineLike(values.paymentMode);
+  const multiUtr = onlineLike && isMultiUtr(utrRows);
   const [splitRows, setSplitRows] = useState(emptySplitRows);
   const split = values.paymentMode === 'split';
+  // The part paid by card: its charge is kept apart, so the PO balance goes down by the amount only.
+  const cardAmount = cardAmountOf({ mode: values.paymentMode, amount: multiUtr ? utrTotal(utrRows) : values.paymentAmount, splitRows });
   const [files, setFiles] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -606,7 +611,7 @@ function AddPaymentModal({ po, open, onClose, onDone }) {
     try {
       const body = new FormData();
       const first = utrRows[0] || {};
-      const send = { ...values, ...(values.paymentMode === 'online' ? { utr: first.utr || '', transactionId: first.transactionId || '', utrEntries: utrEntriesPayload(utrRows) } : {}), ...(multiUtr ? { paymentAmount: String(utrTotal(utrRows)) } : {}), ...(split ? { paymentAmount: String(splitTotal(splitRows)), splits: splitsPayload(splitRows) } : {}) };
+      const send = { ...values, cardCharge: cardAmount > 0 ? cardChargeToSend(values.cardCharge, cardAmount) : '', ...(onlineLike ? { utr: first.utr || '', transactionId: first.transactionId || '', utrEntries: utrEntriesPayload(utrRows) } : {}), ...(multiUtr ? { paymentAmount: String(utrTotal(utrRows)) } : {}), ...(split ? { paymentAmount: String(splitTotal(splitRows)), splits: splitsPayload(splitRows) } : {}) };
       Object.entries(send).forEach(([key, value]) => { if (value) body.append(key, value); });
       files.forEach((file) => body.append('screenshot', file));
       const { data } = await api.post(`/purchase-orders/${po.id}/payments`, body);
@@ -618,14 +623,15 @@ function AddPaymentModal({ po, open, onClose, onDone }) {
       <form onSubmit={submit} className="space-y-3">
         <ErrorText>{error}</ErrorText>
         <div className="grid gap-3 sm:grid-cols-2">
-          <FieldLabel label={multiUtr ? 'Amount (total of UTRs)' : split ? 'Amount (total of the parts)' : 'Amount (Rs)'} required><input className={poInput} required={!multiUtr && !split} disabled={multiUtr || split} inputMode="decimal" value={multiUtr ? utrTotal(utrRows) : split ? splitTotal(splitRows) : values.paymentAmount} onChange={(e) => set('paymentAmount', e.target.value)} /></FieldLabel>
-          <div><p className="mb-1 text-sm font-medium text-charcoal">Mode</p><div className="flex flex-wrap gap-1.5"><Chip active={values.paymentMode === 'online'} onClick={() => set('paymentMode', 'online')}>Online</Chip><Chip active={values.paymentMode === 'cash'} onClick={() => set('paymentMode', 'cash')}>Cash</Chip><Chip active={split} onClick={() => set('paymentMode', 'split')}>Split</Chip></div></div>
+          <FieldLabel label={multiUtr ? 'Amount (total of UTRs)' : split ? 'Amount (total of the parts)' : values.paymentMode === CARD_MODE ? 'Amount (Rs, without card charge)' : 'Amount (Rs)'} required><input className={poInput} required={!multiUtr && !split} disabled={multiUtr || split} inputMode="decimal" value={multiUtr ? utrTotal(utrRows) : split ? splitTotal(splitRows) : values.paymentAmount} onChange={(e) => set('paymentAmount', e.target.value)} /></FieldLabel>
+          <div><p className="mb-1 text-sm font-medium text-charcoal">Mode</p><div className="flex flex-wrap gap-1.5"><Chip active={values.paymentMode === 'online'} onClick={() => set('paymentMode', 'online')}>Online</Chip><Chip active={values.paymentMode === 'cash'} onClick={() => set('paymentMode', 'cash')}>Cash</Chip><Chip active={values.paymentMode === CARD_MODE} onClick={() => set('paymentMode', CARD_MODE)}>Card</Chip><Chip active={split} onClick={() => set('paymentMode', 'split')}>Split</Chip></div></div>
           <FieldLabel label="Payment date"><input className={poInput} type="date" value={values.paymentDate} onChange={(e) => set('paymentDate', e.target.value)} /></FieldLabel>
           {split ? <div className="sm:col-span-2"><p className="mb-1 text-xs text-charcoal/60">Paid the same day in parts (online / cash / card): saved as one payment of the total.</p><SplitRows idPrefix="po-split" rows={splitRows} onChange={setSplitRows} /></div>
-            : values.paymentMode === 'online'
+            : onlineLike
             ? <div className="sm:col-span-2"><UtrRows idPrefix="po-utr" utrLabel="UTR / reference" rows={utrRows} onChange={setUtrRows} /></div>
             : <FieldLabel label="Cash received by" required><input className={poInput} required value={values.receivedBy} onChange={(e) => set('receivedBy', e.target.value)} /></FieldLabel>}
-          {(values.paymentMode === 'online' || split) && <ProofPicker className="sm:col-span-2" label={split ? 'Payment screenshot / card slip' : 'Payment screenshot'} required={!split || splitHasOnline(splitRows)} files={files} setFiles={setFiles} />}
+          {(cardAmount > 0 || values.paymentMode === CARD_MODE) && <CardChargeField id="po-card-charge" className="sm:col-span-2" cardAmount={cardAmount} value={values.cardCharge} onChange={(next) => set('cardCharge', next)} inputClass={poInput} labelClass="mb-1 block text-sm font-medium text-charcoal" />}
+          {(onlineLike || split) && <ProofPicker className="sm:col-span-2" label={split || values.paymentMode === CARD_MODE ? 'Payment screenshot / card slip' : 'Payment screenshot'} required={!split || splitHasOnline(splitRows)} files={files} setFiles={setFiles} />}
           <FieldLabel label="Note" className="sm:col-span-2"><input className={poInput} value={values.paymentNotes} onChange={(e) => set('paymentNotes', e.target.value)} /></FieldLabel>
         </div>
         <div className="flex justify-end gap-2"><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? 'Saving...' : 'Save payment'}</Button></div>
@@ -964,7 +970,7 @@ export function PurchaseOrderView({ poId, showPatientLink = true }) {
                 {(po.phasePendingPayments || []).map((p) => (
                   <div key={p.id} className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm">
                     <div className="min-w-0">
-                      <p className="font-semibold text-charcoal">{money(p.amount)} <span className="font-normal text-charcoal/60">{p.mode === 'split' ? p.modeLabel : p.mode === 'cash' ? `Cash${p.receivedBy ? ` - ${p.receivedBy}` : ''}` : `Online${p.utr ? ` - UTR ${p.utr}` : ''}`}</span></p>
+                      <p className="font-semibold text-charcoal">{money(p.amount)}{p.cardCharge > 0 && <span className="ml-1.5 whitespace-nowrap rounded-full bg-[#FBF3DC] px-2 py-0.5 text-[11px] font-semibold text-[#7A5A12]">+ {cardChargeLabel(p)}</span>} <span className="font-normal text-charcoal/60">{p.mode === 'split' ? p.modeLabel : p.mode === 'cash' ? `Cash${p.receivedBy ? ` - ${p.receivedBy}` : ''}` : `${p.paidByCard ? 'Card' : 'Online'}${p.utr ? ` - ${p.paidByCard ? 'Ref' : 'UTR'} ${p.utr}` : ''}`}</span></p>
                       <p className="text-xs text-charcoal/55">{[day(p.date), p.bank, p.recordedByName && `added by ${p.recordedByName}`, p.onThisPo ? 'on this PO' : 'phase payment (not on this PO)'].filter(Boolean).join(' · ')}</p>
                       {p.notes && <p className="text-xs text-charcoal/60">{p.notes}</p>}
                       <CompactAttachments files={p.files} label="Payment proof" />
@@ -1051,7 +1057,7 @@ export function PurchaseOrderView({ poId, showPatientLink = true }) {
                 {po.payments.map((p) => (
                   <li key={p.id} className="flex items-start justify-between gap-2 px-3 py-2 text-sm">
                     <div className="min-w-0">
-                      <p className="font-semibold text-charcoal">{money(p.amount)} <span className="font-normal text-charcoal/55">{p.mode === 'split' ? p.modeLabel : p.mode === 'cash' ? `Cash${p.receivedBy ? ` - ${p.receivedBy}` : ''}` : `Online${p.utr ? ` - UTR ${p.utr}` : ''}${p.transactionId ? ` · Txn ${p.transactionId}` : ''}`}</span></p>
+                      <p className="font-semibold text-charcoal">{money(p.amount)}{p.cardCharge > 0 && <span className="ml-1.5 whitespace-nowrap rounded-full bg-[#FBF3DC] px-2 py-0.5 text-[11px] font-semibold text-[#7A5A12]">+ {cardChargeLabel(p)}</span>} <span className="font-normal text-charcoal/55">{p.mode === 'split' ? p.modeLabel : p.mode === 'cash' ? `Cash${p.receivedBy ? ` - ${p.receivedBy}` : ''}` : `${p.paidByCard ? 'Card' : 'Online'}${p.utr ? ` - ${p.paidByCard ? 'Ref' : 'UTR'} ${p.utr}` : ''}${p.transactionId ? ` · Txn ${p.transactionId}` : ''}`}</span></p>
                       <p className="text-xs text-charcoal/50">{day(p.date)}{p.bank ? ` · ${p.bank}` : ''}{p.recordedByName ? ` · by ${p.recordedByName}` : ''}{p.approvedByName ? ` · verified by ${p.approvedByName}` : ''}</p>
                       {p.notes && <p className="text-xs text-charcoal/55">{p.notes}</p>}
                       <CompactAttachments files={p.files} label="Payment proof" />
