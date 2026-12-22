@@ -4,6 +4,7 @@ const { isRetiredRole, retiredRoleMessage } = require('../constants/roles');
 const { tokenStillValid, PASSWORD_CHANGED_MESSAGE } = require('../utils/sessionGuard');
 const { attachCrmAudit } = require('./crmAudit');
 const { actAsOperationAdmin, apiOpenToRole } = require('../constants/platform');
+const { salesClosedFor, OFF_MESSAGE: SALES_OFF_MESSAGE } = require('../sales/middleware/salesAccess');
 
 // Verifies the JWT and attaches the logged-in user to req.user
 const protect = async (req, res, next) => {
@@ -42,6 +43,11 @@ const protect = async (req, res, next) => {
     // A person of another business system (HR ...) reaches only that system's API and their own login.
     if (!apiOpenToRole(user.role, req.originalUrl)) {
       return res.status(403).json({ success: false, message: 'This belongs to another business system. Your login does not open it.' });
+    }
+
+    // The Sales system hidden by the Super Admin is switched off for the Sales team (their own login stays open).
+    if (await salesClosedFor(user, req.originalUrl)) {
+      return res.status(403).json({ success: false, reason: 'system_off', message: SALES_OFF_MESSAGE });
     }
 
     // The Super Admin works inside the Operation system as its Admin (only for this request; the stored role stays).

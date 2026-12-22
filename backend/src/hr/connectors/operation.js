@@ -10,7 +10,6 @@ const DEPARTMENTS = {
   [ROLES.ASSISTANT_DOCTOR]: 'PCC & Care',
   [ROLES.POST_COUNSELOR]: 'Post Counselling',
   [ROLES.RECEPTIONIST]: 'Reception',
-  [ROLES.SALES_TEAM]: 'Sales',
   [ROLES.IN_TRANSIT]: 'In Transit',
   [ROLES.MEDICINE_DEPARTMENT]: 'Medicine Department',
   [ROLES.DIGITAL_MARKETING]: 'Digital Marketing',
@@ -28,6 +27,8 @@ module.exports = {
   roles: Object.keys(DEPARTMENTS),
   departmentOf: (role) => DEPARTMENTS[role] || '',
   designationOf: (role) => DESIGNATIONS[role] || ROLE_LABELS[role] || '',
-  // Where this system's logins are managed (shown on the person's HR profile).
+  // Where this system's logins are managed (shown on the person's HR profile), and where and by whom a new one is made.
   managedAt: 'Operation > Team Members',
+  loginsAt: 'Operation > Team Members',
+  loginBy: 'Admin',
 };

@@ -41,6 +41,7 @@ const hrSettingsSchema = new mongoose.Schema(
     halfDaysFree: { type: Number, min: 0, max: 31, default: 1 },
     shortLeaveCutDays: { type: Number, min: 0, max: 1, default: 0.25 },
     lunchMinutes: { type: Number, min: 0, max: 240, default: 45 },
+    teaMinutes: { type: Number, min: 0, max: 120, default: 15 },
     fullDayHours: { type: Number, min: 1, max: 24, default: 8 },
     absentBelowHours: { type: Number, min: 0, max: 24, default: 3 },
     // A half day beyond the free ones: cut from the salary, or taken from the paid leave balance first.

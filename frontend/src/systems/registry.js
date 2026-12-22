@@ -12,8 +12,14 @@
 //        },
 // A system without an entry opens its "not built yet" home page.
 import { HR_MODULE } from '../hr/nav.js';
+import { SALES_MODULE } from '../sales/nav.js';
+import { worksInOperation } from '../constants/platform.js';
 
-// HR: its pages are in src/hr (its own folder), its routes are mounted in App.jsx.
-export const SYSTEM_MODULES = { hr: HR_MODULE };
+// HR and Sales: each has its pages in its own folder (src/hr, src/sales); their routes are mounted in App.jsx.
+export const SYSTEM_MODULES = { hr: HR_MODULE, sales: SALES_MODULE };
 
 export const systemModule = (key) => SYSTEM_MODULES[key] || null;
+
+// Whether Operation's shared tools (enquiry and chat bells, pending counts) run for this login: everyone who works in
+// Operation, and the logins of a system that still uses them (Sales: `usesOperation` on its module).
+export const usesOperation = (user) => worksInOperation(user) || Boolean(systemModule(user?.system)?.usesOperation);

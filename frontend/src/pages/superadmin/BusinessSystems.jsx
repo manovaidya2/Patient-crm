@@ -77,7 +77,7 @@ export default function BusinessSystems() {
 
       {readyToAdd.map(([key, module]) => (
         <div key={key} className="flex flex-col gap-3 rounded-xl border border-[#D8E3DC] bg-[#EFF4F0] px-4 py-3.5 sm:flex-row sm:items-center">
-          <p className="min-w-0 flex-1 text-sm text-charcoal"><strong>{module.name}</strong> is built and ready. Add it to give it a tab and switch it on for its team. You stay in control: hide it here any time to switch it off.</p>
+          <p className="min-w-0 flex-1 text-sm text-charcoal"><strong>{module.name}</strong> is built and ready. {module.onBeforeAdded ? 'It is already working for its team. Add it to give it a tab on top of your sidebar.' : 'Add it to give it a tab and switch it on for its team.'} You stay in control: hide it here any time to switch it off.</p>
           <Button disabled={busy} onClick={() => call(() => api.post('/platform/systems', { name: module.name, description: module.description || '' }), (data) => setNotice(`${data.system.name} added. It now has a tab on top of the sidebar.`))}><Plus size={15} />Add {module.name}</Button>
         </div>
       ))}

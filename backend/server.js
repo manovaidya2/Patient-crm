@@ -27,7 +27,7 @@ const speechRoutes = require('./src/routes/speechRoutes');
 const digitalMarketingRoutes = require('./src/routes/digitalMarketingRoutes');
 const packageNotBoughtRoutes = require('./src/routes/packageNotBoughtRoutes');
 const bankRoutes = require('./src/routes/bankRoutes');
-const salesSheetRoutes = require('./src/routes/salesSheetRoutes');
+const appointmentManagementRoutes = require('./src/routes/appointmentManagementRoutes');
 const knowledgeRoutes = require('./src/routes/knowledgeRoutes');
 const receptionistChecklistRoutes = require('./src/routes/receptionistChecklistRoutes');
 const clinicInventoryRoutes = require('./src/routes/clinicInventoryRoutes');
@@ -135,6 +135,10 @@ app.use('/api/medicine-jobs', require('./src/routes/medicineJobRoutes'));
 app.use('/api/treatment-papers', require('./src/routes/treatmentPaperRoutes'));
 app.use('/api/formulation-master', require('./src/routes/formulationMasterRoutes'));
 app.use('/api/tasks', require('./src/routes/taskRoutes'));
+// Daily Work & Reports (each team's day, the reports to the manager). All of its code is in src/daily.
+app.use('/api/daily', require('./src/daily/routes'));
+// Performance (KRA & KPI): role cards and monthly scorecards, over every business system. Its code is in src/performance.
+app.use('/api/performance', require('./src/performance/routes'));
 app.use('/api/reception', require('./src/routes/receptionDeskRoutes'));
 app.use('/api/accounts', accountRoutes);
 app.use('/api/invoices', require('./src/routes/invoiceRoutes'));
@@ -146,7 +150,10 @@ app.use('/api/digital-marketing', digitalMarketingRoutes);
 app.use('/api/patient-improvement', require('./src/routes/patientImprovementRoutes'));
 app.use('/api/package-not-bought', packageNotBoughtRoutes);
 app.use('/api/banks', bankRoutes);
-app.use('/api/sales-sheet', salesSheetRoutes);
+// One address, two owners: the Sales Appointment Sheet (the Sales system, src/sales/sheet) and Reception's Appointment
+// Management with the appointment form (Operation).
+app.use('/api/sales-sheet', require('./src/sales/sheet/routes'));
+app.use('/api/sales-sheet', appointmentManagementRoutes);
 app.use('/api/enquiries', require('./src/routes/enquiryRoutes'));
 app.use('/api/team-chat', require('./src/routes/teamChatRoutes'));
 app.use('/api/knowledge', knowledgeRoutes);
@@ -162,6 +169,8 @@ app.use('/api/crm-history', require('./src/routes/crmHistoryRoutes'));
 app.use('/api/platform', require('./src/routes/platformRoutes'));
 // The HR business system (its own tab, Admin and HR role). All of its code is in src/hr.
 app.use('/api/hr', require('./src/hr/routes'));
+// The Sales business system (its own tab; its logins are made there by the Super Admin). Its code is in src/sales.
+app.use('/api/sales', require('./src/sales/routes'));
 
 // 404 handler for unknown routes
 app.use((req, res) => {
@@ -173,4 +182,11 @@ app.use(errorHandler);
 const PORT = process.env.PORT || 5000;
 server.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
+  require('./src/daily/scheduler').start(); // takes the day's reports at their times
+  // HR: half an hour after the shift ends, a day not ended is ended and a day with no Start day becomes Absent.
+  require('./src/hr/modules/attendance/dayClose').start(io);
+  // Performance: tells the open pages when a scorecard is counted, and keeps the scorecards of a month that is over.
+  require('./src/performance/service').start(io);
+  // A report the system took by itself is said on the open Daily pages ("Morning report is in").
+  require('./src/daily/service').onTaken((info) => { io.emit('daily:report', info); io.emit('daily:changed', { user: '' }); });
 });

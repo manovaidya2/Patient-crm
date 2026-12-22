@@ -7,10 +7,11 @@ import { errorText } from '../useHr.js';
 import { formatDay } from '../constants.js';
 import { Field, Notice, inputClass } from './HrUi.jsx';
 
-// Login requests from HR, shown where a system's logins are made (Operation > Team Members, HR > Roles & Access):
+// Login requests from HR, shown where a system's logins are made (Operation > Team Members, HR > Roles & Access,
+// Sales > Team & Access):
 // people HR hired who have no login yet. Creating the login here joins it to the person's HR record, so they are one
 // person in HR (Attendance, Employees 360°). Shows nothing when no request is waiting.
-//   system: 'operation' | 'hr'.  onCreated(): a login was made (the page reads its list again).
+//   system: 'operation' | 'hr' | 'sales'.  onCreated(): a login was made (the page reads its list again).
 export default function LoginRequests({ system = 'operation', onCreated, className = '' }) {
   const [data, setData] = useState(null); // { requests, roles }
   const [open, setOpen] = useState(null); // { request, mode: 'create' | 'dismiss' }

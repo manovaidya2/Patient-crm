@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Coffee, House, LogIn, LogOut, Play, WifiOff } from 'lucide-react';
-import api from '../../api/axios.js';
+import { useState } from 'react';
+import { CheckCircle2, Coffee, House, LogIn, LogOut, Play, Utensils, WifiOff } from 'lucide-react';
 import { ATTENDANCE_CODES, formatClock } from '../constants.js';
 import MyLeaves from './MyLeaves.jsx';
+import { actMyDay, hoursText as hours, loadMyDay, useMyDay } from './myDay.js';
 
-const hours = (minutes) => { const m = Math.max(0, Math.round(minutes || 0)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`; };
 const TAG = { L: 'bg-[#FBF0DC] text-[#7C5B2E]', H: 'bg-[#FDE2E1] text-[#9F1D1D]', A: 'bg-[#FDE2E1] text-[#9F1D1D]' };
 
-// My day, on top of every staff member's own panel (Operation, HR ...): Start day, Start lunch, End lunch, End day.
-// Working time runs from Start, stops during lunch and ends at End day. The times are the server's; what the day
+// My day, on top of every staff member's own panel (Operation, HR ...): Start day, Start lunch, End lunch, Tea break
+// (once, after the lunch), End day. Working time runs from Start, stops during the lunch and the tea break and ends
+// at End day. During a break the whole screen is locked by BreakLock.jsx (mounted once in each layout). The times are the server's; what the day
 // counts as (on time, Short leave, Half day) comes from the attendance rules in HR Settings, and the widget says so
 // before a press is confirmed. HR sees everything in Attendance & Leave. Hidden for the Super Admin, for logins
 // that are not staff, and while the HR system is switched off.
@@ -23,34 +23,21 @@ export default function DayClock({ dark = false }) {
 }
 
 function DayPill({ dark = false }) {
-  const [data, setData] = useState(null);
-  const [loadedAt, setLoadedAt] = useState(0);
-  const [, setTick] = useState(0);
+  const { data, passed } = useMyDay();
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(''); // '' | 'start' | 'end'
   const [error, setError] = useState('');
 
-  const take = (body) => { setData(body); setLoadedAt(Date.now()); };
-  const load = useCallback(() => api.get('/hr/self/today', { skipCache: true }).then(({ data: body }) => take(body)).catch(() => setData(null)), []);
-  useEffect(() => {
-    load();
-    // A new day, HR's correction and a passing cut-off show without a reload; the timer moves every half minute.
-    const reload = window.setInterval(load, 5 * 60 * 1000);
-    const tick = window.setInterval(() => setTick((n) => n + 1), 30 * 1000);
-    const onFocus = () => load();
-    window.addEventListener('focus', onFocus);
-    return () => { window.clearInterval(reload); window.clearInterval(tick); window.removeEventListener('focus', onFocus); };
-  }, [load]);
-
   if (!data?.enabled) return null;
   const { mark, state } = data;
-  const passed = Math.floor((Date.now() - loadedAt) / 60000);
   const working = data.workMinutes + (state === 'working' ? passed : 0);
   const atLunch = data.lunchMinutesSoFar + (state === 'lunch' ? passed : 0);
+  const atTea = (data.teaMinutesSoFar || 0) + (state === 'tea' ? passed : 0);
+  const fullDay = data.rules.fullDayHours;
   const act = async (kind) => {
     setBusy(true); setError('');
-    try { const { data: body } = await api.post(`/hr/self/${kind}`); take(body); setConfirm(''); }
-    catch (err) { setError(err.response?.data?.message || 'This could not be saved. Try again.'); load(); }
+    try { await actMyDay(kind); setConfirm(''); }
+    catch (err) { setError(err.response?.data?.message || 'This could not be saved. Try again.'); loadMyDay(); }
     finally { setBusy(false); }
   };
   // A press that would cost something (Short leave, Half day, Absent) is confirmed first, with the reason.
@@ -72,7 +59,9 @@ function DayPill({ dark = false }) {
           <span className="max-w-[22rem] py-1 leading-snug">
             {effect && effect.code !== 'P'
               ? <><b className="text-[#C2410C]">{confirm === 'start' ? 'Starting' : 'Ending'} now counts as {ATTENDANCE_CODES[effect.code]}.</b> <span className={sub}>{effect.note}</span></>
-              : <>End your day now? <span className={sub}>Worked {hours(working)}.</span></>}
+              : effect?.shortHours
+                ? <><b className="text-[#C2410C]">You worked {hours(working)}, less than {fullDay} hours.</b> <span className={sub}>If you end now, HR sees this day as under {fullDay} hours.</span></>
+                : <>End your day now? <span className={sub}>Worked {hours(working)}.</span></>}
           </span>
           <button type="button" disabled={busy} onClick={() => act(confirm)} className="rounded-full bg-sage px-3 py-1.5 font-bold text-white hover:bg-[#56695D] disabled:opacity-60">{busy ? 'Saving...' : confirm === 'start' ? 'Yes, start' : 'Yes, end'}</button>
           <button type="button" disabled={busy} onClick={() => setConfirm('')} className={`rounded-full px-2.5 py-1.5 font-semibold ${ghost}`}>No</button>
@@ -88,16 +77,21 @@ function DayPill({ dark = false }) {
           {state === 'working' && <>
             <span className="whitespace-nowrap"><span className="mr-1 inline-block h-2 w-2 rounded-full bg-[#2F7D55]" aria-hidden="true" />Working <b className="tabular-nums">{hours(working)}</b> <span className={sub}>· since {formatClock(mark.inTime)}</span></span>
             {tag}
-            {!mark.lunchOut && <button type="button" disabled={busy} onClick={() => act('lunch-start')} className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 font-bold disabled:opacity-60 ${dark ? 'border-offwhite-100/30 hover:bg-teal-800' : 'border-cardline hover:bg-offwhite-200'}`}><Coffee size={13} aria-hidden="true" />Start lunch</button>}
+            {!mark.lunchOut && <button type="button" disabled={busy} onClick={() => act('lunch-start')} className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 font-bold disabled:opacity-60 ${dark ? 'border-offwhite-100/30 hover:bg-teal-800' : 'border-cardline hover:bg-offwhite-200'}`}><Utensils size={13} aria-hidden="true" />Start lunch</button>}
+            {data.canTea && <button type="button" disabled={busy} onClick={() => act('tea-start')} title={`One tea break a day, after lunch. ${data.rules.teaMinutes} min allowed.`} className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 font-bold disabled:opacity-60 ${dark ? 'border-offwhite-100/30 hover:bg-teal-800' : 'border-cardline hover:bg-offwhite-200'}`}><Coffee size={13} aria-hidden="true" />Tea break</button>}
             <button type="button" disabled={busy} onClick={() => press('end')} className="inline-flex items-center gap-1.5 rounded-full bg-sage px-3 py-1.5 font-bold text-white hover:bg-[#56695D] disabled:opacity-60"><LogOut size={13} aria-hidden="true" />End day</button>
           </>}
           {state === 'lunch' && <>
-            <span className="whitespace-nowrap"><Coffee size={13} aria-hidden="true" className="mr-1 inline text-[#B7791F]" />On lunch <b className={`tabular-nums ${atLunch > data.rules.lunchMinutes ? 'text-[#C2410C]' : ''}`}>{hours(atLunch)}</b> <span className={sub}>· {data.rules.lunchMinutes} min allowed · work paused at {hours(working)}</span></span>
-            <button type="button" disabled={busy} onClick={() => act('lunch-end')} className="inline-flex items-center gap-1.5 rounded-full bg-[#F97316] px-3 py-1.5 font-bold text-white hover:bg-[#EA6A0C] disabled:opacity-60"><Play size={13} aria-hidden="true" />{busy ? 'Saving...' : 'Back to work'}</button>
+            <span className="whitespace-nowrap"><Utensils size={13} aria-hidden="true" className="mr-1 inline text-[#B7791F]" />On lunch <b className={`tabular-nums ${atLunch > data.rules.lunchMinutes ? 'text-[#C2410C]' : ''}`}>{hours(atLunch)}</b> <span className={sub}>· {data.rules.lunchMinutes} min allowed · work paused at {hours(working)}</span></span>
+            <button type="button" disabled={busy} onClick={() => act('lunch-end')} className="inline-flex items-center gap-1.5 rounded-full bg-[#F97316] px-3 py-1.5 font-bold text-white hover:bg-[#EA6A0C] disabled:opacity-60"><Play size={13} aria-hidden="true" />{busy ? 'Saving...' : 'End lunch'}</button>
             <button type="button" disabled={busy} onClick={() => press('end')} className={`rounded-full px-2.5 py-1.5 font-semibold ${ghost}`}>End day</button>
           </>}
+          {state === 'tea' && <>
+            <span className="whitespace-nowrap"><Coffee size={13} aria-hidden="true" className="mr-1 inline text-[#B7791F]" />On tea break <b className={`tabular-nums ${atTea > data.rules.teaMinutes ? 'text-[#C2410C]' : ''}`}>{hours(atTea)}</b> <span className={sub}>· {data.rules.teaMinutes} min allowed · work paused at {hours(working)}</span></span>
+            <button type="button" disabled={busy} onClick={() => act('tea-end')} className="inline-flex items-center gap-1.5 rounded-full bg-[#F97316] px-3 py-1.5 font-bold text-white hover:bg-[#EA6A0C] disabled:opacity-60"><Play size={13} aria-hidden="true" />{busy ? 'Saving...' : 'End tea break'}</button>
+          </>}
           {state === 'ended' && (
-            <span className="flex flex-wrap items-center gap-1.5 py-1 pr-2"><CheckCircle2 size={14} aria-hidden="true" className="text-[#2F7D55]" /><span className="whitespace-nowrap">{formatClock(mark.inTime)} – {formatClock(mark.outTime)}</span><span className={`whitespace-nowrap ${sub}`}>· worked {hours(working)}{atLunch ? `, lunch ${hours(atLunch)}` : ''}</span>{tag}</span>
+            <span className="flex flex-wrap items-center gap-1.5 py-1 pr-2"><CheckCircle2 size={14} aria-hidden="true" className="text-[#2F7D55]" /><span className="whitespace-nowrap">{formatClock(mark.inTime)} – {formatClock(mark.outTime)}</span><span className={`whitespace-nowrap ${sub}`}>· worked {hours(working)}{atLunch ? `, lunch ${hours(atLunch)}` : ''}{atTea ? `, tea ${hours(atTea)}` : ''}</span>{mark.flags?.includes('short_hours') && <span className="rounded-full bg-[#FDE2E1] px-2 py-0.5 text-[11px] font-bold text-[#9F1D1D]">Under {fullDay} hours</span>}{tag}</span>
           )}
         </>
       )}

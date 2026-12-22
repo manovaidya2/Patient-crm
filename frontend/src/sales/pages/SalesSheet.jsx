@@ -1,22 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import useStaleState from '../hooks/useStaleState.js';
-import SalesCallHistory from '../components/SalesCallHistory.jsx';
-import AppointmentForm from '../components/AppointmentForm.jsx';
+import useStaleState from '../../hooks/useStaleState.js';
+import SalesCallHistory from '../../components/SalesCallHistory.jsx';
+import AppointmentForm from '../../components/AppointmentForm.jsx';
 import { Search, List, Table2 } from 'lucide-react';
 import { ArrowLeft, CalendarDays, CalendarRange, CalendarX2, Check, PhoneCall, RotateCcw, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Columns3, History, LogOut, Pencil, Plus, Save, Trash2, X } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { io } from 'socket.io-client';
-import api from '../api/axios.js';
-import BrandLogo from '../components/BrandLogo.jsx';
-import Button from '../components/ui/Button.jsx';
-import Modal from '../components/ui/Modal.jsx';
-import SheetColumnEditor from '../components/SheetColumnEditor.jsx';
-import MultiSelectCell, { splitChoices } from '../components/MultiSelectCell.jsx';
-import Drawer from '../components/ui/Drawer.jsx';
+import api from '../../api/axios.js';
+import BrandLogo from '../../components/BrandLogo.jsx';
+import Button from '../../components/ui/Button.jsx';
+import Modal from '../../components/ui/Modal.jsx';
+import SheetColumnEditor from '../../components/SheetColumnEditor.jsx';
+import MultiSelectCell, { splitChoices } from '../../components/MultiSelectCell.jsx';
+import Drawer from '../../components/ui/Drawer.jsx';
 import SalesWeekBoard, { weekOf } from '../components/SalesWeekBoard.jsx';
-import { useAuth } from '../context/AuthContext.jsx';
-import { ADMIN_LIKE_ROLES, ROLES, isAdminLike } from '../constants/roles.js';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { ADMIN_LIKE_ROLES, ROLES, isAdminLike } from '../../constants/roles.js';
 import { CalendarRange as PageTitleIcon } from 'lucide-react';
+import { SALES_HOME, SALES_KEY, isSalesLogin } from '../constants.js';
 
 const isoDate = (date) => {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
@@ -47,10 +48,17 @@ const Field = ({ column, value, onChange, disabled = false }) => {
   return <input {...common} type={column.type === 'phone' ? 'tel' : column.type} />;
 };
 
-const SalesWorkspace = () => {
+// The Sales Appointment Sheet: a full page of its own (/sales). The Sales team works here on the rows it added; Reception
+// and the Admin open it too, for the confirmation calls, reschedules and corrections.
+const SalesSheet = () => {
   const { user, logout } = useAuth();
   const isAdmin = isAdminLike(user);
-  const canReturnToDashboard = [...ADMIN_LIKE_ROLES, ROLES.RECEPTIONIST].includes(user?.role);
+  // Opened inside the Sales system: by a Sales login, or by the Super Admin from the Sales tab. Everyone else (Reception,
+  // the Admin) opens it from Operation, as before.
+  const [params] = useSearchParams();
+  const fromSalesTab = Boolean(user?.isSuperAdmin) && params.get('from') === SALES_KEY;
+  const inSales = isSalesLogin(user) || fromSalesTab;
+  const canReturnToDashboard = !fromSalesTab && [...ADMIN_LIKE_ROLES, ROLES.RECEPTIONIST].includes(user?.role);
   const canReturnToAppointmentManagement = user?.role === ROLES.SALES_TEAM;
   const canManageReception = [...ADMIN_LIKE_ROLES, ROLES.RECEPTIONIST].includes(user?.role);
   const [selectedDate, setSelectedDate] = useState(isoDate(new Date()));
@@ -307,8 +315,9 @@ const SalesWorkspace = () => {
   return (
     <div className="min-h-screen bg-cream text-charcoal">
       <header className="flex min-h-16 sm:h-16 flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 bg-teal-950 px-3 py-2 sm:py-0 text-offwhite-100 sm:px-7">
-        <div className="flex min-w-0 items-center gap-2.5"><BrandLogo size="sm" className="max-sm:!h-7 max-sm:!w-7" /><span className="font-display text-[11px] sm:text-sm font-bold leading-4">Manovaidya<span className="block sm:inline"> Operation System</span></span></div>
+        <div className="flex min-w-0 items-center gap-2.5"><BrandLogo size="sm" className="max-sm:!h-7 max-sm:!w-7" /><span className="font-display text-[11px] sm:text-sm font-bold leading-4">Manovaidya<span className="block sm:inline"> {inSales ? 'Sales' : 'Operation'} System</span></span></div>
         <div className="flex items-center gap-2">
+          {fromSalesTab && <Link to={SALES_HOME}><Button variant="ghost" size="sm" className="text-offwhite-100 hover:bg-teal-800"><ArrowLeft size={15} /> Sales Home</Button></Link>}
           {canReturnToDashboard && <Link to="/admin"><Button variant="ghost" size="sm" className="text-offwhite-100 hover:bg-teal-800"><ArrowLeft size={15} /> Dashboard</Button></Link>}
           {canReturnToAppointmentManagement && <Link to="/admin/appointment-management"><Button variant="ghost" size="sm" className="text-offwhite-100 hover:bg-teal-800"><ArrowLeft size={15} /> Appointment Management</Button></Link>}
           <Button variant="ghost" size="sm" onClick={logout} className="text-offwhite-100 hover:bg-teal-800"><LogOut size={15} /><span className="hidden sm:inline">Log out</span></Button>
@@ -409,4 +418,4 @@ const SalesWorkspace = () => {
   );
 };
 
-export default SalesWorkspace;
+export default SalesSheet;

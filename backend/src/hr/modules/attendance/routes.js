@@ -3,6 +3,7 @@ const { hrAdminOnly } = require('../../middleware/hrAccess');
 const A = require('./controllers/attendanceController');
 const P = require('./controllers/payrollController');
 const N = require('./controllers/networkController');
+const C = require('./changeLog');
 
 // /api/hr/attendance - Attendance & Leave and Payroll & Incentives. Behind protect + hrAccess (routes.js of HR).
 // Everyone in HR marks attendance, decides leave and prepares payroll; approving and reopening payroll is the
@@ -11,7 +12,9 @@ const router = express.Router();
 
 router.get('/day', A.getDay);
 router.post('/day/mark-present', A.markAllPresent);
-router.put('/day/:personId', A.markDay);
+// Every save by hand is recorded for the Super Admin (changeLog.js).
+router.put('/day/:personId', C.recordDaySave(A.markDay));
+router.get('/changes', C.listChanges);
 router.get('/month', A.getMonth);
 router.get('/hours', A.getHours);
 

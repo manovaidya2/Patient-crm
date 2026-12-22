@@ -14,7 +14,7 @@ export default function AttendanceMonth({ personId = '' }) {
   const [month, setMonth] = useState(today.slice(0, 7));
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
-  const [edit, setEdit] = useState(null); // { row, cell, status, picked, inTime, lunchOut, lunchIn, outTime, reason, note }
+  const [edit, setEdit] = useState(null); // { row, cell, status, picked, inTime, lunchOut, lunchIn, teaOut, teaIn, outTime, reason, note }
   const [busy, setBusy] = useState(false);
   const [editError, setEditError] = useState('');
 
@@ -26,14 +26,14 @@ export default function AttendanceMonth({ personId = '' }) {
   const openCell = (row, cell) => {
     if (cell.out || cell.day > today || data.frozen || cell.leaveLong) return;
     setEditError('');
-    setEdit({ row, cell, status: cell.auto ? '' : statusValue(cell), picked: false, inTime: cell.inTime, lunchOut: cell.lunchOut, lunchIn: cell.lunchIn, outTime: cell.outTime, reason: cell.regularised || '', note: '' });
+    setEdit({ row, cell, status: cell.auto ? '' : statusValue(cell), picked: false, inTime: cell.inTime, lunchOut: cell.lunchOut, lunchIn: cell.lunchIn, teaOut: cell.teaOut || '', teaIn: cell.teaIn || '', outTime: cell.outTime, reason: cell.regularised || '', note: '' });
   };
   // A status chosen by hand on a day with times goes over the attendance rules: it needs a reason.
   const leave = edit ? leaveOf(edit.status) : null;
   const byHand = Boolean(edit && !leave && edit.status && !AWAY_CODES.includes(edit.status) && edit.inTime && (edit.picked || edit.cell.regularised));
   const save = async (event) => {
     event.preventDefault();
-    const times = { inTime: edit.inTime, lunchOut: edit.lunchOut, lunchIn: edit.lunchIn, outTime: edit.outTime };
+    const times = { inTime: edit.inTime, lunchOut: edit.lunchOut, lunchIn: edit.lunchIn, teaOut: edit.teaOut, teaIn: edit.teaIn, outTime: edit.outTime };
     let body;
     if (leave) body = { ...leave, ...(leave.halfDay ? times : {}), note: edit.note };
     else if (AWAY_CODES.includes(edit.status)) body = { code: edit.status, note: edit.note, dropLeave: true };
@@ -58,6 +58,7 @@ export default function AttendanceMonth({ personId = '' }) {
         <p className="flex flex-wrap gap-1.5 text-[11px] text-charcoal/65" aria-label="Legend">
           {['P', 'L', 'H', 'A', 'V', 'U', 'W', 'O'].map((c) => <span key={c} className={`rounded px-1.5 py-0.5 font-bold ${CODE_STYLE[c]}`}>{codeLetter(c)} {codeName(c)}</span>)}
           <span className="rounded bg-white px-1.5 py-0.5 font-bold text-charcoal/40 ring-1 ring-cardline">· Not marked</span>
+          <span className="rounded bg-white px-1.5 py-0.5 font-bold text-[#9F1D1D] ring-2 ring-[#C0392B]">Red outline: worked under a full day</span>
         </p>
       </div>
       {data?.frozen && <Notice tone="warn">Payroll for {data.label} is approved: this month is locked.</Notice>}
@@ -85,7 +86,7 @@ export default function AttendanceMonth({ personId = '' }) {
                       {cell.out ? <span className="text-charcoal/20">-</span> : (
                         <button type="button" onClick={() => openCell(row, cell)} disabled={cell.day > today || data.frozen || cell.leaveLong}
                           title={`${formatDay(cell.day)}: ${cell.code ? cell.leaveName || codeName(cell.code) : 'Not marked'}${cell.auto && cell.code ? ' (automatic)' : ''}${cell.half ? ', half day' : ''}${cell.inTime ? `, in ${cell.inTime}` : ''}${cell.outTime ? `, out ${cell.outTime}` : ''}${cell.workMinutes != null ? `, worked ${hoursText(cell.workMinutes)}` : ''}${cell.regularised ? `. Set by hand: ${cell.regularised}` : cell.ruleNote ? `. ${cell.ruleNote}` : ''}${cell.leaveLong ? '. Part of a longer leave: change it in Leave requests' : ''}`}
-                          className={`h-6 w-6 rounded text-[11px] font-bold ${cell.code ? CODE_STYLE[cell.code] : 'text-charcoal/30'} ${cell.auto && cell.code ? 'opacity-70' : ''} enabled:hover:ring-2 enabled:hover:ring-sage/40 disabled:cursor-default`}>
+                          className={`h-6 w-6 rounded text-[11px] font-bold ${cell.code ? CODE_STYLE[cell.code] : 'text-charcoal/30'} ${cell.auto && cell.code ? 'opacity-70' : ''} ${cell.flags?.includes('short_hours') ? 'ring-2 ring-[#C0392B]' : ''} enabled:hover:ring-2 enabled:hover:ring-sage/40 disabled:cursor-default`}>
                           {codeLetter(cell.code) || (cell.day > today ? '' : '·')}{cell.half ? '½' : ''}
                         </button>
                       )}
@@ -109,10 +110,12 @@ export default function AttendanceMonth({ personId = '' }) {
               <StatusSelect value={edit.status} leaveTypes={data.leaveTypes} emptyLabel={edit.cell.auto && edit.cell.code ? `${codeName(edit.cell.code)} (automatic)` : edit.inTime ? 'As the rules say' : 'Not marked'} onChange={(value) => setEdit({ ...edit, status: value, picked: true })} />
             </Field>
             {!(leave && !leave.halfDay) && !AWAY_CODES.includes(edit.status) && (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 <Field label="Start"><input className={inputClass} type="time" value={edit.inTime} onChange={(e) => setEdit({ ...edit, inTime: e.target.value })} /></Field>
                 <Field label="Lunch out"><input className={inputClass} type="time" value={edit.lunchOut} onChange={(e) => setEdit({ ...edit, lunchOut: e.target.value })} /></Field>
                 <Field label="Lunch in"><input className={inputClass} type="time" value={edit.lunchIn} onChange={(e) => setEdit({ ...edit, lunchIn: e.target.value })} /></Field>
+                <Field label="Tea out"><input className={inputClass} type="time" value={edit.teaOut} onChange={(e) => setEdit({ ...edit, teaOut: e.target.value })} /></Field>
+                <Field label="Tea in"><input className={inputClass} type="time" value={edit.teaIn} onChange={(e) => setEdit({ ...edit, teaIn: e.target.value })} /></Field>
                 <Field label="End"><input className={inputClass} type="time" value={edit.outTime} onChange={(e) => setEdit({ ...edit, outTime: e.target.value })} /></Field>
               </div>
             )}

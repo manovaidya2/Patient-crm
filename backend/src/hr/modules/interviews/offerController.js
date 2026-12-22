@@ -11,6 +11,8 @@ const { OFFER_STATUSES, CLOSED_STAGES, roleFamilyOf } = require('../../constants
 const { loadSettings, nextCode } = require('../../services/people');
 const { logActivity } = require('../../services/activity');
 const { isHrAdminLevel } = require('../../utils/access');
+const { HR_LEVELS } = require('../../constants');
+const { loginPlaceOf } = require('../../connectors');
 const input = require('../../utils/input');
 const { today } = require('../../utils/dates');
 const { viewCandidate } = require('./interviewController');
@@ -31,10 +33,13 @@ const splitPay = (ctc) => {
   return { ctc: total, basic, hra, allowance: total - basic - hra };
 };
 // The business system a hire works in, and the login they would get there.
-const systemOfFamily = (family) => (family === 'hr' ? 'hr' : 'operation');
+// (A job without a login is kept with Operation. `where` / `by`: where that system's logins are made and who makes
+// them; `ownerOnly`: only the Super Admin makes them, e.g. a Sales login.)
+const placeOfFamily = (family) => loginPlaceOf(roleFamilyOf(family).login) || { system: 'operation', systemName: 'Operation', where: 'Operation > Team Members', by: 'Admin', ownerOnly: false };
+const systemOfFamily = (family) => placeOfFamily(family).system;
 const loginOf = (family) => {
   const role = roleFamilyOf(family).login;
-  return role ? { role, label: ROLE_LABELS[role] || role, system: systemOfFamily(family) } : null;
+  return role ? { role, label: ROLE_LABELS[role] || role, ...placeOfFamily(family) } : null;
 };
 
 const viewOffer = (offer, candidate) => ({
@@ -105,13 +110,15 @@ const listOffers = asyncHandler(async (req, res) => {
       const e = o.employee ? employeeOf.get(String(o.employee)) : null;
       const view = viewOffer(o, byId.get(String(o.candidate)));
       // Joined, login not made yet: where the request waits.
-      const waitsAt = e && !e.user && e.status !== 'exited' && e.loginRequest?.state !== 'dismissed' && view.login ? (view.login.system === 'hr' ? 'HR > Roles & Access' : 'Operation > Team Members') : '';
+      const waitsAt = e && !e.user && e.status !== 'exited' && e.loginRequest?.state !== 'dismissed' && view.login ? view.login.where : '';
       return { ...view, employee: e ? { id: e.user ? String(e.user) : String(e._id), code: e.code || '', hasLogin: Boolean(e.user), loginWaitsAt: waitsAt } : null };
     }),
     candidates: candidates.filter((c) => !CLOSED_STAGES.includes(c.stage)).map(viewCandidate).sort((a, b) => a.name.localeCompare(b.name)),
     statuses: OFFER_STATUSES, references: REFERENCES,
     departments: settings.departments,
     canCreateLogin: isHrAdminLevel(req.hr.level),
+    // A login only the Super Admin makes (Sales) is offered at joining to the Super Admin alone.
+    isOwner: req.hr.level === HR_LEVELS.OWNER,
     rules: rulesOf(settings),
   });
 });
@@ -223,6 +230,7 @@ const hireFromOffer = asyncHandler(async (req, res) => {
     if (!isHrAdminLevel(req.hr.level)) return fail(res, 403, 'Only the HR Admin or the Super Admin can create a login');
     login = loginOf(family);
     if (!login) return fail(res, 400, `A ${roleFamilyOf(family).name} job has no login in any system. Create the employee without a login.`);
+    if (login.ownerOnly && req.hr.level !== HR_LEVELS.OWNER) return fail(res, 403, `Only the Super Admin makes a ${login.systemName} login. Create the employee without the login: the request goes to ${login.where}.`);
     const email = input.email(body.email || candidate.email);
     if (!email) return fail(res, 400, 'Enter the login email (the person signs in with it)');
     if (await User.exists({ email })) return fail(res, 400, 'A login with this email already exists');
@@ -274,7 +282,7 @@ const hireFromOffer = asyncHandler(async (req, res) => {
     try {
       const user = await User.create({ name: candidate.name, email: login.email, password: login.password, role: login.role, phone, createdBy: req.user._id });
       profile.user = user._id;
-      profile.history.push({ at: new Date(), by: req.user._id, byName: req.user.name || '', changes: [`${login.label} login created in ${login.system === 'hr' ? 'HR' : 'Operation'}`] });
+      profile.history.push({ at: new Date(), by: req.user._id, byName: req.user.name || '', changes: [`${login.label} login created in ${login.systemName}`] });
       await profile.save();
       loginResult = { created: true, email: login.email, roleLabel: login.label, system: login.system };
     } catch (error) {
@@ -284,7 +292,7 @@ const hireFromOffer = asyncHandler(async (req, res) => {
   }
   // Where the login will be made, when it was not made here.
   const wanted = loginOf(family);
-  const loginRequested = wanted && !loginResult?.created ? { roleLabel: wanted.label, where: wanted.system === 'hr' ? 'HR > Roles & Access' : 'Operation > Team Members' } : null;
+  const loginRequested = wanted && !loginResult?.created ? { roleLabel: wanted.label, where: wanted.where } : null;
 
   logActivity(req, {
     area: 'offers', action: 'Employee created',

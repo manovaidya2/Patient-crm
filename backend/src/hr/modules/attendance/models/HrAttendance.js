@@ -14,10 +14,14 @@ const hrAttendanceSchema = new mongoose.Schema(
     // Lunch: the working clock stops between these two.
     lunchOut: { type: String, default: '' },
     lunchIn: { type: String, default: '' },
+    // Tea break (added 2026-12-19): one a day, after the lunch. The working clock stops between these two as well.
+    teaOut: { type: String, default: '' },
+    teaIn: { type: String, default: '' },
     // Worked out by the attendance rules (dayRules.js) with the settings of that day, and kept: a later change of the
     // rules never changes a past day.
     workMinutes: { type: Number, default: null },
     lunchMinutes: { type: Number, default: null },
+    teaMinutes: { type: Number, default: null },
     arrival: { type: String, enum: ['', 'on_time', 'late', 'short_leave', 'half_day', 'absent'], default: '' },
     departure: { type: String, enum: ['', 'on_time', 'short_leave', 'half_day', 'absent'], default: '' },
     shortLeave: { type: Number, default: 0 },

@@ -23,7 +23,7 @@ test('HR roles can be stored on a login but are not Operation roles', () => {
 });
 
 test('each role belongs to one business system', () => {
-  assert.deepEqual(BUILT_SYSTEM_KEYS, ['hr']);
+  assert.deepEqual(BUILT_SYSTEM_KEYS, ['hr', 'sales']);
   assert.equal(systemOfRole(HR_ROLES.ADMIN), 'hr');
   assert.equal(systemOfRole(HR_ROLES.STAFF), 'hr');
   assert.equal(systemOfRole(ROLES.RECEPTIONIST), 'operation');

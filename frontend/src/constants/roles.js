@@ -1,4 +1,5 @@
 import { HR_ROLE_LIST, HR_HOME } from '../hr/constants.js';
+import { SALES_ROLE_LIST } from '../sales/constants.js';
 
 export const ROLES = {
   ADMIN: 'admin',
@@ -15,7 +16,8 @@ export const ROLES = {
   HR: 'hr',
 };
 
-// Roles the admin can create logins for (admin itself is seeded, not created here)
+// The staff roles of the CRM. The Sales Team role belongs to the Sales business system (src/sales): its logins are made
+// by the Super Admin there, so Team Members uses TEAM_MEMBER_ROLES below.
 export const CREATABLE_ROLES = [
   ROLES.MANAGER,
   ROLES.POST_COUNSELOR,
@@ -27,6 +29,9 @@ export const CREATABLE_ROLES = [
   ROLES.SALES_TEAM,
   ROLES.RECEPTIONIST,
 ];
+
+// The roles the Admin makes and changes in Team Members (admin itself is seeded, not created here).
+export const TEAM_MEMBER_ROLES = CREATABLE_ROLES.filter((role) => !SALES_ROLE_LIST.includes(role));
 
 // Roles no longer in use (kept so old records still show who did the work). Family sessions are done by the PCC; the
 // HR system was taken out of this CRM (2026-12-08).
@@ -72,6 +77,10 @@ export const PCC_PICK_ROLES = [ROLES.ADMIN];
 // (any approved patient). Still-open work moves to the new PCC (server: utils/pccHandover.js).
 export const PATIENT_PCC_CHANGE_ROLES = [...ASSIGN_DOCTOR_ROLES, ROLES.ASSISTANT_DOCTOR];
 
+// Teams that keep a day's log and send daily reports: "My work today" (src/daily) is their page in place of "My day".
+export const DAILY_WORK_ROLES = [ROLES.SALES_TEAM, ROLES.RECEPTIONIST, ROLES.POST_COUNSELOR, ROLES.IN_TRANSIT, ROLES.MEDICINE_DEPARTMENT, ROLES.ASSISTANT_DOCTOR];
+export const myWorkPage = (role) => (DAILY_WORK_ROLES.includes(role) ? '/admin/daily-work' : '/admin/my-day');
+
 // Where a user lands right after logging in
 export const getDefaultRoute = (role) => {
   // The HR system's own logins (HR Admin, HR) work only inside HR.
@@ -81,11 +90,9 @@ export const getDefaultRoute = (role) => {
   if (role === ROLES.RECEPTIONIST) return '/admin';
   if (role === ROLES.ADMIN) return '/admin';
   if (role === ROLES.DOCTOR) return '/admin';
-  if ([ROLES.MANAGER, ROLES.ASSISTANT_DOCTOR].includes(role)) return '/admin';
+  if (role === ROLES.MANAGER) return '/admin';
   // Roles without a dashboard land on their open work.
-  if (role === ROLES.MEDICINE_DEPARTMENT) return '/admin/my-day';
-  if (role === ROLES.IN_TRANSIT) return '/admin/my-day';
-  if (role === ROLES.POST_COUNSELOR) return '/admin/my-day';
+  if ([ROLES.MEDICINE_DEPARTMENT, ROLES.IN_TRANSIT, ROLES.POST_COUNSELOR, ROLES.ASSISTANT_DOCTOR].includes(role)) return myWorkPage(role);
   if (role === ROLES.DIGITAL_MARKETING) return '/admin/digital-marketing';
   if (PATIENT_ACCESS_ROLES.includes(role)) return '/admin/patients';
   return '/dashboard';

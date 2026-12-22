@@ -6,7 +6,7 @@ import { addMinutes, formatClock, todayDay } from '../../constants.js';
 // The settings the HR modules read besides timing, weekly off, departments and holidays (see the server's
 // utils/settings.js for the ranges and the rules across fields).
 export const NUMBER_KEYS = [
-  'shortLeaveUntilMinutes', 'halfDayUntilMinutes', 'halfDayLeaveAfterMinutes', 'earlyShortLeaveMinutes', 'shortLeavesFree', 'halfDaysFree', 'shortLeaveCutDays', 'lunchMinutes', 'fullDayHours', 'absentBelowHours', 'leaveBlockAfter',
+  'shortLeaveUntilMinutes', 'halfDayUntilMinutes', 'halfDayLeaveAfterMinutes', 'earlyShortLeaveMinutes', 'shortLeavesFree', 'halfDaysFree', 'shortLeaveCutDays', 'lunchMinutes', 'teaMinutes', 'fullDayHours', 'absentBelowHours', 'leaveBlockAfter',
   'trpDays', 'trpSelect', 'trpExtend', 'noticeProbationDays', 'noticeConfirmedDays', 'incrementMonths', 'minTenureMonths', 'pipDays',
   'ivAdvance', 'ivHold', 'ivMinRated', 'ivCommonWeight', 'ivRoleWeight', 'wKpi', 'wAttendance', 'wFeedback', 'pfRate', 'esiRate', 'esiCeiling',
 ];
@@ -35,7 +35,7 @@ function AttendanceRules({ form, change, locked }) {
   const GOOD = 'text-[#1F6B41]'; const WARN = 'text-[#7C5B2E]'; const BAD = 'text-[#9F1D1D]';
   const row = (when, what, tone = '') => <li key={when} className="flex flex-wrap justify-between gap-x-4 gap-y-0.5 py-1.5"><span className="text-charcoal/75">{when}</span><b className={tone || 'text-charcoal'}>{what}</b></li>;
   return (
-    <Panel title="Attendance rules" className="lg:col-span-2" hint="Staff press Start day, Start lunch, Back to work and End day on their own panel. These rules decide what the day counts as, and what it costs, by themselves. Minutes are counted from each person's own shift.">
+    <Panel title="Attendance rules" className="lg:col-span-2" hint="Staff press Start day, Start lunch, Tea break and End day on their own panel. During a lunch or a tea break their screen stays locked until they end it. These rules decide what the day counts as, and what it costs, by themselves. Minutes are counted from each person's own shift.">
       <div className="grid gap-5 lg:grid-cols-2">
         <div className="space-y-4">
           <div>
@@ -67,10 +67,11 @@ function AttendanceRules({ form, change, locked }) {
             </div>
           </div>
           <div>
-            <p className="mb-2 text-[12.5px] font-bold uppercase tracking-wide text-charcoal/45">Lunch and hours</p>
-            <div className="grid gap-3 sm:grid-cols-3">
+            <p className="mb-2 text-[12.5px] font-bold uppercase tracking-wide text-charcoal/45">Lunch, tea break and hours</p>
+            <div className="grid gap-3 sm:grid-cols-2">
               <Num {...p} k="lunchMinutes" label="Lunch allowed" hint="Longer is flagged. Not working time." max={180} suffix="min" />
-              <Num {...p} k="fullDayHours" label="Full day" hint="Fewer hours are flagged." max={16} step={0.5} suffix="h" />
+              <Num {...p} k="teaMinutes" label="Tea break allowed" hint="One a day, after lunch. Longer is flagged. Not working time." max={120} suffix="min" />
+              <Num {...p} k="fullDayHours" label="Full day (minimum hours)" hint="A day with fewer working hours is shown in red to HR." max={16} step={0.5} suffix="h" />
               <Num {...p} k="absentBelowHours" label="Absent below" hint="Hours worked by End day." max={12} step={0.5} suffix="h" />
             </div>
           </div>
@@ -88,8 +89,9 @@ function AttendanceRules({ form, change, locked }) {
             {row(`End before ${at(form.shiftStart, halfFrom)}`, 'Absent', BAD)}
             {row('Came late and left early on the same day', 'Half day (Absent if a half day at both ends)', BAD)}
             {row(`Worked less than ${form.absentBelowHours || 0} hours`, 'Absent', BAD)}
-            {row(`Worked less than ${form.fullDayHours || 0} hours`, 'Flag: short hours')}
+            {row(`Worked less than ${form.fullDayHours || 0} hours`, 'Shown in red to HR', BAD)}
             {row(`Lunch longer than ${form.lunchMinutes || 0} minutes`, 'Flag: long lunch')}
+            {row(`Tea break longer than ${form.teaMinutes || 0} minutes`, 'Flag: long tea break')}
             {row('Approved half-day leave that day', 'No penalty')}
           </ul>
           <p className="mb-1 mt-3 text-[12.5px] font-semibold text-charcoal">What it costs (a day's pay = monthly salary ÷ the days set on the Salary tab)</p>

@@ -9,6 +9,8 @@ router.get('/today', S.today);
 router.post('/start', S.start);
 router.post('/lunch-start', S.lunchStart);
 router.post('/lunch-end', S.lunchEnd);
+router.post('/tea-start', S.teaStart);
+router.post('/tea-end', S.teaEnd);
 router.post('/end', S.end);
 
 // My own leave (asked 2026-12-17): see it, ask for it with the form photo, take back a waiting request.

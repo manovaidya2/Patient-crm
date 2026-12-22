@@ -1,12 +1,15 @@
 const User = require('../models/User');
 const { asyncHandler } = require('../middleware/errorHandler');
-const { CREATABLE_ROLES, RETIRED_ROLES, ROLE_LABELS, ROLES } = require('../constants/roles');
+const { TEAM_MEMBER_ROLES, RETIRED_ROLES, ROLE_LABELS, ROLES } = require('../constants/roles');
 const { formatUser } = require('./authController');
 const { dropOtherSockets } = require('../utils/sessionGuard');
 const { SUPER_ADMIN, OPERATION_SYSTEM, systemOfRole } = require('../constants/platform');
-// Logins of another business system (HR ...) are managed inside that system, not from Team Members.
+const { SALES_ROLE_LIST } = require('../sales/constants');
+// Logins of another business system (HR, Sales ...) are managed inside that system, not from Team Members.
 const otherSystemLogin = (user) => systemOfRole(user.role) !== OPERATION_SYSTEM.key;
 const OTHER_SYSTEM_MESSAGE = 'This login belongs to another business system and is managed there';
+// Sales is its own business system (2026-12-19): its logins are the Super Admin's to make, in the Sales tab.
+const SALES_LOGIN_MESSAGE = 'Sales logins are made by the Super Admin in the Sales system (Sales > Team & Access)';
 
 // @desc    Admin creates a login for a team member (manager, counselor, doctor, etc.)
 // @route   POST /api/users
@@ -18,10 +21,11 @@ const createUser = asyncHandler(async (req, res) => {
     return res.status(400).json({ success: false, message: 'Name, email, password and role are required' });
   }
 
-  if (!CREATABLE_ROLES.includes(role)) {
+  if (SALES_ROLE_LIST.includes(role)) return res.status(400).json({ success: false, message: SALES_LOGIN_MESSAGE });
+  if (!TEAM_MEMBER_ROLES.includes(role)) {
     return res.status(400).json({
       success: false,
-      message: `Invalid role. Allowed roles: ${CREATABLE_ROLES.map((r) => ROLE_LABELS[r]).join(', ')}`,
+      message: `Invalid role. Allowed roles: ${TEAM_MEMBER_ROLES.map((r) => ROLE_LABELS[r]).join(', ')}`,
     });
   }
 
@@ -47,7 +51,7 @@ const createUser = asyncHandler(async (req, res) => {
 // @access  Private/Admin
 const getUsers = asyncHandler(async (req, res) => {
   const { role } = req.query;
-  const filter = { role: { $in: [...CREATABLE_ROLES, ...RETIRED_ROLES] } };
+  const filter = { role: { $in: [...TEAM_MEMBER_ROLES, ...RETIRED_ROLES] } };
   // Never the logins of another business system (HR ...): asking for one of their roles gives an empty list.
   if (role) filter.role = systemOfRole(role) === OPERATION_SYSTEM.key ? role : { $in: [] };
 
@@ -80,7 +84,8 @@ const updateUser = asyncHandler(async (req, res) => {
   }
 
   if (role && role !== user.role) {
-    if (!CREATABLE_ROLES.includes(role)) {
+    if (SALES_ROLE_LIST.includes(role)) return res.status(400).json({ success: false, message: SALES_LOGIN_MESSAGE });
+    if (!TEAM_MEMBER_ROLES.includes(role)) {
       return res.status(400).json({ success: false, message: 'Invalid role' });
     }
     user.role = role;

@@ -5,6 +5,7 @@ import Sidebar from '../components/Sidebar.jsx';
 import BrandLogo from '../components/BrandLogo.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import DayClock from './components/DayClock.jsx';
+import BreakLock from './components/BreakLock.jsx';
 
 // The frame of the app for an HR login (HR Admin, HR): the same sidebar as everyone, showing only the HR menu, and
 // none of the Operation system's bells, alarms and pending work. The Super Admin opens HR inside the main layout.
@@ -29,6 +30,7 @@ export default function HrLayout() {
           <button type="button" onClick={logout} aria-label="Log out" className="-mr-1 shrink-0 p-2 text-teal-100/80 hover:text-offwhite-100"><LogOut size={18} /></button>
         </div>
         <div className="flex justify-center px-3 pt-2 md:justify-end md:px-8 md:pt-3"><DayClock /></div>
+        <BreakLock />
         <main className="app-content min-w-0 w-full flex-1 p-3 pb-12 sm:p-8 sm:pt-4">
           <Suspense fallback={<div className="py-4 text-sm text-charcoal/60" role="status">Loading page...</div>}>
             <Outlet />

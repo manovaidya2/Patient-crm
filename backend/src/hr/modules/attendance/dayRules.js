@@ -29,23 +29,26 @@ const departureOf = (outTime, shiftEnd, rules, shiftStart = '') => {
   return 'absent';
 };
 
-// Minutes at work (lunch taken out) and at lunch. `now`: the clock now, for a day still running.
-const minutesOfDay = ({ inTime, outTime, lunchOut, lunchIn }, now = '') => {
-  if (!inTime) return { work: 0, lunch: 0 };
+// Minutes at work (lunch and tea break taken out), at lunch and at the tea break. `now`: the clock now, for a day
+// still running. A break without its end runs up to the end of the day (or up to now).
+const minutesOfDay = ({ inTime, outTime, lunchOut, lunchIn, teaOut = '', teaIn = '' }, now = '') => {
+  if (!inTime) return { work: 0, lunch: 0, tea: 0 };
   const end = outTime || now;
-  if (!end) return { work: null, lunch: lunchOut && lunchIn ? Math.max(0, minutesOf(lunchIn) - minutesOf(lunchOut)) : 0 };
-  const lunchEnd = lunchIn || (lunchOut ? end : '');
-  const lunch = lunchOut ? Math.max(0, Math.min(minutesOf(lunchEnd), minutesOf(end)) - minutesOf(lunchOut)) : 0;
-  return { work: Math.max(0, minutesOf(end) - minutesOf(inTime) - lunch), lunch };
+  const closed = (from, to) => (from && to ? Math.max(0, minutesOf(to) - minutesOf(from)) : 0);
+  if (!end) return { work: null, lunch: closed(lunchOut, lunchIn), tea: closed(teaOut, teaIn) };
+  const pause = (from, to) => (from ? Math.max(0, Math.min(minutesOf(to || end), minutesOf(end)) - minutesOf(from)) : 0);
+  const lunch = pause(lunchOut, lunchIn);
+  const tea = pause(teaOut, teaIn);
+  return { work: Math.max(0, minutesOf(end) - minutesOf(inTime) - lunch - tea), lunch, tea };
 };
 
 // The whole day. `shortLeavesUsed` / `halfDaysUsed`: short leaves and half days the person already has earlier this
 // month (the first ones of a month are free). `onHalfLeave`: an approved half-day leave today (no penalty then).
 // Returns the code (P L H A), the parts, the part of a day's pay that is cut, and the words for people.
-const evaluateDay = ({ inTime, outTime = '', lunchOut = '', lunchIn = '', shiftStart, shiftEnd, rules, shortLeavesUsed = 0, halfDaysUsed = 0, onHalfLeave = false }) => {
+const evaluateDay = ({ inTime, outTime = '', lunchOut = '', lunchIn = '', teaOut = '', teaIn = '', shiftStart, shiftEnd, rules, shortLeavesUsed = 0, halfDaysUsed = 0, onHalfLeave = false }) => {
   const arrival = arrivalOf(inTime, shiftStart, rules);
   const departure = outTime ? departureOf(outTime, shiftEnd, rules, shiftStart) : '';
-  const { work, lunch } = minutesOfDay({ inTime, outTime, lunchOut, lunchIn });
+  const { work, lunch, tea } = minutesOfDay({ inTime, outTime, lunchOut, lunchIn, teaOut, teaIn });
   const flags = [];
   const notes = [];
   let code = 'P';
@@ -80,7 +83,8 @@ const evaluateDay = ({ inTime, outTime = '', lunchOut = '', lunchIn = '', shiftS
     else if (!['H', 'A'].includes(code) && work < Number(rules.fullDayHours || 0) * 60) { flags.push('short_hours'); notes.push(`Short hours: worked ${span(work)} of ${rules.fullDayHours} h`); }
   }
   if (lunch > Number(rules.lunchMinutes || 0) && Number(rules.lunchMinutes) > 0) { flags.push('long_lunch'); notes.push(`Long lunch: ${lunch} min (${rules.lunchMinutes} allowed)`); }
-  return { code, arrival, departure, shortLeave, cut, workMinutes: outTime ? work : null, lunchMinutes: lunchOut ? lunch : null, flags, note: notes.join('. ') };
+  if (tea > Number(rules.teaMinutes || 0) && Number(rules.teaMinutes) > 0) { flags.push('long_tea'); notes.push(`Long tea break: ${tea} min (${rules.teaMinutes} allowed)`); }
+  return { code, arrival, departure, shortLeave, cut, workMinutes: outTime ? work : null, lunchMinutes: lunchOut ? lunch : null, teaMinutes: teaOut ? tea : null, flags, note: notes.join('. ') };
 };
 
 // Where the person is right now.
@@ -88,6 +92,7 @@ const stateOf = (mark) => {
   if (!mark?.inTime) return 'not_started';
   if (mark.outTime) return 'ended';
   if (mark.lunchOut && !mark.lunchIn) return 'lunch';
+  if (mark.teaOut && !mark.teaIn) return 'tea';
   return 'working';
 };
 

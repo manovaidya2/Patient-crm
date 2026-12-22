@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const controller = require('./salesSheetController');
+const controller = require('./appointmentManagementController');
 const Patient = require('../models/Patient');
 const Management = require('../models/AppointmentManagementEntry');
 const SalesSheetColumn = require('../models/SalesSheetColumn');

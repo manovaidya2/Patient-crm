@@ -121,7 +121,12 @@ test('hiring: pay split, system and login of the job', () => {
   assert.deepEqual(splitPay(25000), { ctc: 25000, basic: 15000, hra: 6250, allowance: 3750 });
   assert.deepEqual(splitPay(12345), { ctc: 12345, basic: 7407, hra: 3086, allowance: 1852 });
   assert.equal(systemOfFamily('hr'), 'hr');
-  assert.equal(systemOfFamily('counsellor'), 'operation');
+  assert.equal(systemOfFamily('counsellor'), 'sales', 'a Sales job belongs to the Sales system');
+  assert.equal(systemOfFamily('reception'), 'operation');
+  assert.equal(systemOfFamily('accounts'), 'operation', 'a job without a login stays with Operation');
+  assert.deepEqual({ where: loginOf('counsellor').where, by: loginOf('counsellor').by, ownerOnly: loginOf('counsellor').ownerOnly }, { where: 'Sales > Team & Access', by: 'Super Admin', ownerOnly: true });
+  assert.deepEqual({ where: loginOf('reception').where, ownerOnly: loginOf('reception').ownerOnly }, { where: 'Operation > Team Members', ownerOnly: false });
+  assert.equal(loginOf('hr').where, 'HR > Roles & Access');
   assert.equal(loginOf('counsellor').role, 'sales_team');
   assert.equal(loginOf('hr').role, 'hr_staff');
   assert.equal(loginOf('accounts'), null);

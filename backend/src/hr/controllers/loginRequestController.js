@@ -1,40 +1,46 @@
 // Login requests: a person HR hired who has no login yet shows, as a request, where the logins of their system are
-// made - Operation > Team Members for an Operation job, HR > Roles & Access for an HR job. Creating the login there
+// made - Operation > Team Members for an Operation job, HR > Roles & Access for an HR job, Sales > Team & Access for a
+// Sales job. Creating the login there
 // joins it to the person's HR record, so HR keeps ONE person (Attendance, Employees 360°) and not a second, empty one.
 const mongoose = require('mongoose');
 const User = require('../../models/User');
 const HrEmployee = require('../models/HrEmployee');
 const { asyncHandler } = require('../../middleware/errorHandler');
-const { ROLES, ROLE_LABELS, CREATABLE_ROLES } = require('../../constants/roles');
+const { ROLES, ROLE_LABELS, TEAM_MEMBER_ROLES } = require('../../constants/roles');
 const { isSuperAdmin } = require('../../constants/platform');
 const { HR_ROLES, HR_ROLE_LIST, HR_ROLE_LABELS, roleFamilyOf } = require('../constants');
 const { hrLevelOf, isHrAdminLevel, canManageHrLogin } = require('../utils/access');
 const { logActivity } = require('../services/activity');
 const input = require('../utils/input');
+const { connectorOf, loginPlaceOf } = require('../connectors');
 
 const fail = (res, status, message, extra = {}) => res.status(status).json({ success: false, message, ...extra });
-const SYSTEM_NAMES = { operation: 'Operation', hr: 'HR' };
-const WHERE = { operation: 'Operation > Team Members', hr: 'HR > Roles & Access' };
+const SYSTEM_NAMES = { operation: 'Operation', hr: 'HR', sales: 'Sales' };
+const WHERE = { operation: 'Operation > Team Members', hr: 'HR > Roles & Access', sales: 'Sales > Team & Access' };
+const SYSTEMS = Object.keys(SYSTEM_NAMES);
+// Said to someone who may not make a system's logins.
+const ONLY = { operation: 'Only the Admin or the Super Admin makes Operation logins', hr: 'Only the HR Admin or the Super Admin makes HR logins', sales: 'Only the Super Admin makes Sales logins' };
 const labelOf = (role) => ROLE_LABELS[role] || HR_ROLE_LABELS[role] || role;
 // The login a job gets, and the system it is made in ('' = this job has no login).
 const loginOfFamily = (family) => {
   const role = roleFamilyOf(family).login;
-  return role ? { role, label: labelOf(role), system: family === 'hr' ? 'hr' : 'operation' } : null;
+  return role ? { role, label: labelOf(role), system: loginPlaceOf(role)?.system || 'operation' } : null;
 };
 
-// Who may make the logins of a system: Operation's by its Admin, HR's by the HR Admin; the Super Admin both. (The
-// HR Admin may also make an Operation login for a hire, as on "Create employee".)
+// Who may make the logins of a system: Operation's by its Admin, HR's by the HR Admin, Sales' by the Super Admin
+// only; the Super Admin all of them. (The HR Admin may also make an Operation login for a hire, as on "Create employee".)
 const mayOf = (req) => {
   const level = hrLevelOf(req.user);
   const owner = isSuperAdmin(req.user);
-  return { level, operation: owner || req.user.role === ROLES.ADMIN || isHrAdminLevel(level), hr: isHrAdminLevel(level) };
+  return { level, operation: owner || req.user.role === ROLES.ADMIN || isHrAdminLevel(level), hr: isHrAdminLevel(level), sales: owner };
 };
 // A login that can belong to a staff member of this system (never an Admin's or the Super Admin's).
-const staffLoginOf = (system, role) => (system === 'hr' ? HR_ROLE_LIST : CREATABLE_ROLES).includes(role);
+const staffRolesOf = (system) => (system === 'hr' ? HR_ROLE_LIST : system === 'operation' ? TEAM_MEMBER_ROLES : connectorOf(system)?.roles || []);
+const staffLoginOf = (system, role) => staffRolesOf(system).includes(role);
 // The roles this person may give in a system.
 const rolesOf = (system, level) => (system === 'hr'
   ? [HR_ROLES.STAFF, HR_ROLES.ADMIN].filter((role) => canManageHrLogin(level, role))
-  : CREATABLE_ROLES).map((role) => ({ value: role, label: labelOf(role) }));
+  : staffRolesOf(system)).map((role) => ({ value: role, label: labelOf(role) }));
 
 // Waiting = hired from a candidate (or asked by HR), still working, no login, the job has one, and nobody said
 // "no login needed".
@@ -55,11 +61,11 @@ const viewRequest = (profile) => {
 const waitingList = async (system) => (await HrEmployee.find(WAITING).select('name code designation department roleFamily joiningDate status phone email loginRequest createdAt createdByName').sort({ createdAt: 1 }).lean())
   .filter((profile) => loginOfFamily(profile.roleFamily)?.system === system).map(viewRequest);
 
-// @route GET /api/hr/login-requests?system=operation|hr
+// @route GET /api/hr/login-requests?system=operation|hr|sales
 const listRequests = asyncHandler(async (req, res) => {
-  const system = req.query.system === 'hr' ? 'hr' : 'operation';
+  const system = SYSTEMS.includes(req.query.system) ? req.query.system : 'operation';
   const may = mayOf(req);
-  if (!may[system]) return fail(res, 403, `Only the ${system === 'hr' ? 'HR Admin' : 'Admin'} or the Super Admin makes ${SYSTEM_NAMES[system]} logins`);
+  if (!may[system]) return fail(res, 403, ONLY[system]);
   res.json({ success: true, system, requests: await waitingList(system), roles: rolesOf(system, may.level) });
 });
 
@@ -72,7 +78,7 @@ const createLogin = asyncHandler(async (req, res) => {
   const wanted = loginOfFamily(profile.roleFamily);
   if (!wanted) return fail(res, 400, 'This job has no login in any system');
   const may = mayOf(req);
-  if (!may[wanted.system]) return fail(res, 403, `Only the ${wanted.system === 'hr' ? 'HR Admin' : 'Admin'} or the Super Admin makes ${SYSTEM_NAMES[wanted.system]} logins`);
+  if (!may[wanted.system]) return fail(res, 403, ONLY[wanted.system] || ONLY.operation);
   const body = req.body || {};
   const by = req.user.name || '';
   const join = async (user, text) => {
