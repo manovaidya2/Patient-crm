@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
+import { Download, ExternalLink } from 'lucide-react';
 import api from '../../../api/axios.js';
 import Button from '../../../components/ui/Button.jsx';
 import Modal from '../../../components/ui/Modal.jsx';
 import Badge from '../../../components/ui/Badge.jsx';
 import { ROLE_FAMILIES, roleFamilyName, todayDay } from '../../constants.js';
 import { errorText } from '../../useHr.js';
-import { Field, Notice, inputClass } from '../../components/HrUi.jsx';
+import { Field, Loading, Notice, inputClass } from '../../components/HrUi.jsx';
 
 // Shared by the hiring intake pages (Manpower & JDs, Job Posts, Candidates): the form options, the forms, the pills.
 
@@ -50,6 +51,63 @@ export const copyText = async (text) => {
       document.body.appendChild(area); area.select(); const ok = document.execCommand('copy'); area.remove(); return ok;
     } catch { return false; }
   }
+};
+
+// ---------- the PDF kept with a job description ----------
+export const JD_PDF_MAX_MB = 20;
+export const fileSize = (bytes) => (bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round((bytes || 0) / 1024))} KB`);
+// Why a chosen file cannot be a JD's PDF ('' when it can): checked on the page before anything is sent.
+const pdfProblem = (file) => (!file ? '' : !(file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) ? 'Only a PDF can be uploaded here. Choose a PDF file.'
+  : file.size > JD_PDF_MAX_MB * 1024 * 1024 ? `The PDF is too big. Choose a PDF under ${JD_PDF_MAX_MB} MB.` : '');
+const fileInputClass = `${inputClass} file:mr-3 file:rounded-md file:border-0 file:bg-offwhite-200 file:px-2.5 file:py-1 file:text-xs file:font-bold`;
+const fetchJdPdf = async (jd) => {
+  const { data } = await api.get(`/hr/intake/jds/${jd.id}/pdf`, { responseType: 'blob', skipCache: true });
+  return URL.createObjectURL(new Blob([data], { type: 'application/pdf' }));
+};
+const saveAs = (url, name) => { const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
+const pdfNameOf = (jd) => jd.pdfName || `${jd.title}.pdf`;
+// Downloads the PDF that was uploaded with this JD (the same file, as it is stored). Throws when it cannot be fetched.
+export const downloadJdPdf = async (jd) => {
+  const url = await fetchJdPdf(jd);
+  saveAs(url, pdfNameOf(jd));
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+};
+// A JD with something written in it (a JD added as a PDF has none: its PDF is the job description).
+export const jdHasText = (jd) => Boolean(jd?.purpose || jd?.responsibilities || jd?.skills);
+
+// Reads a JD's PDF on the page: fetched once and shown in a dialog, with Download and "Open in a new tab".
+export function JdPdfViewer({ jd, onClose }) {
+  const [url, setUrl] = useState('');
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let live = true;
+    let made = '';
+    fetchJdPdf(jd)
+      .then((link) => { made = link; if (live) setUrl(link); else URL.revokeObjectURL(link); })
+      .catch(() => { if (live) setError('The PDF could not be opened. Check the connection and try again.'); });
+    // Kept a minute after closing, so a tab opened from here still finishes loading.
+    return () => { live = false; if (made) setTimeout(() => URL.revokeObjectURL(made), 60000); };
+  }, [jd.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <Modal open onClose={onClose} title={jd.title} className="max-w-4xl">
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="min-w-0 flex-1 truncate text-xs text-charcoal/60">{pdfNameOf(jd)}{jd.pdfSize ? ` · ${fileSize(jd.pdfSize)}` : ''}</span>
+          <Button size="sm" variant="outline" disabled={!url} onClick={() => window.open(url, '_blank')}><ExternalLink size={13} />Open in a new tab</Button>
+          <Button size="sm" disabled={!url} onClick={() => saveAs(url, pdfNameOf(jd))}><Download size={13} />Download</Button>
+        </div>
+        {error ? <Notice tone="error">{error}</Notice> : !url ? <Loading>Opening the PDF...</Loading>
+          : <iframe title={`${jd.title}: job description PDF`} src={url} className="h-[68dvh] w-full rounded-lg border border-cardline bg-white" />}
+        {url && <p className="text-[11.5px] leading-snug text-charcoal/55">If the PDF does not show here (some phones do not show a PDF inside a page), open it in a new tab or download it.</p>}
+      </div>
+    </Modal>
+  );
+}
+// The JD a job post is written from: the one named like its role, or else the one of its request's role family.
+export const jdForPost = (jds, post, requests) => {
+  const request = (requests || []).find((r) => r.id === post?.request);
+  const role = String(post?.role || '').toLowerCase();
+  return (jds || []).find((j) => j.title.toLowerCase() === role) || (jds || []).find((j) => request && j.roleFamily === request.roleFamily) || null;
 };
 
 // ---------- pills ----------
@@ -143,7 +201,7 @@ export function RequestForm({ request, meta, prefill = {}, onClose, onSaved }) {
         <Field label="Salary from ₹ per month"><input className={inputClass} type="number" min={0} value={form.salaryMin} onChange={set('salaryMin')} /></Field>
         <Field label="Salary up to ₹ per month"><input className={inputClass} type="number" min={0} value={form.salaryMax} onChange={set('salaryMax')} /></Field>
         <Field label="Job description" className="sm:col-span-2">
-          <select className={inputClass} value={form.jd} onChange={set('jd')}><option value="">None chosen</option>{(meta?.jds || []).map((j) => <option key={j.id} value={j.id}>{j.title}</option>)}</select>
+          <select className={inputClass} value={form.jd} onChange={set('jd')}><option value="">None chosen</option>{(meta?.jds || []).map((j) => <option key={j.id} value={j.id}>{j.title}{j.hasPdf ? ' (PDF)' : ''}</option>)}</select>
         </Field>
         <Field label="Notes" className="sm:col-span-2"><textarea className={`${inputClass} min-h-[60px]`} maxLength={1000} value={form.notes} onChange={set('notes')} /></Field>
       </div>
@@ -157,9 +215,25 @@ export function JdForm({ jd, onClose, onSaved }) {
   const editing = Boolean(jd?.id);
   const start = { title: jd?.title || '', roleFamily: jd?.roleFamily || 'counsellor', purpose: jd?.purpose || '', responsibilities: jd?.responsibilities || '', skills: jd?.skills || '', kras: jd?.kras || '', notes: jd?.notes || '' };
   const [form, setForm] = useState(start);
-  const { busy, error, send } = useSend(onSaved);
+  const [file, setFile] = useState(null);
+  const { busy, error, setError, send } = useSend(onSaved);
   const set = (key) => (event) => setForm((prev) => ({ ...prev, [key]: event.target.value }));
-  const submit = () => send(() => (editing ? api.patch(`/hr/intake/jds/${jd.id}`, changedOnly(form, start)) : api.post('/hr/intake/jds', form)));
+  const pick = (event) => {
+    const chosen = event.target.files?.[0] || null;
+    const problem = pdfProblem(chosen);
+    if (problem) event.target.value = '';
+    setError(problem); setFile(problem ? null : chosen);
+  };
+  const submit = () => send(() => {
+    const fields = editing ? changedOnly(form, start) : form;
+    let body = fields;
+    if (file) {
+      body = new FormData();
+      Object.entries(fields).forEach(([key, value]) => body.append(key, value));
+      body.append('file', file);
+    }
+    return editing ? api.patch(`/hr/intake/jds/${jd.id}`, body) : api.post('/hr/intake/jds', body);
+  });
   return (
     <FormModal open title={editing ? `Edit JD: ${jd.title}` : 'Add a job description'} onClose={onClose} onSubmit={submit} busy={busy} error={error} wide
       extra={editing && <Button variant="ghost" disabled={busy} onClick={() => send(() => api.patch(`/hr/intake/jds/${jd.id}`, { archived: !jd.archived }))}>{jd.archived ? 'Restore' : 'Archive'}</Button>}>
@@ -172,6 +246,43 @@ export function JdForm({ jd, onClose, onSaved }) {
       <Field label="Skills needed"><textarea className={`${inputClass} min-h-[56px]`} maxLength={1000} value={form.skills} onChange={set('skills')} /></Field>
       <Field label="KRAs and KPIs"><textarea className={`${inputClass} min-h-[56px]`} maxLength={1000} value={form.kras} onChange={set('kras')} /></Field>
       <Field label="Salary range and notes"><textarea className={`${inputClass} min-h-[56px]`} maxLength={1000} value={form.notes} onChange={set('notes')} /></Field>
+      <Field label="JD as a PDF" hint={`Optional. PDF only, up to ${JD_PDF_MAX_MB} MB. It is stored compressed, and can be downloaded from this JD and from its job posts.`}>
+        <input className={fileInputClass} type="file" accept="application/pdf,.pdf" disabled={busy} onChange={pick} />
+        {jd?.hasPdf && <span className="mt-1 block text-xs text-charcoal/70">{file ? `This takes the place of ${jd.pdfName}.` : `Uploaded now: ${jd.pdfName} (${fileSize(jd.pdfSize)}). Choose a file only to replace it.`}</span>}
+      </Field>
+    </FormModal>
+  );
+}
+
+// The short way to add a JD: only its PDF, with the job title it is chosen by. Nothing else is typed.
+export function JdPdfForm({ onClose, onSaved }) {
+  const [form, setForm] = useState({ title: '', roleFamily: 'counsellor' });
+  const [file, setFile] = useState(null);
+  const { busy, error, setError, send } = useSend(onSaved);
+  const set = (key) => (event) => setForm((prev) => ({ ...prev, [key]: event.target.value }));
+  const pick = (event) => {
+    const chosen = event.target.files?.[0] || null;
+    const problem = pdfProblem(chosen);
+    if (problem) event.target.value = '';
+    setError(problem); setFile(problem ? null : chosen);
+    // The file's own name is offered as the job title, when none is typed yet.
+    if (chosen && !problem) setForm((prev) => (prev.title.trim() ? prev : { ...prev, title: chosen.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) }));
+  };
+  const submit = () => {
+    if (!file) { setError('Choose the PDF of the job description.'); return; }
+    send(() => {
+      const body = new FormData();
+      body.append('title', form.title); body.append('roleFamily', form.roleFamily); body.append('file', file);
+      return api.post('/hr/intake/jds', body);
+    });
+  };
+  return (
+    <FormModal open title="Add a JD as a PDF" onClose={onClose} onSubmit={submit} busy={busy} error={error} submitLabel="Upload and save">
+      <Field label="JD PDF" required hint={`PDF only, up to ${JD_PDF_MAX_MB} MB. It is stored compressed.`}>
+        <input className={fileInputClass} type="file" accept="application/pdf,.pdf" disabled={busy} onChange={pick} />
+      </Field>
+      <Field label="Job title" required hint="The name this JD is shown and chosen by."><input className={inputClass} required maxLength={80} value={form.title} onChange={set('title')} placeholder="e.g. Sales Counsellor" /></Field>
+      <Field label="Role family"><FamilySelect value={form.roleFamily} onChange={set('roleFamily')} /></Field>
     </FormModal>
   );
 }

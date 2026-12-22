@@ -184,3 +184,13 @@ test('channel report: marked joined but did not come counts up to the offer, not
   assert.equal(reachedOf({ stage: 'Dropped', stageHistory: [{ from: 'Offer', to: 'Joined (TRP)' }, { from: 'Joined (TRP)', to: 'Dropped' }] }), 7);
   assert.equal(reachedOf({ stage: 'Joined (TRP)', stageHistory: [] }), 8);
 });
+
+test('a JD PDF is downloaded with its own name, made safe, always ending in .pdf', () => {
+  assert.equal(R.pdfFileName('Sales Counsellor JD.pdf'), 'Sales Counsellor JD.pdf');
+  assert.equal(R.pdfFileName('Sales JD.PDF'), 'Sales JD.pdf');
+  assert.equal(R.pdfFileName('..\\..\\secret/JD: final?.pdf'), 'secret JD final.pdf');
+  assert.equal(R.pdfFileName('', 'Receptionist'), 'Receptionist.pdf');
+  assert.equal(R.pdfFileName('.pdf', ''), 'Job description.pdf');
+  assert.equal(R.pdfFileName('सेल्स काउंसलर.pdf'), 'सेल्स काउंसलर.pdf');
+  assert.ok(R.pdfFileName(`${'a'.repeat(400)}.pdf`).length <= 114);
+});

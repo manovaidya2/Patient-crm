@@ -1,6 +1,6 @@
 const express = require('express');
 const { hrAdminOnly } = require('../../middleware/hrAccess');
-const { hrUpload } = require('../../utils/upload');
+const { hrUpload, hrPdfUpload } = require('../../utils/upload');
 const c = require('./controllers');
 
 // /api/hr/intake - Manpower & JDs, Job Posts & Sourcing, Candidates. Already behind protect + hrAccess.
@@ -17,8 +17,11 @@ router.post('/requests/:id/send-back', hrAdminOnly, c.sendBackRequest);
 router.post('/requests/:id/resubmit', c.resubmitRequest);
 router.post('/requests/:id/seen', c.seenRequest);
 
-router.route('/jds').get(c.listJds).post(c.createJd);
-router.patch('/jds/:id', c.updateJd);
+// A JD can carry its PDF: sent with the form when the JD is added or edited (stored compressed), downloaded by HR.
+const jdPdf = hrPdfUpload('jds');
+router.route('/jds').get(c.listJds).post(jdPdf, c.createJd);
+router.patch('/jds/:id', jdPdf, c.updateJd);
+router.get('/jds/:id/pdf', c.downloadJdPdf);
 
 router.route('/posts').get(c.listPosts).post(c.createPost);
 router.patch('/posts/:id', c.updatePost);

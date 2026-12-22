@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Briefcase, CheckCircle2, ClipboardList, Copy, Lightbulb, Pencil, Plus, Send, Undo2, UserPlus, Users, XCircle } from 'lucide-react';
+import { Briefcase, CheckCircle2, ClipboardList, Copy, Download, Eye, FileText, Lightbulb, Pencil, Plus, Send, Undo2, Upload, UserPlus, Users, XCircle } from 'lucide-react';
 import api from '../../../api/axios.js';
 import Button from '../../../components/ui/Button.jsx';
 import Badge from '../../../components/ui/Badge.jsx';
@@ -10,7 +10,7 @@ import { HR_PAGES } from '../../nav.js';
 import { errorText } from '../../useHr.js';
 import JourneyBar from '../../components/JourneyBar.jsx';
 import { DataTable, Empty, Loading, Notice, PageHeader, Panel, StatTile, Tabs } from '../../components/HrUi.jsx';
-import { JdForm, RequestForm, RequestPill, copyText, useIntakeMeta, useLoad } from './intakeUi.jsx';
+import { JdForm, JdPdfForm, JdPdfViewer, RequestForm, RequestPill, copyText, downloadJdPdf, fileSize, jdHasText, useIntakeMeta, useLoad } from './intakeUi.jsx';
 import DeleteRecord from '../../components/DeleteRecord.jsx';
 
 const ORDER = { Planned: 0, Approved: 1, Open: 2, Filled: 3, Cancelled: 4 };
@@ -184,23 +184,39 @@ function RequestsTab() {
   );
 }
 
+// What to say after a JD is saved: with a PDF, how big it is now (and how big it came, when it got smaller).
+const jdSavedText = (body) => {
+  const up = body?.upload;
+  if (!up) return 'Job description saved.';
+  return up.size < up.was ? `Job description saved. PDF compressed from ${fileSize(up.was)} to ${fileSize(up.size)}.` : `Job description saved. PDF uploaded (${fileSize(up.size)}).`;
+};
+
 function JdsTab() {
   const { data, error, reload } = useLoad('/hr/intake/jds');
   const [form, setForm] = useState(null);
   const [notice, setNotice] = useState('');
+  const [problem, setProblem] = useState('');
+  const [pdfForm, setPdfForm] = useState(false);
+  const [reading, setReading] = useState(null);
   const [showArchived, setShowArchived] = useState(false);
   if (error) return <Notice tone="error">{error}</Notice>;
   if (!data) return <Loading>Loading job descriptions...</Loading>;
   const jds = data.jds.filter((j) => showArchived || !j.archived);
   const archived = data.jds.filter((j) => j.archived).length;
-  const copy = async (jd) => setNotice((await copyText(jd.postText)) ? `Job post for ${jd.title} copied. Paste it on the job site.` : 'Copying did not work in this browser. Select the text and copy it.');
+  const copy = async (jd) => { setProblem(''); setNotice((await copyText(jd.postText)) ? `Job post for ${jd.title} copied. Paste it on the job site.` : 'Copying did not work in this browser. Select the text and copy it.'); };
+  const download = async (jd) => {
+    setProblem(''); setNotice('');
+    try { await downloadJdPdf(jd); } catch { setProblem(`The PDF of ${jd.title} could not be downloaded. Check the connection and try again.`); }
+  };
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" onClick={() => setForm({})}><Plus size={14} />Add JD</Button>
+        <Button size="sm" variant="outline" onClick={() => setPdfForm(true)}><Upload size={14} />Add JD as PDF</Button>
         {archived > 0 && <Button size="sm" variant="ghost" onClick={() => setShowArchived((v) => !v)}>{showArchived ? 'Hide archived' : `Show archived (${archived})`}</Button>}
       </div>
       {notice && <Notice tone="good">{notice}</Notice>}
+      {problem && <Notice tone="error">{problem}</Notice>}
       {!jds.length && <Empty>No job descriptions. Add one.</Empty>}
       <div className="grid gap-4 lg:grid-cols-2">
         {jds.map((jd) => (
@@ -223,11 +239,27 @@ function JdsTab() {
             {jd.skills && <p className="text-sm text-charcoal/80"><b className="text-charcoal">Skills:</b> {jd.skills}</p>}
             {jd.kras && <p className="text-sm text-charcoal/80"><b className="text-charcoal">KRAs and KPIs:</b> {jd.kras}</p>}
             {jd.notes && <p className="text-xs text-charcoal/60">{jd.notes}</p>}
-            <div className="mt-auto pt-1"><Button size="sm" variant="outline" onClick={() => copy(jd)}><Copy size={13} />Copy job post</Button></div>
+            {jd.hasPdf && (
+              <button type="button" onClick={() => setReading(jd)} className="flex w-full items-center gap-2.5 rounded-lg border border-[#E8DFCB] bg-offwhite-100 px-3 py-2.5 text-left transition hover:border-sage focus:outline-none focus-visible:ring-2 focus-visible:ring-sage/30">
+                <FileText size={20} aria-hidden="true" className="shrink-0 text-[#B42318]" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold text-charcoal">{jd.pdfName}</span>
+                  <span className="block truncate text-xs text-charcoal/55">PDF · {fileSize(jd.pdfSize)}{jd.pdfByName ? ` · uploaded by ${jd.pdfByName}` : ''}{jd.pdfAt ? ` · ${formatStamp(jd.pdfAt)}` : ''}</span>
+                </span>
+              </button>
+            )}
+            <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
+              {jd.hasPdf && <Button size="sm" onClick={() => setReading(jd)}><Eye size={13} />Read PDF</Button>}
+              {jd.hasPdf && <Button size="sm" variant="outline" onClick={() => download(jd)}><Download size={13} />Download PDF</Button>}
+              {jdHasText(jd) && <Button size="sm" variant="outline" onClick={() => copy(jd)}><Copy size={13} />Copy job post</Button>}
+              {!jd.hasPdf && <Button size="sm" variant="ghost" onClick={() => setForm({ jd })}><Upload size={13} />Upload PDF</Button>}
+            </div>
           </article>
         ))}
       </div>
-      {form && <JdForm jd={form.jd} onClose={() => setForm(null)} onSaved={() => { setForm(null); setNotice('Job description saved.'); reload(); }} />}
+      {form && <JdForm jd={form.jd} onClose={() => setForm(null)} onSaved={(body) => { setForm(null); setProblem(''); setNotice(jdSavedText(body)); reload(); }} />}
+      {pdfForm && <JdPdfForm onClose={() => setPdfForm(false)} onSaved={(body) => { setPdfForm(false); setProblem(''); setNotice(jdSavedText(body)); reload(); }} />}
+      {reading && <JdPdfViewer jd={reading} onClose={() => setReading(null)} />}
     </div>
   );
 }

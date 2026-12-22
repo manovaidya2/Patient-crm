@@ -177,6 +177,14 @@ const readJd = (body, { creating = false } = {}) => {
   return result;
 };
 
+// The name a JD's PDF is downloaded with: the uploaded file's own name, made safe for every computer, ending in .pdf.
+// A file that came without a usable name is called after the job.
+const safeName = (text) => String(text || '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').split(/\s+/).filter((word) => word && !/^\.+$/.test(word)).join(' ');
+const pdfFileName = (original, jobTitle = '') => {
+  const base = safeName(String(original || '').replace(/\.pdf$/i, '')).slice(0, 110).trim();
+  return `${base || safeName(jobTitle).slice(0, 80) || 'Job description'}.pdf`;
+};
+
 const POST_FIELDS = {
   request: [idOrNull, 'Choose the manpower request'],
   role: [(v) => input.text(v, 80), 'Enter the role'],
@@ -368,6 +376,6 @@ const defaultFollowUp = (today) => addDays(today, 1);
 module.exports = {
   INTERVIEW_STAGES, ACTIVE_STAGES, INTERVIEWED_STAGES, FOLLOW_UP_STAGES, POST_STATUSES, AD_STATUSES, PRIORITIES, CALL_OUTCOMES, PRE_FIELDS, DEFAULT_JDS,
   clockText, hoursText, jobPostText, adCopyText,
-  readRequest, readJd, readPost, readAd, readCandidate, stageProblem, movedStage, readCall, stageAfterCall, readPreForm, stageAfterPreForm,
+  readRequest, readJd, pdfFileName, readPost, readAd, readCandidate, stageProblem, movedStage, readCall, stageAfterCall, readPreForm, stageAfterPreForm,
   isFollowUpDue, requestPipeline, openPositionsOf, channelPerformance, journeyOf, replacementSuggestions, defaultFollowUp, idOf,
 };

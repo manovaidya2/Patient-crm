@@ -9,7 +9,7 @@ const { asyncHandler } = require('../../../middleware/errorHandler');
 const { logActivity } = require('../../services/activity');
 const { loadSettings, loadPeople } = require('../../services/people');
 const { isHrAdminLevel } = require('../../utils/access');
-const { storedPath, sendHrFile } = require('../../utils/upload');
+const { storedPath, sendHrFile, removeUpload } = require('../../utils/upload');
 const { today } = require('../../utils/dates');
 const { CHANNELS, CANDIDATE_STAGES, REQUEST_STATUSES, roleFamilyOf } = require('../../constants');
 const R = require('./rules');
@@ -31,7 +31,7 @@ const meta = asyncHandler(async (req, res) => {
     loadSettings(),
     HrRequest.find({ status: { $ne: 'Cancelled' } }).select('role roleFamily department status positions filled').sort({ createdAt: -1 }).lean(),
     HrJobPost.find({ status: { $ne: 'Closed' } }).select('role channel request status postedOn').sort({ createdAt: -1 }).lean(),
-    HrJd.find({ archived: { $ne: true } }).select('title roleFamily').sort({ title: 1 }).lean(),
+    HrJd.find({ archived: { $ne: true } }).select('title roleFamily pdf pdfName').sort({ title: 1 }).lean(),
   ]);
   const roles = [...new Set([...requests.map((r) => r.role), ...jds.map((j) => j.title)].filter(Boolean))].sort();
   res.json({
@@ -39,7 +39,7 @@ const meta = asyncHandler(async (req, res) => {
     priorities: R.PRIORITIES, callOutcomes: R.CALL_OUTCOMES, preFields: R.PRE_FIELDS, roles, departments: settings.departments,
     requests: requests.map((r) => ({ id: String(r._id), role: r.role, roleFamily: r.roleFamily, department: r.department, status: r.status, positions: r.positions })),
     posts: posts.map((p) => ({ id: String(p._id), role: p.role, channel: p.channel, request: p.request ? String(p.request) : '', status: p.status, postedOn: p.postedOn })),
-    jds: jds.map((j) => ({ id: String(j._id), title: j.title, roleFamily: j.roleFamily })),
+    jds: jds.map((j) => ({ id: String(j._id), title: j.title, roleFamily: j.roleFamily, hasPdf: Boolean(j.pdf), pdfName: j.pdfName || '' })),
     hours: R.hoursText(settings), adCopy: R.adCopyText(settings), today: today(), can: can(req),
   });
 });
@@ -171,7 +171,12 @@ const formatJd = (j, settings) => ({
   id: String(j._id), title: j.title, roleFamily: j.roleFamily, roleFamilyName: roleFamilyOf(j.roleFamily).name, purpose: j.purpose,
   responsibilities: j.responsibilities, skills: j.skills, kras: j.kras, notes: j.notes, archived: Boolean(j.archived), updatedByName: j.updatedByName,
   postText: R.jobPostText(j, settings),
+  hasPdf: Boolean(j.pdf), pdfName: j.pdfName || '', pdfSize: j.pdfSize || 0, pdfByName: j.pdfUploadedByName || '', pdfAt: j.pdfUploadedAt || null,
 });
+// The PDF sent with the form (routes: hrPdfUpload), as the JD keeps it. Nothing when no file came.
+const jdPdf = (req, title = '') => (req.file ? { pdf: storedPath('jds', req.file), pdfName: R.pdfFileName(req.file.originalname, title), pdfSize: req.file.size, pdfUploadedByName: by(req), pdfUploadedAt: new Date() } : {});
+// Told to the page after an upload: the size it is stored at, and the size it came with.
+const uploadNote = (req) => (req.file ? { upload: { size: req.file.size, was: req.file.originalSize || req.file.size } } : {});
 // @route GET /api/hr/intake/jds
 const listJds = asyncHandler(async (req, res) => {
   await ensureJds();
@@ -181,24 +186,37 @@ const listJds = asyncHandler(async (req, res) => {
 // @route POST /api/hr/intake/jds
 const createJd = asyncHandler(async (req, res) => {
   const { value, error } = R.readJd(req.body, { creating: true });
-  if (error) return fail(res, 400, error);
-  const doc = await HrJd.create({ ...value, archived: false, createdByName: by(req), updatedByName: by(req) });
-  logActivity(req, { area: 'manpower', action: 'JD added', text: `Job description added: ${doc.title}`, refType: 'jd', refId: doc._id });
-  res.status(201).json({ success: true, jd: formatJd(doc.toObject(), await loadSettings()) });
+  if (error) { await removeUpload(req.file); return fail(res, 400, error); }
+  let doc;
+  try {
+    doc = await HrJd.create({ ...value, ...jdPdf(req, value.title), archived: false, createdByName: by(req), updatedByName: by(req) });
+  } catch (err) { await removeUpload(req.file); throw err; }
+  logActivity(req, { area: 'manpower', action: 'JD added', text: `Job description added: ${doc.title}${req.file ? ' (with its PDF)' : ''}`, refType: 'jd', refId: doc._id });
+  res.status(201).json({ success: true, jd: formatJd(doc.toObject(), await loadSettings()), ...uploadNote(req) });
 });
 // @route PATCH /api/hr/intake/jds/:id   (archived: true hides it; nothing is deleted)
+// A PDF sent with it becomes the JD's PDF (it takes the place of the one before).
 const updateJd = asyncHandler(async (req, res) => {
   const doc = valid(req.params.id) ? await HrJd.findById(req.params.id) : null;
+  const { value = {}, error } = doc ? R.readJd(req.body) : {};
+  const fields = Object.keys(value);
+  const problem = !doc ? [404, 'This job description was not found'] : error ? [400, error] : !fields.length && !req.file ? [400, 'Nothing to save'] : null;
+  if (problem) { await removeUpload(req.file); return fail(res, ...problem); }
+  const hadPdf = Boolean(doc.pdf);
+  doc.set({ ...value, ...jdPdf(req, value.title || doc.title), updatedByName: by(req) });
+  try { await doc.save(); } catch (err) { await removeUpload(req.file); throw err; }
+  const onlyArchive = !req.file && fields.length === 1 && value.archived !== undefined;
+  const pdfWord = hadPdf ? 'JD PDF replaced' : 'JD PDF uploaded';
+  const action = onlyArchive ? (value.archived ? 'JD archived' : 'JD restored') : req.file && !fields.length ? pdfWord : 'JD edited';
+  logActivity(req, { area: 'manpower', action, text: `${action}: ${doc.title}${req.file && fields.length ? ` (${pdfWord.toLowerCase().replace('jd pdf', 'PDF')})` : ''}`, refType: 'jd', refId: doc._id });
+  res.json({ success: true, jd: formatJd(doc.toObject(), await loadSettings()), ...uploadNote(req) });
+});
+// @route GET /api/hr/intake/jds/:id/pdf   (the same PDF that was uploaded, as it is stored)
+const downloadJdPdf = asyncHandler(async (req, res) => {
+  const doc = valid(req.params.id) ? await HrJd.findById(req.params.id).select('title pdf pdfName').lean() : null;
   if (!doc) return fail(res, 404, 'This job description was not found');
-  const { value, error } = R.readJd(req.body);
-  if (error) return fail(res, 400, error);
-  if (!Object.keys(value).length) return fail(res, 400, 'Nothing to save');
-  doc.set({ ...value, updatedByName: by(req) });
-  await doc.save();
-  const onlyArchive = Object.keys(value).length === 1 && value.archived !== undefined;
-  const action = onlyArchive ? (value.archived ? 'JD archived' : 'JD restored') : 'JD edited';
-  logActivity(req, { area: 'manpower', action, text: `${action}: ${doc.title}`, refType: 'jd', refId: doc._id });
-  res.json({ success: true, jd: formatJd(doc.toObject(), await loadSettings()) });
+  if (!doc.pdf) return fail(res, 404, 'No PDF is uploaded for this job description');
+  return sendHrFile(res, doc.pdf, doc.pdfName || R.pdfFileName('', doc.title));
 });
 
 // ---------- job posts ----------
@@ -590,7 +608,7 @@ module.exports = {
   sendBackRequest: sendBack('request'), resubmitRequest: resubmit('request'), seenRequest: markSeen('request'),
   sendBackAd: sendBack('ad'), resubmitAd: resubmit('ad'), seenAd: markSeen('ad'),
   changeStage, setDoNotHire,
-  meta, listRequests, createRequest, updateRequest, approveRequest, cancelRequest, listJds, createJd, updateJd,
+  meta, listRequests, createRequest, updateRequest, approveRequest, cancelRequest, listJds, createJd, updateJd, downloadJdPdf,
   listPosts, createPost, updatePost, createAd, updateAd,
   listCandidates, createCandidate, getCandidate, updateCandidate, moveCandidate, logCall, savePreForm, uploadResume, downloadResume,
   formatCandidate,

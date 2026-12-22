@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Copy, ExternalLink, LayoutGrid, List, Megaphone, Pause, Pencil, Play, Plus, RotateCcw, UserPlus, Users, XCircle } from 'lucide-react';
+import { Copy, Download, ExternalLink, LayoutGrid, List, Megaphone, Pause, Pencil, Play, Plus, RotateCcw, UserPlus, Users, XCircle } from 'lucide-react';
 import api from '../../../api/axios.js';
 import Button from '../../../components/ui/Button.jsx';
 import { formatDay, formatMoney } from '../../constants.js';
@@ -9,7 +9,7 @@ import JourneyBar from '../../components/JourneyBar.jsx';
 import { DataTable, Empty, Loading, Notice, PageHeader, Panel, Tabs } from '../../components/HrUi.jsx';
 import ChannelPerformance from './ChannelPerformance.jsx';
 import DeleteRecord from '../../components/DeleteRecord.jsx';
-import { AdForm, PostForm, PostPill, copyText, useIntakeMeta, useLoad } from './intakeUi.jsx';
+import { AdForm, PostForm, PostPill, copyText, downloadJdPdf, jdForPost, jdHasText, useIntakeMeta, useLoad } from './intakeUi.jsx';
 
 const money = (value) => (value == null ? '—' : formatMoney(value));
 const Mini = ({ label, value }) => <span className="text-xs text-charcoal/60">{label} <b className="font-bold tabular-nums text-charcoal">{value}</b></span>;
@@ -82,13 +82,18 @@ function PostsTab({ data, meta, reload, setNotice }) {
   const postText = async (post) => {
     try {
       const { data: body } = await api.get('/hr/intake/jds', { skipCache: true });
-      const jds = body.jds.filter((j) => !j.archived);
-      const request = meta?.requests?.find((r) => r.id === post.request);
-      const jd = jds.find((j) => j.title.toLowerCase() === post.role.toLowerCase()) || jds.find((j) => request && j.roleFamily === request.roleFamily);
+      const jd = jdForPost(body.jds.filter((j) => !j.archived), post, meta?.requests);
       if (!jd) { setNotice({ tone: 'warn', text: `No job description matches ${post.role}. Add one in Manpower & JDs.` }); return; }
+      // A JD added as a PDF has no text to copy: its PDF is the job description.
+      if (!jdHasText(jd) && jd.hasPdf) { setNotice({ tone: 'warn', text: `The job description of ${post.role} is kept as a PDF. Use "JD PDF" on this job to download it.` }); return; }
       const text = jd.postText.replace(/^We are hiring: .*/, `We are hiring: ${post.role}`);
       if (await copyText(text)) setNotice({ tone: 'good', text: `Job post text for ${post.role} copied.` }); else setJdText(text);
     } catch { setNotice({ tone: 'error', text: 'The job description could not be loaded.' }); }
+  };
+  // The PDF of the JD this job is posted from (the one "Copy post text" uses), when one was uploaded.
+  const pdfJd = (post) => { const jd = jdForPost(meta?.jds, post, meta?.requests); return jd?.hasPdf ? jd : null; };
+  const jdPdf = async (jd) => {
+    try { await downloadJdPdf(jd); } catch { setNotice({ tone: 'error', text: `The PDF of ${jd.title} could not be downloaded. Check the connection and try again.` }); }
   };
   const columns = [
     { key: 'role', label: 'Job', render: (p) => <span className="font-semibold">{p.role}</span> },
@@ -143,6 +148,7 @@ function PostsTab({ data, meta, reload, setNotice }) {
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   <Button size="sm" variant="ghost" onClick={() => postText(job.posts[0])}><Copy size={13} />Copy post text</Button>
+                  {pdfJd(job.posts[0]) && <Button size="sm" variant="ghost" onClick={() => jdPdf(pdfJd(job.posts[0]))}><Download size={13} />JD PDF</Button>}
                   <Button size="sm" variant="outline" onClick={() => setForm({ prefill: { request: job.request, role: job.posts[0].role }, adding: true })}><Plus size={13} />Add channel</Button>
                 </div>
               </header>

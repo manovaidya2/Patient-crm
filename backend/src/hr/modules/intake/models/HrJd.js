@@ -12,6 +12,13 @@ const hrJdSchema = new mongoose.Schema(
     skills: { type: String, trim: true, maxlength: 1000, default: '' },
     kras: { type: String, trim: true, maxlength: 1000, default: '' },
     notes: { type: String, trim: true, maxlength: 1000, default: '' }, // salary range and notes
+    // The JD as a PDF (optional): uploaded with the JD, stored compressed in uploads/hr/jds, and downloaded wherever
+    // the JD is used (the JD list, its job posts). `pdf` is the stored path; it is never sent to the page.
+    pdf: { type: String, trim: true, default: '' },
+    pdfName: { type: String, trim: true, maxlength: 140, default: '' },
+    pdfSize: { type: Number, default: 0 },
+    pdfUploadedByName: { type: String, trim: true, default: '' },
+    pdfUploadedAt: { type: Date, default: null },
     archived: { type: Boolean, default: false },
     seeded: { type: Boolean, default: false },
     createdByName: { type: String, trim: true, default: '' },
