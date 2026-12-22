@@ -16,7 +16,8 @@ import RecordRoomAppointmentDetails from '../../components/RecordRoomAppointment
 // "Appointments": each appointment of the chosen dates and how the visit went - Patient ID (and when it was made),
 // arrival, registration sent to the Post Counselor, PCC history, Medicine Department OPD and the package bought.
 // Reception's and post counselling's columns fill by themselves; a PCC ticks the history here. Everyone can see it; it
-// exports to Excel (.xlsx) with the columns picked.
+// exports to Excel (.xlsx) with the columns picked. "Booked by" says which team booked the appointment (Sales,
+// Reception (direct), PCC ...) and the person; it comes with the list (backend utils/appointmentBookedBy.js).
 const istToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 const time = (v) => (v ? new Date(v).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '');
 const dateTime = (v) => (v ? new Date(v).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '');
@@ -26,7 +27,7 @@ const Stamp = ({ at, by }) => (at ? <p className="mt-0.5 text-[11px] leading-4 t
 const Empty = () => <span className="text-charcoal/30">—</span>;
 
 // The table: [title, width class]
-const HEAD = [['#', 'w-[110px]'], ['Patient', 'w-[220px]'], ['City', 'w-[140px]'], ['Patient ID', 'w-[150px]'], ['Arrival', 'w-[100px]'], ['Consultation Fee Payment', 'w-[240px]'], ['Record Room Papers', 'w-[260px]'], ['Registration → Post Counselor', 'w-[190px]'], ['History start', 'w-[120px]'], ['History taken', 'w-[120px]'], ['OPD start', 'w-[160px]'], ['OPD complete', 'w-[160px]'], ['Post Counselling start', 'w-[180px]'], ['Post Counselling complete', 'w-[180px]'], ['Package', 'w-[240px]'], ['Purchase order', 'w-[180px]'], ['Medicine', 'w-[190px]'], ['In Transit', 'w-[280px]'], ['Dispatch / Pickup / Handover', 'w-[240px]'], ['Delivery', 'w-[200px]'], ['Treatment', 'w-[150px]'], ['Treatment Status', 'w-[240px]'], ['Follow-up Sessions', 'w-[300px]']];
+const HEAD = [['#', 'w-[110px]'], ['Patient', 'w-[220px]'], ['Age', 'w-[90px]'], ['City', 'w-[140px]'], ['Booked by', 'w-[170px]'], ['Patient ID', 'w-[150px]'], ['Arrival', 'w-[100px]'], ['Consultation Fee Payment', 'w-[240px]'], ['Record Room Papers', 'w-[260px]'], ['Registration → Post Counselor', 'w-[190px]'], ['History start', 'w-[120px]'], ['History taken', 'w-[120px]'], ['OPD start', 'w-[160px]'], ['OPD complete', 'w-[160px]'], ['Post Counselling start', 'w-[180px]'], ['Post Counselling complete', 'w-[180px]'], ['Package', 'w-[240px]'], ['Purchase order', 'w-[180px]'], ['Medicine', 'w-[190px]'], ['In Transit', 'w-[280px]'], ['Dispatch / Pickup / Handover', 'w-[240px]'], ['Delivery', 'w-[200px]'], ['Treatment', 'w-[150px]'], ['Treatment Status', 'w-[240px]'], ['Follow-up Sessions', 'w-[300px]']];
 const cellClass = 'border border-[#E8DFCB] px-3 py-2.5 align-top';
 
 // Export columns (picked in the dialog): key, header, Excel width, value.
@@ -43,7 +44,7 @@ const dispatchPickupStatus = (row) => {
 };
 // The patient's and parents' details (registration form, else Sales sheet, else the patient record).
 const CONTACT_COLUMNS = [
-  ['pAge', 'Age', 8, (r) => r.contact?.age],
+  ['pAge', 'Patient age', 12, (r) => r.contact?.age],
   ['pGender', 'Gender', 9, (r) => r.contact?.gender],
   ['pDob', 'Date of birth', 13, (r) => r.contact?.dateOfBirth],
   ['pCategory', 'Category', 16, (r) => r.contact?.category],
@@ -72,6 +73,9 @@ const EXPORT_COLUMNS = [
   ['date', 'Appointment date', 14, (r) => dayLabel(r.appointmentDate)],
   ['token', 'Token', 8, (r) => r.tokenNumber || ''],
   ['code', 'Appointment ID', 20, (r) => r.appointmentCode],
+  // Who booked it: the team (Sales, Reception (direct), PCC ...) in one column, so it can be filtered; the person beside it.
+  ['bookedBy', 'Appointment booked by', 22, (r) => r.bookedBy?.team],
+  ['bookedByName', 'Booked by (name)', 22, (r) => r.bookedBy?.name],
   ['patient', 'Patient name', 24, (r) => r.patientName],
   ['phone', 'Phone', 14, (r) => r.phone],
   ['patientId', 'Patient ID', 16, (r) => r.patientId],
@@ -421,7 +425,7 @@ export default function Appointments() {
       </div>
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       <div className="overflow-x-auto rounded-[12px] border border-[#E8DFCB] bg-white">
-        <table className="w-full min-w-[4360px] table-fixed border-collapse text-left text-[13px]">
+        <table className="w-full min-w-[4620px] table-fixed border-collapse text-left text-[13px]">
           <colgroup>{HEAD.map(([h, w]) => <col key={h} className={w} />)}</colgroup>
           <thead className="bg-[#F6F0E3] text-[11px] font-bold uppercase tracking-wide text-charcoal/70">
             <tr>{HEAD.map(([h]) => <th key={h} className="border border-[#E8DFCB] px-3 py-2.5 align-middle">{h}</th>)}</tr>
@@ -438,8 +442,11 @@ export default function Appointments() {
                   <p className="truncate text-[11px] text-charcoal/55" title={r.appointmentCode}>{r.appointmentCode}</p>
                   {r.phone && <a href={`tel:${r.phone}`} className="text-[11px] font-semibold text-sage">{r.phone}</a>}
                 </td>
-                {/* The city the patient is from: the registration form, else the Sales sheet, else the patient's record. */}
+                {/* Age and city: the registration form, else the Sales sheet, else the patient's record. */}
+                <td className={cellClass}>{r.contact?.age ? <p className="break-words font-semibold text-charcoal">{r.contact.age}</p> : <Empty />}</td>
                 <td className={cellClass}>{r.contact?.city ? <p className="break-words font-semibold text-charcoal" title={r.contact.city}>{r.contact.city}</p> : <Empty />}</td>
+                {/* Who booked the appointment: the team (Sales, Reception (direct), PCC ...) and the person. */}
+                <td className={cellClass}>{r.bookedBy?.team ? <><p className="font-semibold text-charcoal">{r.bookedBy.team}</p>{r.bookedBy.name && <p className="truncate text-[11px] text-charcoal/55" title={r.bookedBy.name}>{r.bookedBy.name}</p>}</> : <Empty />}</td>
                 <td className={cellClass}>{r.patientId ? <><p className="whitespace-nowrap font-bold text-sage">{r.patientId}</p><Stamp at={r.patientIdAt} /><PatientApproval value={r.patientApproval} /></> : <Empty />}</td>
                 <td className={cellClass}>{r.arrivalStatus ? <><p className="font-semibold">{r.arrivalStatus}</p><p className="text-[11px] text-charcoal/55">{r.arrivalTime}</p></> : <Empty />}</td>
                 <td className={`${cellClass} text-xs`}><ConsultationPayment value={r.consultationPayment} /></td>
