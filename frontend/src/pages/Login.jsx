@@ -8,12 +8,13 @@ import { getDefaultRoute } from '../constants/roles.js';
 import BrandLogo from '../components/BrandLogo.jsx';
 import { marketingModuleUrl } from '../systems/registry.js';
 
-// Marketing CRM inside the login page. Its own pages report back (marketing:state), so the
-// address bar shows the page you are on, and a refresh reopens that same page.
+// On phones the marketing app owns the viewport. Desktop keeps the login URL
+// and mirrors the active page from the frame.
 const MarketingLogin = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const frame = useRef(null);
+  const [mobile] = useState(() => window.matchMedia('(max-width: 767px)').matches);
   const [src] = useState(() => {
     const url = marketingModuleUrl();
     if (location.hash) url.hash = location.hash;
@@ -22,6 +23,10 @@ const MarketingLogin = () => {
   const marketingOrigin = new URL(src).origin;
 
   useEffect(() => {
+    if (mobile) {
+      window.location.replace(src);
+      return;
+    }
     const receive = (event) => {
       if (event.source !== frame.current?.contentWindow || event.origin !== marketingOrigin) return;
       if (event.data?.type !== 'marketing:state' || !event.data.page) return;
@@ -32,9 +37,12 @@ const MarketingLogin = () => {
     };
     window.addEventListener('message', receive);
     return () => window.removeEventListener('message', receive);
-  }, [navigate, marketingOrigin]);
+  }, [navigate, marketingOrigin, mobile, src]);
 
-  return <iframe ref={frame} title="Marketing CRM" src={src} className="block h-dvh w-full border-0 bg-[#e2eafa]" />;
+  if (mobile) return <a className="block p-4" href={src}>Open Marketing CRM</a>;
+  return <iframe ref={frame} title="Marketing CRM" src={src}
+    className="fixed inset-0 block h-full w-full border-0 bg-cream"
+    style={{ height: '100dvh', width: '100dvw' }} />;
 };
 
 const Login = () => {

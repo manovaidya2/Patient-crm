@@ -193,7 +193,14 @@ export default function MyDesk() {
   const tabs = [['today','Today'], ['queue','My queue (' + (data?.plan.length || 0) + ')'], ['cal','Work calendar'], ['files','Files'], ['research','Research & ideas'], ['sop','How I work'], ['perf','My performance']]
   const tab = tabs.find(([key]) => key === params.tab)?.[0] || 'today'
   const navigate = (key, item) => go('rdesk', { role, tab: key, ...(item && { item }) })
-  return <div className="dw">
+  return <div className="dw my-desk">
+    {boss && <label className="desk-picker dw-gap">
+      <span className="sub">View desk</span>
+      <select value={role} onChange={e => e.target.value === 'writer' ? go('wdesk') : go('rdesk', { role: e.target.value })}>
+        {Object.keys(guides).map(key => <option key={key} value={key}>{ROLE_LABEL[key]}</option>)}
+        {can('wdesk') && <option value="writer">Content Writer</option>}
+      </select>
+    </label>}
     {boss && <div className="row dw-roles dw-gap"><span className="sub">View desk:</span>
       {Object.keys(guides).map(key => <button key={key} className={'btn sm' + (role === key ? ' pri' : '')} onClick={() => go('rdesk', { role: key })}>{ROLE_LABEL[key]}</button>)}
       {can('wdesk') && <button className="btn sm" onClick={() => go('wdesk')}>Content Writer</button>}

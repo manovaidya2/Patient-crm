@@ -294,6 +294,10 @@
     }
 }
 @media (width<=639px) {
+    .marketing-shell .top .role-switch select {
+        padding-inline: 8px;
+        text-overflow: ellipsis
+    }
     .app.marketing-shell>.main {
         padding: 12px 12px 112px
     }

@@ -1,0 +1,20 @@
+.platform-hub { overflow-wrap:anywhere }
+.platform-hub .hub-actions { margin-bottom:12px }
+.platform-hub .note.info { margin-bottom:14px }
+.platform-hub h2 { font-size:22px }
+.platform-hub .hub-card { display:flex; flex-direction:column; text-align:left; cursor:pointer; font:inherit; color:var(--ink); container-type:inline-size }
+.platform-hub .hub-card:hover, .platform-hub .hub-card:focus-visible { border-color:var(--c1) }
+.platform-hub .hub-card .hd { width:100% }
+.platform-hub .hub-card p { min-height:62px; flex:1 }
+.platform-hub .hub-scores { gap:14px; margin-top:8px; width:100% }
+.platform-hub .hub-counts { margin-left:auto }
+.platform-hub .chk .sub { display:block }
+.platform-hub .chk { cursor:default; flex-wrap:wrap }
+.platform-hub .chk .t { min-width:110px }
+.platform-hub .pill { white-space:normal }
+.platform-hub .tbl input[type=number] { width:100px }
+.platform-hub textarea { min-height:110px }
+@container (max-width: 290px) {
+  .platform-hub .hub-scores { gap:6px }
+  .platform-hub .hub-counts { font-size:11px }
+}

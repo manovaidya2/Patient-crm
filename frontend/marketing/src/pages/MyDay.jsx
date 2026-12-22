@@ -11,7 +11,7 @@ const FREQ = { d: 'Today', w: 'This week', m: 'This month' }
 const PROOF_HINT = { number: 'Enter a number above zero', link: 'Paste a full link starting with http', note: 'Write at least 20 characters', keywords: 'List at least 3 items, separated by commas' }
 const MY_DAY = '/tasks/myday'
 
-function ProofModal({ task, onClose, onSubmit, busy }) {
+export function ProofModal({ task, onClose, onSubmit, busy }) {
   const [v, setV] = useState('')
   const [err, setErr] = useState('')
   const submit = async (e) => {

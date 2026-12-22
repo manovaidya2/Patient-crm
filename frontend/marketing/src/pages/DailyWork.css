@@ -1,6 +1,7 @@
 .dw .dw-gap { margin-bottom:14px; }
 .dw .dw-links { margin-top:12px; }
 .dw .dw-roles { gap:6px; }
+.my-desk .desk-picker { display:none; }
 .dw .dw-between { justify-content:space-between; }
 .dw .btn.sm { line-height:16px; }
 .dw .tab { line-height:18px; }
@@ -40,6 +41,12 @@
 .app.embedded:has(.dw) { background:#f1f4f0; --bg:#f1f4f0; --surface2:#e8eee7; --line:#d6ddd5; --brand:#1c3b33; --accent:#d98a1f; --accent-soft:#fbeed3; --ink:#14231e; --ink2:#43534d; --ink3:#6f7f78; color:var(--ink); }
 @media(min-width:1200px) { .dw .day-checks { grid-template-columns:repeat(3,minmax(0,1fr)); } }
 @media(max-width:760px) {
+  .my-desk .dw-roles { display:none; }
+  .my-desk .desk-picker { display:grid; gap:4px; }
+  .my-desk .desk-picker select { min-width:0; width:100%; min-height:40px; }
+  .dw.my-desk > .tabs { flex-wrap:nowrap; scrollbar-width:none; }
+  .my-desk > .tabs::-webkit-scrollbar { display:none; }
+  .my-desk > .tabs .tab { flex:none; min-height:40px; }
   .app:has(.dw) .top > div:first-of-type { flex-basis:70%; }
   .app:has(.dw) .top .sub { display:none; }
   .dw .tabs { flex-wrap:wrap; }

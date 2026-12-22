@@ -1,4 +1,6 @@
 import express from "express";
+import { randomUUID } from "node:crypto";
+import { HubPlatform, mergePlatforms } from "../models/HubPlatform.js";
 import { ROLE_KEYS } from "../config/roles.js";
 import { bossOnly, isBoss, requirePage } from "../middleware/access.js";
 import Alert from "../models/Alert.js";
@@ -16,6 +18,66 @@ import { nowISTMinutes, periodKey, todayIST } from "../utils/dates.js";
 
 const router = express.Router();
 const h = asyncHandler;
+
+router.get("/platforms", requirePage("platforms"), h(async (req, res) => {
+  const today = todayIST();
+  const periods = ["d", "w", "m"].map(f => periodKey(f, today));
+  const [saved, templates, checks] = await Promise.all([
+    HubPlatform.find().sort("createdAt").lean(),
+    TaskTemplate.find({ active: true, source: "platform" }).select("platform text group frequency proof ownerRole autoRule").lean(),
+    TaskCheck.find({ periodKey: { $in: periods }, verification: { $ne: "fail" } }).select("template periodKey user").lean(),
+  ]);
+  const done = new Map();
+  for (const c of checks) {
+    const key = c.template + "|" + c.periodKey;
+    done.set(key, done.get(key) || String(c.user) === String(req.user._id));
+  }
+  const platforms = mergePlatforms(saved).map(p => {
+    const tasks = templates.filter(t => t.platform === p.key);
+    const scores = {};
+    for (const f of ["d", "w", "m"]) {
+      const list = tasks.filter(t => t.frequency === f);
+      for (const t of list) {
+        const key = t._id + "|" + periodKey(f, today);
+        t.done = done.has(key);
+        t.mine = !!done.get(key);
+      }
+      scores[f] = { total: list.length, done: list.filter(t => t.done).length };
+    }
+    return { ...p, scores, tasks: tasks.filter(t => isBoss(req.user) || t.ownerRole === req.user.role) };
+  });
+  res.json({ success: true, data: { platforms } });
+}));
+
+router.post("/platforms", requirePage("platforms", "e"), h(async (req, res) => {
+  const { name, owner, goal, color } = req.body;
+  const item = await HubPlatform.create({ key: randomUUID(), name, owner, goal, color });
+  await audit(req, "create", "hub_platform", { after: item });
+  res.status(201).json({ success: true, data: { item } });
+}));
+
+router.patch("/platforms/:key", requirePage("platforms", "e"), h(async (req, res) => {
+  const key = req.params.key;
+  const saved = await HubPlatform.findOne({ key });
+  const initial = saved || mergePlatforms([]).find(p => p.key === key);
+  if (!initial) return res.status(404).json({ success: false, message: "Platform not found." });
+  const conflict = () => res.status(409).json({ success: false, message: "Platform changed. Refresh and try again." });
+  if (initial.__v !== req.body.__v) return conflict();
+  const item = saved || new HubPlatform(initial);
+  const before = item.toObject();
+  for (const field of ["name", "owner", "goal", "color", "strategies", "kpis", "audit", "updates"]) {
+    if (req.body[field] !== undefined) item.set(field, req.body[field]);
+  }
+  if (req.body.audited) item.audited = todayIST();
+  try {
+    await item.save();
+  } catch (err) {
+    if (err.name === "VersionError" || err.code === 11000) return conflict();
+    throw err;
+  }
+  await audit(req, "update", "hub_platform", { before, after: item });
+  res.json({ success: true, data: { item } });
+}));
 
 /* ---------- My Day ---------- */
 router.get("/myday", requirePage("myday"), h(async (req, res) => res.json({ success: true, data: await myDay(req.user, req.access) })));
