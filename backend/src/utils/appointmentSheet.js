@@ -94,7 +94,7 @@ const serializeColumn = (column) => ({
 });
 
 // The form section of a column, as the appointment form groups it (frontend utils/appointmentSections.js).
-const CONFIRMATION_LABEL = /\b(call|calling|confirmation|confirmed|location sent|reports available|appointment time told)\b/i;
+const CONFIRMATION_LABEL = /\b(call|calling|confirmation|confirmed|location sent|reports available)\b/i;
 const PAYMENT_LABEL = /\b(consultation (amount|fee)|advance (consultation|payment|fee)|payment screenshot|fee due|fee verified)\b/i;
 const columnSection = (column) => column.section || (PAYMENT_LABEL.test(column.label || '') ? 'payments' : CONFIRMATION_LABEL.test(column.label || '') ? 'confirmation' : 'details');
 

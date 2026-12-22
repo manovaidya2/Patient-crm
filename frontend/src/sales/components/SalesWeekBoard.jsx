@@ -7,7 +7,7 @@ export const weekOf = (value) => {
   date.setDate(date.getDate() - ((date.getDay() + 6) % 7));
   return Array.from({ length: 7 }, (_, i) => { const d = new Date(date); d.setDate(date.getDate() + i); return iso(d); });
 };
-const clock = (t) => { if (!t) return ''; const [h, m] = String(t).split(':').map(Number); if (Number.isNaN(h)) return t; return `${((h + 11) % 12) + 1}:${String(m || 0).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; };
+export const clock = (t) => { if (!t) return ''; const [h, m] = String(t).split(':').map(Number); if (Number.isNaN(h)) return t; return `${((h + 11) % 12) + 1}:${String(m || 0).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; };
 
 // How a booking looks on the board (same meaning as the table row colours).
 const LOOK = {

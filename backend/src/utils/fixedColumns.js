@@ -25,7 +25,8 @@ const SALES_FIELDS = [
   field('6ab7b3e7bf916b34dfda0851', 'State', 'text', 14, 'details'),
   field('6ab7b471bf916b34dfda0863', 'Case Category', 'select', 15, 'details', { required: true, options: ['Autism', 'ADHD', 'Autism + ADHD', 'Mental Health', 'Other'] }),
   field('6ab7b494bf916b34dfda0875', 'Mode', 'select', 16, 'details', { options: ['Online', 'Clinic Visit'] }),
-  field('6ab7b4ccbf916b34dfda08ab', 'Appointment Time Told Them', 'time', 17, 'confirmation'),
+  // Filled with the booking, in Sales details (it used to sit with the confirmation calls). Same id, so saved times stay.
+  field('6ab7b4ccbf916b34dfda08ab', 'Appointment Time Told Them', 'time', 17, 'details'),
   field('6ab7c37bbf916b34dfda552c', 'Calls Confirmation Date', 'date', 21, 'confirmation'),
   field('6ab7c388bf916b34dfda5559', 'Call Confirmation Time', 'time', 22, 'confirmation'),
   field('6abcec361235a043d2cbe603', 'Status of confirmation', 'select', 23, 'confirmation', { options: ['Confirmed', 'Rescheduled', 'Not comming', 'Not interested', 'Call not picked'] }),

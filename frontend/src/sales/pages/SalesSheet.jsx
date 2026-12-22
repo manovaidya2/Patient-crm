@@ -13,7 +13,7 @@ import Modal from '../../components/ui/Modal.jsx';
 import SheetColumnEditor from '../../components/SheetColumnEditor.jsx';
 import MultiSelectCell, { splitChoices } from '../../components/MultiSelectCell.jsx';
 import Drawer from '../../components/ui/Drawer.jsx';
-import SalesWeekBoard, { weekOf } from '../components/SalesWeekBoard.jsx';
+import SalesWeekBoard, { clock, weekOf } from '../components/SalesWeekBoard.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { ADMIN_LIKE_ROLES, ROLES, isAdminLike } from '../../constants/roles.js';
 import { CalendarRange as PageTitleIcon } from 'lucide-react';
@@ -359,10 +359,12 @@ const SalesSheet = () => {
           <button type="button" onClick={() => setFilters([{ id: Date.now(), field: '', operator: 'contains', value: '' }])} className="text-xs font-semibold text-sage underline">Clear filters</button>
         </div>
         <div className="overflow-x-auto rounded-lg border border-cardline bg-offwhite-100">
-          <table className={`w-full table-fixed text-left text-sm ${canManageReception ? 'min-w-[2085px]' : 'min-w-[1855px]'}`}><colgroup>{[240, 190, 150, 290, 220, 230, ...(canManageReception ? [230] : []), 300, 235].map((width, index) => <col key={index} style={{ width }} />)}</colgroup><thead className="bg-[#56695D] text-white"><tr>{['Appointment', 'Patient', 'Booked for', 'Entry / updated', 'Consultation', 'Sales calls', ...(canManageReception ? ['Reception calls'] : []), 'Status', 'Actions'].map((label) => <th key={label} className="whitespace-nowrap px-4 py-3 text-xs font-semibold">{label}</th>)}</tr></thead><tbody className="divide-y divide-cardline">
-            {loading ? <tr><td colSpan={canManageReception ? 9 : 8} className="p-8 text-center">Loading appointments...</td></tr> : filteredRows.map((row) => {
+          <table className={`w-full table-fixed text-left text-sm ${canManageReception ? 'min-w-[2235px]' : 'min-w-[2005px]'}`}><colgroup>{[240, 190, 150, 150, 290, 220, 230, ...(canManageReception ? [230] : []), 300, 235].map((width, index) => <col key={index} style={{ width }} />)}</colgroup><thead className="bg-[#56695D] text-white"><tr>{['Appointment', 'Patient', 'Booked for', 'Time told them', 'Entry / updated', 'Consultation', 'Sales calls', ...(canManageReception ? ['Reception calls'] : []), 'Status', 'Actions'].map((label) => <th key={label} className="whitespace-nowrap px-4 py-3 text-xs font-semibold">{label}</th>)}</tr></thead><tbody className="divide-y divide-cardline">
+            {loading ? <tr><td colSpan={canManageReception ? 10 : 9} className="p-8 text-center">Loading appointments...</td></tr> : filteredRows.map((row) => {
               const nameColumn = columns.find((column) => /^(patient name|name)$/i.test(column.label.trim()));
               const phoneColumn = columns.find((column) => /^(primary mobile|phone|mobile|phone number|mobile number)$/i.test(column.label.trim()));
+              // The time the family was told for the visit, from the "Appointment Time Told Them" field in Sales details.
+              const timeToldColumn = columns.find((column) => /^appointment time told them$/i.test(column.label.trim()));
               const owned = isAdmin || canManageReception || String(row.createdBy) === String(user?.id || user?._id);
               const rowTone = row.status === 'rescheduled' ? 'bg-[#E3EDF4]' : row.status === 'not_coming' ? 'bg-[#F7DFDC]' : row.acceptedAt ? 'bg-[#DDEEE3]' : 'bg-offwhite-100';
               const edgeTone = row.status === 'rescheduled' ? 'border-sky-600' : row.status === 'not_coming' ? 'border-rose-600' : row.acceptedAt ? 'border-emerald-600' : 'border-transparent';
@@ -371,6 +373,7 @@ const SalesSheet = () => {
                 <td className={`border-l-4 px-4 py-3 ${edgeTone}`}><p className="whitespace-nowrap font-semibold">{row.appointmentCode}</p><p className="mt-1 truncate text-xs text-charcoal/70" title={row.createdByName || ''}>Added by {row.createdByName || '-'}</p></td>
                 <td className="px-4 py-3"><p className="truncate font-semibold" title={nameColumn ? row.values[nameColumn.id] || '' : ''}>{nameColumn ? row.values[nameColumn.id] || '-' : '-'}</p><p className="mt-1 truncate text-xs text-charcoal/70">{phoneColumn ? row.values[phoneColumn.id] || '' : ''}</p></td>
                 <td className="whitespace-nowrap px-4 py-3 text-xs">{bookedDate(row.appointmentDate)}</td>
+                <td className="whitespace-nowrap px-4 py-3 text-xs">{(timeToldColumn && clock(row.values[timeToldColumn.id])) || <span className="text-charcoal/40">-</span>}</td>
                 <td className="whitespace-nowrap px-4 py-3 text-xs"><p><span className="text-charcoal/65">Entered</span> {entryDate(row.entryAt)}, {entryTime(row.entryAt)}</p><p className="mt-1"><span className="text-charcoal/65">Updated</span> {timelineStamp(row.updatedAt || row.lastEditedAt)}</p></td>
                 <td className="min-w-[170px] px-4 py-3 text-xs"><p className="font-semibold">Fee: {row.consultationFee == null ? 'Not set' : money(row.consultationFee)}</p>{row.consultationFee == null && row.canEdit && <button className="mt-1 font-semibold text-sage underline" onClick={() => setFormRow({ ...row, initialTab: 'payments' })}>Set consultation fee</button>}<p className="mt-1">Received: {money(row.consultationPayments?.received)}</p><p className="mt-1">Verified: {money(row.consultationPayments?.verified)}</p><p className={`mt-1 font-semibold ${row.consultationPayments?.pending ? 'text-amber-800' : row.consultationPayments?.receiptCount ? 'text-emerald-800' : 'text-charcoal/70'}`}>{row.consultationPayments?.pending ? `${row.consultationPayments.receiptCount - row.consultationPayments.verifiedCount} awaiting verification` : row.consultationPayments?.receiptCount ? 'All receipts verified' : 'No payment recorded'}</p></td>
                 <td className="min-w-[155px] max-w-[210px] px-4 py-3 text-xs"><button className="inline-flex items-center gap-1 font-semibold text-sage" onClick={() => setFormRow({ ...row, initialTab: 'sales-confirmation' })}><PhoneCall size={14} />{row.salesNumberOfCalls || 0} calls</button><p className="mt-1 capitalize text-charcoal/70">{(row.salesCallStatus || 'pending').replaceAll('_', ' ')}</p>{row.salesLastCallAt && <p className="mt-1 text-charcoal/70">{timelineStamp(row.salesLastCallAt)}</p>}{row.salesLastCallNotes && <p className="mt-1 truncate text-charcoal/80" title={row.salesLastCallNotes}>{row.salesLastCallNotes}</p>}</td>
@@ -386,7 +389,7 @@ const SalesSheet = () => {
                 </div></td>
               </tr>;
             })}
-            {!loading && !filteredRows.length && <tr><td colSpan={canManageReception ? 9 : 8} className="p-8 text-center">{rows.length ? 'No appointments match this filter.' : 'No appointments for this date.'}</td></tr>}
+            {!loading && !filteredRows.length && <tr><td colSpan={canManageReception ? 10 : 9} className="p-8 text-center">{rows.length ? 'No appointments match this filter.' : 'No appointments for this date.'}</td></tr>}
           </tbody></table>
         </div>
         </>}

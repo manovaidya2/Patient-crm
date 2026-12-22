@@ -70,6 +70,10 @@ test('fixed fields: the list is unique, valid and keeps the existing ids', () =>
   assert.equal(byLabel['Patient Name'].id, '6ab7b2adbf916b34dfd9f5f7');
   assert.deepEqual(byLabel['Case Category'].options, ['Autism', 'ADHD', 'Autism + ADHD', 'Mental Health', 'Other']);
   assert.equal(byLabel['Previous Reports Available'].type, 'checkbox');
+  // The time told to the family is filled with the booking (Sales details), not with the confirmation calls.
+  assert.equal(byLabel['Appointment Time Told Them'].section, 'details');
+  assert.equal(byLabel['Appointment Time Told Them'].id, '6ab7b4ccbf916b34dfda08ab');
+  assert.equal(byLabel['Calls Confirmation Date'].section, 'confirmation');
   assert.equal(RECEPTION_FIELDS.filter((item) => item.section === 'confirmation').length, 3);
 });
 
