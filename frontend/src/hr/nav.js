@@ -18,7 +18,7 @@ export const HR_PAGES = {
   dashboard: HR_HOME, myDay: p('my-day'), myRequests: p('my-requests'), rounds: p('rounds'),
   manpower: p('manpower'), posts: p('posts'), candidates: p('candidates'), interviews: p('interviews'), offers: p('offers'),
   onboarding: p('onboarding'), training: p('training'),
-  employees: p('employees'), attendance: p('attendance'), payroll: p('payroll'), performance: p('performance'),
+  employees: p('employees'), attendance: p('attendance'), payroll: p('payroll'), performance: p('performance'), kraKpi: p('kra-kpi'),
   letters: p('letters'), policies: p('policies'), exits: p('exits'), grievances: p('grievances'),
   culture: p('culture'), account: p('account'),
 };
@@ -71,6 +71,8 @@ export const HR_MODULE = {
     { to: HR_PAGES.attendance, icon: CalendarDays, label: 'Attendance & Leave' },
     { to: HR_PAGES.payroll, icon: IndianRupee, label: 'Payroll & Incentives' },
     { to: HR_PAGES.performance, icon: Target, label: 'Performance & Growth' },
+    // The KRA & KPI role cards and scorecards of the Operation staff (src/performance): HR runs them with the Admin and the Manager.
+    { to: HR_PAGES.kraKpi, icon: Gauge, label: 'KRA & KPI Scorecards' },
 
     { heading: '4 · Policy & exit' },
     { to: HR_PAGES.letters, icon: FileText, label: 'Letters & Templates' },

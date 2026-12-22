@@ -36,6 +36,8 @@ const L = {
   Attendance: lazy(() => import('./modules/attendance/Attendance.jsx')),
   Payroll: lazy(() => import('./modules/attendance/Payroll.jsx')),
   Performance: lazy(() => import('./modules/joining/Performance.jsx')),
+  // The KRA & KPI role cards and scorecards (a layer over every system: src/performance).
+  KraKpi: lazy(() => import('../performance/Performance.jsx')),
   Letters: lazy(() => import('./modules/policy/Letters.jsx')),
   Policies: lazy(() => import('./modules/policy/Policies.jsx')),
   Exits: lazy(() => import('./modules/policy/Exits.jsx')),
@@ -90,6 +92,7 @@ export const hrRoutes = (
     <Route path="hr/attendance" element={page(L.Attendance)} />
     <Route path="hr/payroll" element={page(L.Payroll)} />
     <Route path="hr/performance" element={page(L.Performance)} />
+    <Route path="hr/kra-kpi" element={page(L.KraKpi)} />
     <Route path="hr/letters" element={page(L.Letters)} />
     <Route path="hr/policies" element={page(L.Policies)} />
     <Route path="hr/exits" element={page(L.Exits)} />

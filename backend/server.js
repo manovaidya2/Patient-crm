@@ -137,6 +137,8 @@ app.use('/api/formulation-master', require('./src/routes/formulationMasterRoutes
 app.use('/api/tasks', require('./src/routes/taskRoutes'));
 // Daily Work & Reports (each team's day, the reports to the manager). All of its code is in src/daily.
 app.use('/api/daily', require('./src/daily/routes'));
+// Performance (KRA & KPI): role cards and monthly scorecards, over every business system. Its code is in src/performance.
+app.use('/api/performance', require('./src/performance/routes'));
 app.use('/api/reception', require('./src/routes/receptionDeskRoutes'));
 app.use('/api/accounts', accountRoutes);
 app.use('/api/invoices', require('./src/routes/invoiceRoutes'));
@@ -183,6 +185,8 @@ server.listen(PORT, () => {
   require('./src/daily/scheduler').start(); // takes the day's reports at their times
   // HR: half an hour after the shift ends, a day not ended is ended and a day with no Start day becomes Absent.
   require('./src/hr/modules/attendance/dayClose').start(io);
+  // Performance: tells the open pages when a scorecard is counted, and keeps the scorecards of a month that is over.
+  require('./src/performance/service').start(io);
   // A report the system took by itself is said on the open Daily pages ("Morning report is in").
   require('./src/daily/service').onTaken((info) => { io.emit('daily:report', info); io.emit('daily:changed', { user: '' }); });
 });

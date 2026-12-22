@@ -62,6 +62,10 @@ const TeamPendingPage = lazy(() => import('./pages/admin/TeamPendingPage.jsx'));
 // Daily Work & Reports (its own folder: src/daily)
 const DailyMyWork = lazy(() => import('./daily/MyWork.jsx'));
 const DailyReports = lazy(() => import('./daily/DailyReports.jsx'));
+// Performance: KRA & KPI role cards and scorecards (its own folder: src/performance)
+const Performance = lazy(() => import('./performance/Performance.jsx'));
+const MyPerformance = lazy(() => import('./performance/MyPerformance.jsx'));
+const MY_PERFORMANCE_ROLES = [ROLES.RECEPTIONIST, ROLES.POST_COUNSELOR, ROLES.IN_TRANSIT, ROLES.MEDICINE_DEPARTMENT, ROLES.ASSISTANT_DOCTOR, ROLES.DIGITAL_MARKETING];
 const MEDICINE_JOB_ROLES = [ROLES.ADMIN, ROLES.DOCTOR, ROLES.MEDICINE_DEPARTMENT, ROLES.IN_TRANSIT, ROLES.ASSISTANT_DOCTOR];
 const FORMULATION_ROLES = [ROLES.ADMIN, ROLES.DOCTOR];
 const STOCK_ROLES = [ROLES.ADMIN, ROLES.DOCTOR, ROLES.MEDICINE_DEPARTMENT];
@@ -182,6 +186,8 @@ function App() {
         <Route path="team-pending" element={<ProtectedRoute roles={[ROLES.ADMIN, ROLES.MANAGER]}><TeamPendingPage /></ProtectedRoute>} />
         <Route path="daily-work" element={<ProtectedRoute roles={DAILY_WORK_ROLES}><DailyMyWork /></ProtectedRoute>} />
         <Route path="daily-reports" element={<ProtectedRoute roles={[ROLES.ADMIN, ROLES.MANAGER, ROLES.DOCTOR]}><DailyReports /></ProtectedRoute>} />
+        <Route path="performance" element={<ProtectedRoute roles={[ROLES.ADMIN, ROLES.MANAGER, ROLES.DOCTOR]}><Performance /></ProtectedRoute>} />
+        <Route path="my-performance" element={<ProtectedRoute roles={MY_PERFORMANCE_ROLES}><MyPerformance /></ProtectedRoute>} />
         <Route path="formulation-master" element={<ProtectedRoute roles={FORMULATION_ROLES}><FormulationMasterPage /></ProtectedRoute>} />
         <Route path="purchase-orders/:id" element={<ProtectedRoute roles={PURCHASE_ORDER_ROLES}><PurchaseOrderDetail /></ProtectedRoute>} />
         <Route path="medicine-explanations" element={<ProtectedRoute roles={[ROLES.ADMIN, ROLES.ASSISTANT_DOCTOR]}><MedicineExplanations /></ProtectedRoute>} />

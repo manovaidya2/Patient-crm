@@ -98,6 +98,9 @@ export const navItems = [
   // Daily Work & Reports: staff see their work, log and send their day; the Admin / Manager check it, the Doctor reads it.
   { to: '/admin/daily-work', icon: Sun, label: 'My work today', roles: DAILY_WORK_ROLES, hiddenFor: [ROLES.MANAGER] },
   { to: '/admin/daily-reports', icon: FileCheck2, label: 'Daily reports', roles: [ROLES.ADMIN, ROLES.MANAGER, ROLES.DOCTOR] },
+  // Performance: the KRA & KPI scorecards of a month. Staff see their own; the Admin, Manager and Doctor everyone's.
+  { to: '/admin/performance', icon: TrendingUp, label: 'Performance (KRA & KPI)', roles: [ROLES.ADMIN, ROLES.MANAGER, ROLES.DOCTOR] },
+  { to: '/admin/my-performance', icon: TrendingUp, label: 'My performance', roles: [ROLES.RECEPTIONIST, ROLES.POST_COUNSELOR, ROLES.IN_TRANSIT, ROLES.MEDICINE_DEPARTMENT, ROLES.ASSISTANT_DOCTOR, ROLES.DIGITAL_MARKETING], hiddenFor: [ROLES.MANAGER] },
   // Every appointment of a day and how the visit went - for everyone.
   { to: '/admin/appointments', icon: CalendarCheck, label: 'OPD Sheets', roles: Object.values(ROLES) },
   // Expenses & vouchers: Admin / Doctor see both kinds together; each department has its own page in its group.
