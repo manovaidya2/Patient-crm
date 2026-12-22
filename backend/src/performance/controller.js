@@ -16,7 +16,7 @@ const { HR_ROLES } = require('../hr/constants');
 const { dayOf } = require('../daily/time');
 const { PerfCard, PerfScore, PerfManual, PerfReport } = require('./models');
 const { CARD_ROLES, libraryOf, measureView, defaultCard } = require('./measures');
-const { isMonth, addMonths, cleanCard, cardChanges } = require('./rules');
+const { isMonth, addMonths, cleanCard, cardChanges, ALLOW } = require('./rules');
 const S = require('./service');
 
 const fail = (res, status, message) => res.status(status).json({ success: false, message });
@@ -186,7 +186,7 @@ const cards = asyncHandler(async (req, res) => {
   if (!canReadAll(req.user)) return fail(res, 403, 'Only the Admin, the Manager, HR or the Doctor can open the role cards.');
   const [people, list] = await Promise.all([S.people(), Promise.all(CARD_ROLES.map((role) => S.cardOf(role)))]);
   res.json({
-    success: true, canEdit: isEditor(req.user),
+    success: true, canEdit: isEditor(req.user), allow: ALLOW.map((a) => a.label),
     roles: list.map((card) => ({
       role: card.role, label: S.roleLabel(card.role), people: people.filter((p) => p.role === card.role).length,
       canEdit: canEditRole(req.user, card.role), saved: card.saved, updatedAt: card.updatedAt, updatedByName: card.updatedByName, log: card.log,

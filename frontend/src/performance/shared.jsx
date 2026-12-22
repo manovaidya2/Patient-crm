@@ -150,6 +150,7 @@ function KpiRow({ kpi, card, series, daily, pickedDay, onDay, month, onSaved, sh
         <div className="min-w-0">
           <p className="text-[13.5px] font-semibold text-charcoal">{kpi.name}{kpi.source === 'manual' && <Badge tone="purple" className="ml-2">By hand</Badge>}</p>
           {kpi.how && <p className="text-[11.5px] text-charcoal/55">{kpi.how}</p>}
+          {kpi.timed && kpi.allowText && <p className="text-[11.5px] font-semibold text-charcoal/65">Time allowed: {kpi.allowText.charAt(0).toLowerCase()}{kpi.allowText.slice(1)}.</p>}
           {kpi.source === 'manual' && kpi.enteredBy && <p className="text-[11.5px] text-charcoal/55">Entered by {kpi.enteredBy}{kpi.enteredAt ? `, ${whenOf(kpi.enteredAt)}` : ''}{kpi.note ? ` · ${kpi.note}` : ''}</p>}
           {canGraph && <p className="mt-1"><GraphToggle open={graph} onClick={() => setGraph((v) => !v)} name={kpi.name} /></p>}
         </div>

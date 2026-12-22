@@ -26,7 +26,7 @@ const { START_DAY } = require('./start');
 // Lines that read one day only, so they cannot be run over a month (the Reception checklist is counted below).
 const DAY_ONLY = new Set(['rec.checklist']);
 // A record as the measures need it, with the day it happened on.
-const slim = (r) => ({ at: r.at || null, tag: r.tag || '', what: r.what || '', due: r.due || null, day: r.at ? dayOf(r.at) : '' });
+const slim = (r) => ({ at: r.at || null, tag: r.tag || '', what: r.what || '', due: r.due || null, came: r.came || null, day: r.at ? dayOf(r.at) : '' });
 const count = (list, test) => list.filter(test).length;
 
 // The month as a period: its days, the moments it runs between, and how much of it has passed. With `startDay` the
@@ -67,6 +67,7 @@ const readLines = async (user, p, unavailable) => {
 
 // Given tasks that were due in the period (a task belongs to the day of its deadline).
 const tasksOf = async (user, p) => {
+  // Given tasks and the ones the person added themself are kept the same way, so both are counted here.
   const rows = await DailyTask.find({ assignee: user._id, dueAt: { $gte: p.from, $lt: p.to }, status: { $ne: 'cancelled' } }).select('status dueAt doneAt late returns.at').lean();
   const items = rows.map((t) => ({ day: dayOf(t.dueAt), done: Boolean(t.doneAt), onTime: Boolean(t.doneAt) && !t.late, verified: t.status === 'verified', returned: (t.returns || []).length > 0 }));
   const make = (list) => {
@@ -233,10 +234,11 @@ const managerOf = async (user, p, now) => {
   return { items, make };
 };
 
-// The facts of the whole month (no day), or of one day of it, from what was read once.
-const factsFrom = (lines, parts, day = '') => {
+// The facts of the whole month (no day), or of one day of it, from what was read once. `weeklyOff`: the closed days
+// of the week, for the measures that count working days.
+const factsFrom = (lines, parts, day = '', weeklyOff = []) => {
   const of = (list) => (day ? list.filter((x) => x.day === day) : list);
-  const facts = { lines: Object.fromEntries(Object.entries(lines).map(([key, list]) => [key, of(list)])) };
+  const facts = { weeklyOff, lines: Object.fromEntries(Object.entries(lines).map(([key, list]) => [key, of(list)])) };
   for (const [name, part] of Object.entries(parts)) facts[name] = part ? part.make(of(part.items)) : null;
   return facts;
 };
@@ -259,7 +261,7 @@ const readFacts = async (user, month, now = new Date()) => {
   if (role === ROLES.MEDICINE_DEPARTMENT) parts.jobs = await safe('Medicine orders', () => jobsOf(user, p));
   if (role === ROLES.RECEPTIONIST) parts.checklist = await safe('Reception checklist', () => checklistOf(user, p));
   if (role === ROLES.MANAGER) parts.manager = await safe('Team reports and checks', () => managerOf(user, p, now));
-  return { facts: factsFrom(lines, parts), dayFacts: (day) => factsFrom(lines, parts, day), period: p, unavailable };
+  return { facts: factsFrom(lines, parts, '', p.weeklyOff), dayFacts: (day) => factsFrom(lines, parts, day, p.weeklyOff), period: p, unavailable };
 };
 const isOpenDay = (day, weeklyOff = []) => !weeklyOff.includes(weekdayOf(day));
 

@@ -18,6 +18,7 @@ const text = (max, extra = {}) => ({ type: String, trim: true, default: '', maxl
 //   unit     number | percent        better   high: more is better | low: less is better
 //   target   null until somebody sets it: a KPI without a target is shown, never scored
 //   scored   false: only shown (a counter, like Red Flags), even when it has a target
+//   allow    a "done in time" KPI only: the time allowed after the work came, as a place in rules.ALLOW (0 = the same day)
 const kpiSchema = new Schema({
   id: { type: String, required: true },
   name: text(120, { required: true }),
@@ -30,6 +31,7 @@ const kpiSchema = new Schema({
   weight: { type: Number, default: 1, min: 0, max: 100 },
   scored: { type: Boolean, default: true },
   active: { type: Boolean, default: true },
+  allow: { type: Number, default: 0, min: 0, max: 3 },
 }, { _id: false });
 const kraSchema = new Schema({
   id: { type: String, required: true },
@@ -56,11 +58,12 @@ const scoreSchema = new Schema({
   countedAt: { type: Date, default: null }, // when the CRM's records were read
   // openDays: of the days counted (from the start day, in the month the counting started); fullOpenDays: of the whole month
   period: { from: String, to: String, openDays: Number, openDaysPassed: Number, fullOpenDays: Number },
-  // What the CRM counted, for every measure of the role (also the ones not on the card): [{ key, ok, num, den, value }]
+  // What the CRM counted, for every measure of the role (also the ones not on the card): [{ key, ok, num, den, value }].
+  // A "done in time" measure also keeps `within`: the number done within each time of rules.ALLOW.
   reads: { type: [Schema.Types.Mixed], default: [] },
   unavailable: { type: [String], default: [] },
   // The same count for every day of the period, and that day's score:
-  //   [{ day, open, reads: [{ k, n, d } | { k, v }], score, scoredKpis }]
+  //   [{ day, open, reads: [{ k, n, d, w? } | { k, v }], score, scoredKpis }]      (w: `within` of that day)
   // `reads` holds only what is not empty (a share with something due, a count above 0); a day adds up to the month.
   days: { type: [Schema.Types.Mixed], default: [] },
   shape: { type: Number, default: 1 }, // service.SHAPE: how it is kept now; an older one is counted again

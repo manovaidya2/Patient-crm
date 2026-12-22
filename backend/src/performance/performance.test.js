@@ -332,3 +332,85 @@ test('the logins of every business system reach the Performance API, and nothing
   assert.equal(apiOpenToRole(HR_ROLES.STAFF, '/api/daily/team'), false);
   assert.equal(apiOpenToRole(HR_ROLES.STAFF, '/api/performance-old'), false);
 });
+
+// ---- Done in time, and what is scored on the first card (asked 2026-12-22) ----
+test('"done in time": working days from the day the work came, held against the time the card allows', () => {
+  // January 2027: the 6th is a Wednesday (closed). Times are in India: 06:00 UTC = 11:30.
+  const rec = (came, at) => ({ came: `${came}T06:00:00.000Z`, at: `${at}T06:00:00.000Z` });
+  const facts = { weeklyOff: [3], lines: { 'it.payVerified': [
+    rec('2027-01-04', '2027-01-04'), // the same day
+    rec('2027-01-04', '2027-01-05'), // the next working day
+    rec('2027-01-05', '2027-01-07'), // the 6th is closed: still the next working day
+    rec('2027-01-06', '2027-01-07'), // came on a closed day: counts from the 7th, so the same day
+    rec('2027-01-04', '2027-01-09'), // the 5th, 7th, 8th, 9th: 4 working days
+    rec('2026-12-20', '2027-01-04'), // came before the counting started: not judged
+    { at: '2027-01-04T06:00:00.000Z' }, // the CRM does not know when it came: not judged
+  ] } };
+  const read = BY_KEY.get('it.payVerifiedInTime').read(facts);
+  assert.deepEqual(read, { num: 2, den: 5, within: [2, 4, 4, 4] });
+  assert.deepEqual(BY_KEY.get('it.payVerified').read(facts), { value: 7 }, 'the count keeps all the work done');
+  assert.equal(BY_KEY.get('it.payVerifiedInTime').read({ lines: {} }), null, 'the line was not read');
+  // A record without `came` but with a planned day counts from that day (a post-counselling record of a visit).
+  assert.deepEqual(BY_KEY.get('pc.recordsInTime').read({ lines: { 'pc.records': [{ at: '2027-01-05T06:00:00.000Z', due: '2027-01-04' }] } }), { num: 0, den: 1, within: [0, 1, 1, 1] });
+  // Only what the KPI is about: courier orders (pickups wait for the patient), and the accept step of a medicine order.
+  assert.equal(BY_KEY.get('it.dispatchedInTime').read({ lines: { 'it.dispatched': [{ ...rec('2027-01-04', '2027-01-04'), tag: 'courier' }, { ...rec('2027-01-04', '2027-01-09'), tag: 'pickup' }] } }).den, 1);
+  assert.equal(BY_KEY.get('md.acceptedInTime').read({ lines: { 'md.steps': [{ ...rec('2027-01-04', '2027-01-04'), tag: 'Accept Order' }, { ...rec('2027-01-04', '2027-01-09'), tag: 'Preparation' }] } }).den, 1);
+
+  // The card's "Time allowed" picks which of them counts.
+  const row = (allow) => buildScore({ kras: [{ id: 'a', name: 'A', weight: 1, kpis: [kpi({ measure: 'it.payVerifiedInTime', unit: 'percent', target: 80, ...(allow === undefined ? {} : { allow }) })] }], reads: reads({ 'it.payVerifiedInTime': read }) }).kras[0].kpis[0];
+  assert.deepEqual([row().num, row().den, row().value, row().allowText], [2, 5, 40, 'The same day'], 'the same day until somebody changes it');
+  assert.deepEqual([row(1).num, row(1).value, row(1).score, row(1).allowText], [4, 80, 100, 'By the next working day']);
+  assert.equal(row(9).allow, 3, 'a place that does not exist is the longest time');
+  assert.equal(row(1).timed, true);
+});
+
+test('a day and a period keep the "done in time" numbers of each time allowed', () => {
+  const kras = [{ id: 'a', name: 'A', weight: 1, kpis: [kpi({ id: 't', measure: 'it.payVerifiedInTime', unit: 'percent', target: 100, allow: 1 })] }];
+  const doc = (month, days) => ({ month, final: true, card: kras, period: { openDays: 26, fullOpenDays: 26, openDaysPassed: 26 }, reads: [{ key: 'it.payVerifiedInTime', ok: true, num: 0, den: 0, within: [0, 0, 0, 0] }], days });
+  const first = doc('2027-01', [{ day: '2027-01-04', open: true, reads: [{ k: 'it.payVerifiedInTime', n: 1, d: 4, w: [1, 3, 4, 4] }] }, { day: '2027-01-05', open: true, reads: [] }]);
+  const day = S.dayView(first, '2027-01-04').kras[0].kpis[0];
+  assert.deepEqual([day.num, day.den, day.value], [3, 4, 75], 'the day uses the time the card allows');
+  assert.equal(S.dayView(first, '2027-01-05').kras[0].kpis[0].state, 'no_work', 'a day without such work has no percent');
+  const second = doc('2027-02', [{ day: '2027-02-01', open: true, reads: [{ k: 'it.payVerifiedInTime', n: 2, d: 2, w: [2, 2, 2, 2] }] }]);
+  const span = S.rangeOf([first, second], kras, '2027-01-01', '2027-02-28').kras[0].kpis[0];
+  assert.deepEqual([span.num, span.den, span.value], [5, 6, 83.3], 'the days of both months added up, for the same time allowed');
+});
+
+test('a card keeps the time allowed of an "in time" KPI, and its log says when it changed', () => {
+  const library = libraryOf(ROLES.IN_TRANSIT);
+  const first = defaultCard(ROLES.IN_TRANSIT);
+  const timed = first.flatMap((k) => k.kpis).find((k) => k.measure === 'it.payVerifiedInTime');
+  assert.equal(timed.allow, 0);
+  const sent = JSON.parse(JSON.stringify(first));
+  sent.flatMap((k) => k.kpis).find((k) => k.measure === 'it.payVerifiedInTime').allow = 2;
+  sent.flatMap((k) => k.kpis).find((k) => k.measure === 'it.payVerified').allow = 2; // not an "in time" KPI: not kept
+  const saved = cleanCard(sent, library).kras;
+  const all = saved.flatMap((k) => k.kpis);
+  assert.equal(all.find((k) => k.measure === 'it.payVerifiedInTime').allow, 2);
+  assert.equal('allow' in all.find((k) => k.measure === 'it.payVerified'), false);
+  assert.deepEqual(cardChanges(first, saved), ['Time allowed for Payments verified in time: the same day → within 2 working days']);
+  for (const bad of [7, 1.5, 'soon', -1]) {
+    const wrong = JSON.parse(JSON.stringify(first));
+    wrong.flatMap((k) => k.kpis).find((k) => k.measure === 'it.payVerifiedInTime').allow = bad;
+    assert.match(cleanCard(wrong, library).error, /time allowed/, `allow ${bad}`);
+  }
+});
+
+test('the first cards: a number is scored only for follow-ups and tasks; other work is scored on time and completeness', () => {
+  const scoredCounts = (role) => defaultCard(role).flatMap((k) => k.kpis).filter((k) => k.scored && k.unit === 'number').map((k) => k.measure).sort();
+  assert.deepEqual(scoredCounts(ROLES.RECEPTIONIST), ['all.tasksCount']);
+  assert.deepEqual(scoredCounts(ROLES.POST_COUNSELOR), ['all.tasksCount', 'pc.followUps']);
+  assert.deepEqual(scoredCounts(ROLES.IN_TRANSIT), ['all.tasksCount']);
+  assert.deepEqual(scoredCounts(ROLES.MEDICINE_DEPARTMENT), ['all.tasksCount']);
+  assert.deepEqual(scoredCounts(ROLES.ASSISTANT_DOCTOR), ['all.tasksCount', 'pcc.fuCount']);
+  assert.deepEqual(scoredCounts(ROLES.MANAGER), ['all.tasksCount']);
+  // Every "in time" measure is a percent with a time allowed; every role that does CRM work has at least one.
+  for (const m of MEASURES.filter((x) => x.timed)) assert.equal(m.unit, 'percent', m.key);
+  for (const role of [ROLES.RECEPTIONIST, ROLES.POST_COUNSELOR, ROLES.IN_TRANSIT, ROLES.MEDICINE_DEPARTMENT, ROLES.ASSISTANT_DOCTOR]) assert.ok(measuresOf(role).some((m) => m.timed && !m.off), role);
+  // The counts of the tasks: given and self-added alike (both are tasks of the person that were due).
+  assert.deepEqual(BY_KEY.get('all.tasksCount').read({ lines: {}, tasks: { due: 5, done: 4, onTime: 3, checked: 2, firstPass: 2 } }), { value: 4 });
+  assert.deepEqual(BY_KEY.get('pcc.fuCount').read({ lines: {}, sessions: { all: { due: 9, done: 7 }, FU: { due: 4, done: 3 } } }), { value: 3 });
+  assert.equal(BY_KEY.get('pcc.fuCount').read({ lines: {} }), null);
+  // The record the measures get keeps when the work came.
+  assert.equal(slim({ at: '2027-01-04T06:00:00.000Z', came: '2027-01-03T06:00:00.000Z' }).came, '2027-01-03T06:00:00.000Z');
+});

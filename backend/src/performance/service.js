@@ -18,7 +18,7 @@ const { buildScore, addMonths } = require('./rules');
 const { START_DAY, START_MONTH, hasStarted } = require('./start');
 
 const FRESH_MS = 30 * 60000; // a running month's count is taken again when it is older than this
-const SHAPE = 3; // how a scorecard is kept (models.js); an older one is counted again
+const SHAPE = 4; // how a scorecard is kept (models.js); an older one is counted again
 const monthOf = (now = new Date()) => dayOf(now).slice(0, 7);
 const hasCard = (role) => CARD_ROLES.includes(role);
 
@@ -41,7 +41,7 @@ const readOf = (measure, facts) => { try { return measure.read(facts); } catch (
 const readsOf = (role, facts) => measuresOf(role).map((m) => {
   const read = readOf(m, facts);
   if (!read) return { key: m.key, ok: false };
-  return m.unit === 'percent' ? { key: m.key, ok: true, num: read.num, den: read.den } : { key: m.key, ok: true, value: read.value };
+  return m.unit === 'percent' ? { key: m.key, ok: true, num: read.num, den: read.den, ...(read.within ? { within: read.within } : {}) } : { key: m.key, ok: true, value: read.value };
 });
 // The same for one day, kept small: only a share with something due and a count above 0.
 const dayReadsOf = (role, facts) => {
@@ -49,7 +49,7 @@ const dayReadsOf = (role, facts) => {
   for (const m of measuresOf(role)) {
     const read = readOf(m, facts);
     if (!read) continue;
-    if (m.unit === 'percent') { if (read.den > 0) out.push({ k: m.key, n: read.num, d: read.den }); } else if (read.value > 0) out.push({ k: m.key, v: read.value });
+    if (m.unit === 'percent') { if (read.den > 0) out.push({ k: m.key, n: read.num, d: read.den, ...(read.within ? { w: read.within } : {}) }); } else if (read.value > 0) out.push({ k: m.key, v: read.value });
   }
   return out;
 };
@@ -65,7 +65,7 @@ const scored = (doc, kras, manual) => buildScore({ kras, reads: new Map((doc.rea
 // count and "nothing due" for a share; what the month could not read is not available on any day.
 const readsOfDay = (doc, entry) => {
   const map = new Map((doc.reads || []).map((r) => [r.key, !r.ok ? { key: r.key, ok: false } : r.value !== undefined ? { key: r.key, ok: true, value: 0 } : { key: r.key, ok: true, num: 0, den: 0 }]));
-  for (const r of entry.reads || []) map.set(r.k, r.v !== undefined ? { key: r.k, ok: true, value: r.v } : { key: r.k, ok: true, num: r.n, den: r.d });
+  for (const r of entry.reads || []) map.set(r.k, r.v !== undefined ? { key: r.k, ok: true, value: r.v } : { key: r.k, ok: true, num: r.n, den: r.d, ...(r.w ? { within: r.w } : {}) });
   return map;
 };
 const scoreDay = (doc, kras, entry) => buildScore({ kras, reads: readsOfDay(doc, entry), day: { openDays: fullDays(doc), open: entry.open !== false } });
@@ -100,6 +100,7 @@ const dailyOf = (doc) => {
 const monthsBetween = (from, to) => { const out = []; for (let m = from.slice(0, 7); m <= to.slice(0, 7); m = addMonths(m, 1)) out.push(m); return out; };
 // What a period needs of a kept scorecard: its days, and the targets it was scored with.
 const RANGE_FIELDS = { user: 1, role: 1, month: 1, final: 1, shape: 1, countedAt: 1, 'period.openDays': 1, 'period.fullOpenDays': 1, reads: 1, unavailable: 1, days: 1, 'card.kpis.id': 1, 'card.kpis.unit': 1, 'card.kpis.target': 1 };
+// The time a "done in time" KPI allows comes from the card of today (as its percent target does), also for past months.
 // The kept scorecards of the months of a period, added up over the days from `from` to `to` and scored with `kras`
 // (the role's card of today: its KRAs, KPIs, weights and percent targets). A count is held against each month's own
 // target × the open days of the period in that month ÷ the open days of that month.
@@ -114,7 +115,7 @@ const rangeOf = (docs, kras, from, to) => {
     openDays += openIn; days += inside.length;
     for (const d of inside) for (const r of d.reads || []) {
       const sum = sums.get(r.k) || { n: 0, d: 0, v: 0 };
-      if (r.v !== undefined) sum.v += r.v; else { sum.n += r.n; sum.d += r.d; }
+      if (r.v !== undefined) sum.v += r.v; else { sum.n += r.n; sum.d += r.d; if (r.w) sum.w = r.w.map((x, i) => x + (sum.w?.[i] || 0)); }
       sums.set(r.k, sum);
     }
     const share = fullDays(doc) > 0 ? openIn / fullDays(doc) : 0;
@@ -122,7 +123,7 @@ const rangeOf = (docs, kras, from, to) => {
   }
   const reads = new Map([...kinds].map(([key, kind]) => {
     const sum = sums.get(key) || { n: 0, d: 0, v: 0 };
-    return [key, !kind ? { key, ok: false } : kind === 'number' ? { key, ok: true, value: sum.v } : { key, ok: true, num: sum.n, den: sum.d }];
+    return [key, !kind ? { key, ok: false } : kind === 'number' ? { key, ok: true, value: sum.v } : { key, ok: true, num: sum.n, den: sum.d, ...(sum.w ? { within: sum.w } : {}) }];
   }));
   const result = buildScore({ kras, reads, range: { targets } });
   return { from, to, days, openDays, score: result.score, scoredKpis: result.scoredKpis, totalKpis: result.totalKpis, kras: result.kras, unavailable: [...unavailable] };

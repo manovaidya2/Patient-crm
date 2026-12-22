@@ -22,6 +22,15 @@ const addMonths = (month, n) => { const [y, m] = month.split('-').map(Number); c
 // The days of a month the clinic is open (not a weekly closed day), all of them or up to a day.
 const openDays = (month, weeklyOff = [], upTo = '') => daysOfMonth(month).filter((day) => !weeklyOff.includes(weekdayOf(day)) && (!upTo || day <= upTo)).length;
 
+// "Done in time": the time that can be allowed after work came to a person, in working days (days the clinic is
+// open). A KPI of the card keeps the place in this list (`allow`); the first one is used until somebody changes it.
+const ALLOW = [
+  { days: 0, label: 'The same day' },
+  { days: 1, label: 'By the next working day' },
+  { days: 2, label: 'Within 2 working days' },
+  { days: 3, label: 'Within 3 working days' },
+];
+
 const round1 = (n) => Math.round(n * 10) / 10;
 const percentOf = (num, den) => (den > 0 ? round1((num / den) * 100) : null);
 const newId = () => crypto.randomBytes(5).toString('hex');
@@ -66,6 +75,8 @@ const weighted = (rows) => {
 //            A percent keeps its target. A count is held against `targets` (each month's target × the open days of
 //            the period in that month ÷ the open days of that month). A by-hand KPI is judged by month, not here.
 //   span     'day' | 'range' on such a row (not set on the row of a month).
+//   allow    a "done in time" KPI: the time allowed, as a place in the read's `within` (0 = the same day). The row
+//            counts the work done within that time; `timed` marks such a row for the screen.
 const dayTarget = (n) => (n >= 1 ? round1(n) : Math.round(n * 100) / 100);
 const kpiRow = (kpi, { reads, manual, share = 1, running = false, day = null, range = null }) => {
   const row = { id: kpi.id, name: kpi.name, how: kpi.how || '', source: kpi.source, measure: kpi.measure || '', unit: kpi.unit, better: kpi.better, weight: kpi.weight, scored: kpi.scored !== false, target: kpi.target ?? null, targetSoFar: null, value: null, num: null, den: null, state: 'ok', score: null, percent: null, note: '' };
@@ -80,7 +91,9 @@ const kpiRow = (kpi, { reads, manual, share = 1, running = false, day = null, ra
     const read = reads.get(kpi.measure);
     if (!read || !read.ok) row.state = 'unavailable';
     else if (kpi.unit === 'percent') {
-      row.num = read.num; row.den = read.den; row.value = percentOf(read.num, read.den);
+      const within = Array.isArray(read.within) ? read.within : null;
+      if (within) { row.timed = true; row.allow = Math.min(Math.max(0, Math.round(Number(kpi.allow) || 0)), within.length - 1, ALLOW.length - 1); row.allowText = ALLOW[row.allow].label; }
+      row.num = within ? within[row.allow] : read.num; row.den = read.den; row.value = percentOf(row.num, read.den);
       if (row.value === null) row.state = 'no_work';
     } else row.value = read.value;
   }
@@ -124,7 +137,7 @@ const buildScore = ({ kras = [], reads = new Map(), manual = new Map(), share = 
 const LIMITS = { kras: 15, kpis: 20 };
 const numberIn = (value, min, max) => { if (value === '' || value === null || typeof value === 'boolean') return null; const n = Number(value); return Number.isFinite(n) && n >= min && n <= max ? n : null; };
 const clean = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
-// measures: Map key -> { unit, better, label, how } of the role. Returns { kras } or { error }.
+// measures: Map key -> { unit, better, label, how, timed } of the role. Returns { kras } or { error }.
 const cleanCard = (input, measures) => {
   if (!Array.isArray(input)) return { error: 'The card could not be read. Reload the page and try again.' };
   if (input.length > LIMITS.kras) return { error: `A role can have up to ${LIMITS.kras} KRAs.` };
@@ -152,9 +165,11 @@ const cleanCard = (input, measures) => {
       if (!blank && target === null) return { error: unit === 'percent' ? `The target of "${kpiName}" must be from 0 to 100 (it is a percent).` : `The target of "${kpiName}" must be a number, 0 or more.` };
       const kpiWeight = numberIn(raw.weight ?? 1, 0, 100);
       if (kpiWeight === null) return { error: `The weight of "${kpiName}" must be a number from 0 to 100.` };
+      const allow = measure?.timed ? numberIn(raw.allow ?? 0, 0, ALLOW.length - 1) : null;
+      if (measure?.timed && (allow === null || !Number.isInteger(allow))) return { error: `Choose the time allowed for "${kpiName}".` };
       kpis.push({
         id: idOf(raw.id), name: kpiName, how: measure ? measure.how : clean(raw.how, 300), source, measure: measure ? measure.key : '', unit,
-        better: measure ? measure.better : raw.better === 'low' ? 'low' : 'high', target, weight: kpiWeight, scored: raw.scored !== false, active: raw.active !== false,
+        better: measure ? measure.better : raw.better === 'low' ? 'low' : 'high', target, weight: kpiWeight, scored: raw.scored !== false, active: raw.active !== false, ...(measure?.timed ? { allow } : {}),
       });
     }
     kras.push({ id: idOf(rawKra.id), name, weight, kpis });
@@ -165,6 +180,7 @@ const cleanCard = (input, measures) => {
 // What changed between two cards, in words (for the card's log).
 const cardChanges = (before = [], after = []) => {
   const lines = [];
+  const allowed = (k) => (ALLOW[k.allow || 0]?.label || '').toLowerCase();
   const flat = (kras) => new Map(kras.flatMap((kra) => kra.kpis.map((k) => [k.id, { ...k, kra: kra.name }])));
   const old = flat(before); const now = flat(after);
   const oldKras = new Map(before.map((k) => [k.id, k])); const newKras = new Map(after.map((k) => [k.id, k]));
@@ -181,6 +197,7 @@ const cardChanges = (before = [], after = []) => {
     if (was.name !== k.name) lines.push(`KPI renamed: ${was.name} → ${k.name}`);
     if ((was.target ?? null) !== (k.target ?? null)) lines.push(`Target of ${k.name}: ${show(was.target)} → ${show(k.target)}`);
     if (was.weight !== k.weight) lines.push(`Weight of ${k.name}: ${was.weight} → ${k.weight}`);
+    if ((was.allow || 0) !== (k.allow || 0)) lines.push(`Time allowed for ${k.name}: ${allowed(was)} → ${allowed(k)}`);
     if ((was.scored !== false) !== (k.scored !== false)) lines.push(`${k.name}: ${k.scored !== false ? 'now scored' : 'now only shown'}`);
     if ((was.active !== false) !== (k.active !== false)) lines.push(`${k.name}: switched ${k.active !== false ? 'on' : 'off'}`);
     if (was.kra !== k.kra && before.some((kra) => kra.name === was.kra) && after.some((kra) => kra.name === was.kra)) lines.push(`${k.name}: moved to ${k.kra}`);
@@ -189,4 +206,4 @@ const cardChanges = (before = [], after = []) => {
   return lines;
 };
 
-module.exports = { isMonth, daysOfMonth, addMonths, openDays, round1, percentOf, newId, scoreOf, achievedOf, weighted, kpiRow, buildScore, cleanCard, cardChanges, LIMITS };
+module.exports = { isMonth, daysOfMonth, addMonths, openDays, round1, percentOf, newId, scoreOf, achievedOf, weighted, kpiRow, buildScore, cleanCard, cardChanges, LIMITS, ALLOW };

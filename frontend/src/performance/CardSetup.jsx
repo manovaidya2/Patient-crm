@@ -16,8 +16,9 @@ const newId = () => { seq += 1; return `n${Date.now().toString(36)}${seq}`; };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const numberOrBlank = (value) => (value === '' || value === null || value === undefined ? null : Number(value));
 
-// One KPI of a KRA: its name, target, weight, whether it is scored, and on / off / remove.
-function KpiRow({ kpi, canEdit, onChange, onRemove }) {
+// One KPI of a KRA: its name, target, weight, whether it is scored, and on / off / remove. A "done in time" KPI
+// (`allow`: the times that can be allowed) also has the time allowed after the work came.
+function KpiRow({ kpi, canEdit, allow, onChange, onRemove }) {
   const off = kpi.active === false;
   const unit = kpi.unit === 'percent' ? '%' : '';
   const id = `kpi-${kpi.id}`;
@@ -30,6 +31,12 @@ function KpiRow({ kpi, canEdit, onChange, onRemove }) {
           {kpi.source === 'manual'
             ? <input aria-label={`How ${kpi.name} is measured`} disabled={!canEdit} maxLength={300} value={kpi.how || ''} onChange={(e) => onChange({ how: e.target.value })} placeholder="How it is measured (optional)" className={`${small} mt-1.5 text-[12px]`} />
             : <p className="mt-1 text-[11.5px] text-charcoal/55">{kpi.how}</p>}
+          {allow && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-2">
+              <label className="text-[12px] font-semibold text-charcoal/70" htmlFor={`${id}-allow`}>Time allowed</label>
+              <select id={`${id}-allow`} disabled={!canEdit} value={kpi.allow ?? 0} onChange={(e) => onChange({ allow: Number(e.target.value) })} className={`${field} w-56 text-[12.5px]`}>{allow.map((label, index) => <option key={label} value={index}>{label}</option>)}</select>
+            </div>
+          )}
         </div>
         <div>
           <label className={fieldLabel} htmlFor={`${id}-target`}>{kpi.better === 'low' ? 'Target: at most' : 'Target'}{unit ? ` (${unit})` : ' (a month)'}</label>
@@ -64,7 +71,7 @@ function AddKpi({ free, onAdd }) {
   const close = () => { setOpen(false); setMeasure(''); setForm({ name: '', unit: 'number', better: 'high', how: '' }); };
   const add = (e) => {
     e.preventDefault();
-    if (kind === 'auto') { if (!picked) return; onAdd({ id: newId(), name: picked.label, how: picked.how, source: 'auto', measure: picked.key, unit: picked.unit, better: picked.better, target: null, weight: 1, scored: picked.scored, active: true }); }
+    if (kind === 'auto') { if (!picked) return; onAdd({ id: newId(), name: picked.label, how: picked.how, source: 'auto', measure: picked.key, unit: picked.unit, better: picked.better, target: null, weight: 1, scored: picked.scored, active: true, ...(picked.timed ? { allow: 0 } : {}) }); }
     else onAdd({ id: newId(), name: form.name.trim(), how: form.how.trim(), source: 'manual', measure: '', unit: form.unit, better: form.better, target: null, weight: 1, scored: true, active: true });
     close();
   };
@@ -120,6 +127,7 @@ export default function CardSetup({ showToast }) {
   const patchKpi = (kraId, kpiId, patch) => setKras((list) => list.map((k) => (k.id === kraId ? { ...k, kpis: k.kpis.map((x) => (x.id === kpiId ? { ...x, ...patch } : x)) } : k)));
   const used = new Set(kras.flatMap((k) => k.kpis).filter((k) => k.source === 'auto').map((k) => k.measure));
   const free = card.library.filter((m) => !used.has(m.key));
+  const timed = new Set(card.library.filter((m) => m.timed).map((m) => m.key));
   const discard = () => setDrafts((old) => { const { [card.role]: gone, ...rest } = old; return rest; });
 
   const save = async () => {
@@ -147,7 +155,7 @@ export default function CardSetup({ showToast }) {
 
       <p className={noteBox}>
         {canEdit ? 'Change anything here and press “Save card”. ' : data.canEdit ? 'This is the card of your own role, so you can read it but not change it. The Admin changes it. ' : 'You can read the cards. The Admin, the Manager and HR change them. '}
-        A KPI is scored only after it has a target: {withTarget} of {targets.length} scored KPIs of this card have one. A change is used for this month and the months after it; months that are over stay as they were.
+        A KPI is scored only after it has a target: {withTarget} of {targets.length} scored KPIs of this card have one. An “in time” KPI counts work done within its “Time allowed” after the work came; a working day is a day the clinic is open. A change is used for this month and the months after it; months that are over stay as they were.
       </p>
 
       {kras.length === 0 && <p className="rounded-xl border border-[#E8DFCB] bg-white px-4 py-6 text-center text-[13px] text-charcoal/60">This role has no KRAs yet.{canEdit ? ' Add the first one below.' : ''}</p>}
@@ -161,7 +169,7 @@ export default function CardSetup({ showToast }) {
           </div>
           {kra.kpis.length === 0
             ? <p className="mt-3 rounded-lg bg-[#FBF7ED] px-3 py-2.5 text-[12.5px] text-charcoal/70">No KPI under this KRA yet.</p>
-            : <ul className="mt-3">{kra.kpis.map((kpi) => <KpiRow key={kpi.id} kpi={kpi} canEdit={canEdit} onChange={(patch) => patchKpi(kra.id, kpi.id, patch)} onRemove={() => patchKra(kra.id, { kpis: kra.kpis.filter((x) => x.id !== kpi.id) })} />)}</ul>}
+            : <ul className="mt-3">{kra.kpis.map((kpi) => <KpiRow key={kpi.id} kpi={kpi} canEdit={canEdit} allow={kpi.source === 'auto' && timed.has(kpi.measure) ? data.allow || null : null} onChange={(patch) => patchKpi(kra.id, kpi.id, patch)} onRemove={() => patchKra(kra.id, { kpis: kra.kpis.filter((x) => x.id !== kpi.id) })} />)}</ul>}
           {canEdit && <AddKpi free={free} onAdd={(kpi) => patchKra(kra.id, { kpis: [...kra.kpis, kpi] })} />}
         </Section>
       ))}
