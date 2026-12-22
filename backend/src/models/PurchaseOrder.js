@@ -35,6 +35,18 @@ const revertSchema = new mongoose.Schema(
   { _id: false }
 );
 
+// A change the Admin made to the PO at any step (utils/poAdminEdit.js): who, when, why, and each field before and after.
+const adminEditSchema = new mongoose.Schema(
+  {
+    at: { type: Date, default: Date.now },
+    byName: { type: String, trim: true, default: '' },
+    byRole: { type: String, trim: true, default: '' },
+    reason: { type: String, trim: true, default: '', maxlength: 500 },
+    changes: { type: [new mongoose.Schema({ field: String, label: String, from: String, to: String }, { _id: false })], default: [] },
+  },
+  { _id: false }
+);
+
 const purchaseOrderSchema = new mongoose.Schema(
   {
     poNumber: { type: String, required: true, trim: true },
@@ -98,6 +110,7 @@ const purchaseOrderSchema = new mongoose.Schema(
     createdByRole: { type: String, trim: true, default: '' },
     events: { type: [eventSchema], default: [] },
     reverts: { type: [revertSchema], default: [] },
+    adminEdits: { type: [adminEditSchema], default: [] },
   },
   { timestamps: true }
 );

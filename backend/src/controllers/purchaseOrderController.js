@@ -56,6 +56,8 @@ const { patientDocuments } = require('../utils/patientDocuments');
 const { emitMedicineJobChanged } = require('../realtime/salesSheetSocket');
 const { cleanCaseCategory, patientCaseCategory } = require('../utils/caseCategory');
 const { assertExceptionApproved } = require('../utils/paymentException');
+const adminEdit = require('../utils/poAdminEdit');
+const { accountRole } = require('../constants/platform');
 const event = (po, user, action, details = '') => po.events.push({ at: new Date(), action, details, byName: user.name, byRole: user.role });
 const logActivity = (patient, user, action, details = '') => patient.activityLog.push({ action, details, actorName: user.name, actorRole: user.role });
 
@@ -451,6 +453,31 @@ const updatePurchaseOrder = asyncHandler(async (req, res) => {
   event(po, req.user, resubmitted ? 'Corrected and sent for verification again' : 'PO edited before verification', [changes.join(' | '), resubmitted && po.rejectReason ? `answering: ${po.rejectReason}` : ''].filter(Boolean).join(' | '));
   await po.save();
   const patient = await Patient.findById(po.patient).populate('assignedDoctor', 'name').lean();
+  await respond(res, po, patient);
+});
+
+// @route PATCH /api/purchase-orders/:id/admin-edit   (multipart: paper[])   body: { amount, packageName, notes, reason }
+// The Admin (the Super Admin works as one) changes a PO at any step, also after it was verified and the medicine went
+// on. No step is undone; the change is kept on the PO with who, when and why (utils/poAdminEdit.js).
+const adminEditPurchaseOrder = asyncHandler(async (req, res) => {
+  if (req.user.role !== ROLES.ADMIN) fail('Only the Admin can change a purchase order at any step', 403);
+  const po = await loadPo(req.params.id);
+  adminEdit.assertEditable(po);
+  const body = req.body || {};
+  const reason = clean(body.reason, 500);
+  if (reason.length < 3) fail('Write why the purchase order is changed');
+  const changes = adminEdit.adminChanges(po, body, fileItems(filesOf(req, 'paper')));
+  if (!changes.length) fail('Nothing was changed');
+  const patient = await loadPatient(po.patient);
+  const stage = stageOf(patient, po.phase);
+  const also = adminEdit.applyAdminChanges(po, stage, changes);
+  patient.markModified('stages');
+  po.adminEdits.push(adminEdit.editRecord(changes, { byName: req.user.name, byRole: accountRole(req.user), reason }));
+  const details = [...adminEdit.changeLines(changes), ...also, `reason: ${reason}`].join(' | ');
+  event(po, req.user, 'PO changed by the Admin', details);
+  logActivity(patient, req.user, `Purchase order ${po.poNumber} changed by the Admin (Phase ${po.phase})`, details);
+  await patient.save();
+  await po.save();
   await respond(res, po, patient);
 });
 
@@ -865,6 +892,6 @@ const approvePaymentException = asyncHandler(async (req, res) => {
 module.exports = { listPaymentExceptions, approvePaymentException, readyNotDeliveredFrom, readyNotDelivered, listReadyNotDelivered,
   courierHandovers, listCourierHandovers,
   PO_VIEW_ROLES, PO_CREATE_ROLES, PO_VERIFY_ROLES,
-  loadPoViews, revertStep, deletePurchaseOrder, listPurchaseOrders, getPurchaseOrder, getPurchaseOrderForm, uploadPaperFiles, createPurchaseOrder, updatePurchaseOrder, addPurchaseOrderPayment,
+  loadPoViews, revertStep, deletePurchaseOrder, listPurchaseOrders, getPurchaseOrder, getPurchaseOrderForm, uploadPaperFiles, createPurchaseOrder, updatePurchaseOrder, adminEditPurchaseOrder, addPurchaseOrderPayment,
   verifyDetails, verifyPayment, rejectPurchaseOrder, requestMedicine, updateMedicineRequest, activatePhase, updatePlan,
 };

@@ -508,6 +508,53 @@ function PlanEditModal({ po, onClose, onDone }) {
   );
 }
 
+// The Admin (the Super Admin works as one) changes a PO at any step, also after it was verified. No step is undone;
+// the change is kept on the PO with who, when and why.
+function AdminEditModal({ po, onClose, onDone }) {
+  const [values, setValues] = useState({ amount: String(po.amount || ''), packageName: po.packageName || '', notes: po.notes || '', reason: '' });
+  const [files, setFiles] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const set = (key, value) => setValues((v) => ({ ...v, [key]: value }));
+  const value = Number(String(values.amount).replace(/,/g, ''));
+  const valueChanged = values.amount.trim() !== '' && Number.isFinite(value) && value !== Number(po.amount || 0);
+  const paid = Number(po.poPayment?.amountPaid || 0); const carried = Number(po.carriedForward?.amount || 0);
+  const submit = async (event) => {
+    event.preventDefault(); setBusy(true); setError('');
+    try {
+      const body = new FormData();
+      Object.entries(values).forEach(([key, v]) => body.append(key, v));
+      files.forEach((f) => body.append('paper', f));
+      const { data } = await api.patch(`/purchase-orders/${po.id}/admin-edit`, body);
+      onDone(data.purchaseOrder, 'Purchase order changed. The change is kept in its history.');
+      onClose();
+    } catch (err) { setError(err.response?.data?.message || 'Could not save the change. Try again.'); } finally { setBusy(false); }
+  };
+  return (
+    <Modal open onClose={() => !busy && onClose()} title={`Edit PO · ${po.poNumber}`} className="max-w-lg">
+      <form onSubmit={submit} className="space-y-3">
+        <p className="text-sm text-charcoal/65">Only the Admin can do this, at any step. The steps already done stay done: nothing is sent for checking again. Who changed it, when and why is kept on the PO.</p>
+        <ErrorText>{error}</ErrorText>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <FieldLabel label="PO value (Rs)"><input className={poInput} inputMode="decimal" value={values.amount} onChange={(e) => set('amount', e.target.value)} /></FieldLabel>
+          <FieldLabel label="Treatment / package"><input className={poInput} maxLength={200} value={values.packageName} onChange={(e) => set('packageName', e.target.value)} /></FieldLabel>
+          <FieldLabel label="Notes" className="sm:col-span-2"><input className={poInput} maxLength={2000} value={values.notes} onChange={(e) => set('notes', e.target.value)} /></FieldLabel>
+          <FieldLabel label="Add PO paper image" className="sm:col-span-2"><input className={`${poInput} text-xs`} type="file" multiple accept="image/*,application/pdf" onChange={(e) => setFiles([...e.target.files])} /></FieldLabel>
+        </div>
+        {valueChanged && value > 0 && (
+          <p className={`rounded-lg px-3 py-2 text-sm ${value < paid + carried ? 'bg-[#FFF1E6] text-[#C2410C]' : 'bg-[#FBF7ED] text-charcoal/75'}`}>
+            PO value {money(po.amount)} → <b>{money(value)}</b>. Paid on this PO: {money(paid)}{carried > 0 ? `, carried to ${po.carriedForward.poNumber}: ${money(carried)}` : ''}. Balance after the change: <b>{money(Math.max(value - carried - paid, 0))}</b>.
+            {value < paid + carried && ' More than the new value is already paid. No payment is changed here: a refund is made on the payment itself, in Patient Details.'}
+          </p>
+        )}
+        <FieldLabel label="Why is it changed?" required><input className={poInput} required minLength={3} maxLength={500} value={values.reason} onChange={(e) => set('reason', e.target.value)} placeholder="For example: discount agreed with the parent" /></FieldLabel>
+        <p className="text-xs text-charcoal/55">The ready date, the supply and the age group are changed with “Change plan”. A payment is corrected on the payment itself.</p>
+        <div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? 'Saving...' : 'Save changes'}</Button></div>
+      </form>
+    </Modal>
+  );
+}
+
 function EditRejectedForm({ po, onDone }) {
   const { user } = useAuth();
   // The supply is the Post Counselor's decision: they and the admin change it; In Transit cannot.
@@ -749,6 +796,7 @@ export function PurchaseOrderView({ poId, showPatientLink = true }) {
   const [payOpen, setPayOpen] = useState(false);
   const [balancePoOpen, setBalancePoOpen] = useState(false);
   const [planOpen, setPlanOpen] = useState(false);
+  const [adminEditOpen, setAdminEditOpen] = useState(false);
   // Admin undo of a timeline step (and every later one), with a reason.
   const [revert, setRevert] = useState(null);
   const [revertReason, setRevertReason] = useState('');
@@ -957,19 +1005,32 @@ export function PurchaseOrderView({ poId, showPatientLink = true }) {
             <Row label="Address" value={po.address} />
             <Row label="Patient approval" value={po.approvalStatus === 'approved' ? 'Approved' : 'Pending'} />
           </Section>}
-          {show('po') && <Section title="Purchase order" icon={FileText} action={roleAllowed([ROLES.ADMIN, ROLES.POST_COUNSELOR], role) && po.status !== 'cancelled' && (!po.medicine || ['requested', 'cancelled'].includes(po.medicine.status)) && <button type="button" className={smallLink} onClick={() => setPlanOpen(true)}><Pencil size={13} />Change plan</button>}>
+          {show('po') && <Section title="Purchase order" icon={FileText} action={<span className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">{role === ROLES.ADMIN && !['cancelled', 'rejected'].includes(po.status) && <button type="button" className={smallLink} onClick={() => setAdminEditOpen(true)} title="The Admin can change the PO value, the treatment name, the notes and the PO paper at any step"><Pencil size={13} />Edit PO</button>}{roleAllowed([ROLES.ADMIN, ROLES.POST_COUNSELOR], role) && po.status !== 'cancelled' && (!po.medicine || ['requested', 'cancelled'].includes(po.medicine.status)) && <button type="button" className={smallLink} onClick={() => setPlanOpen(true)}><Pencil size={13} />Change plan</button>}</span>}>
             <div className="grid gap-x-6 sm:grid-cols-2">
               <Row label="PO number" value={po.poNumber} />
               <Row label="Phase" value={`Phase ${po.phase}`} />
               <Row label="Medicine supply" value={po.supplyLabel || 'Not selected yet'} />
               <Row label="Age group" value={ageBandLabel(po.ageBand)} />
               <Row label="PO value" value={money(po.amount)} />
+              <Row label="Treatment / package" value={po.packageName} />
               <Row label="Ready expected" value={po.medicineReadyDate ? <span className="inline-flex flex-wrap items-center gap-1.5">{day(po.medicineReadyDate)}{po.fixedPlan?.readyDate && <span className="text-[11px] text-charcoal/55">(fixed by post counselling)</span>}</span> : ''} />
 
               <Row label="Created" value={`${poDateTime(po.createdAt)}${po.createdByName ? ` by ${po.createdByName}` : ''}`} />
               <Row label="Details verified" value={po.detailsVerifiedAt ? `${poDateTime(po.detailsVerifiedAt)} by ${po.detailsVerifiedByName}` : ''} />
               <Row label="Payment verified" value={po.paymentVerifiedAt ? `${poDateTime(po.paymentVerifiedAt)} by ${po.paymentVerifiedByName}` : ''} />
             </div>
+            {po.notes && <Row label="Notes" value={po.notes} />}
+            {(po.adminEdits || []).length > 0 && (
+              <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-amber-900">Changed by the Admin</p>
+                <ul className="mt-1 space-y-1.5">{po.adminEdits.map((e) => (
+                  <li key={`${e.at}-${e.reason}`} className="text-xs text-charcoal/80">
+                    <b className="text-charcoal">{e.changes.map((c) => `${c.label}: ${c.from} → ${c.to}`).join(' · ')}</b>
+                    <span className="block text-charcoal/60">{e.reason} · {e.byName}{e.byRole === 'superadmin' ? ' (Super Admin)' : ''}, {poDateTime(e.at)}</span>
+                  </li>
+                ))}</ul>
+              </div>
+            )}
             {po.delay && <div className="mt-3"><p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-charcoal/45">Delays</p><DelayTable delay={po.delay} /></div>}
             <CompactAttachments files={po.paperImages} label="PO paper" className="mt-2" />
             <div className="mt-4 border-t border-cardline pt-3"><p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-charcoal/45">PO paper as filled</p><PaperDetails po={po} /></div>
@@ -1060,6 +1121,7 @@ export function PurchaseOrderView({ poId, showPatientLink = true }) {
         </div>
       </div>
       {planOpen && <PlanEditModal po={po} onClose={() => setPlanOpen(false)} onDone={done} />}
+      {adminEditOpen && <AdminEditModal po={po} onClose={() => setAdminEditOpen(false)} onDone={done} />}
       {balancePoOpen && <CreatePurchaseOrderModal open patient={{ id: po.patientId, patientName: po.patientName, currentStage: po.phase, isActive: true }} fromPoId={po.id} onClose={() => setBalancePoOpen(false)} onCreated={(created) => { setBalancePoOpen(false); navigate(`/admin/purchase-orders/${created.id}`); }} />}
       {payOpen && <AddPaymentModal po={po} open={payOpen} onClose={() => setPayOpen(false)} onDone={done} />}
       <Modal open={deleteOpen} onClose={() => !deleting && setDeleteOpen(false)} title={`Delete ${po.poNumber}`} className="max-w-lg">

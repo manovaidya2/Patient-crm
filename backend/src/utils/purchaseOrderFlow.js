@@ -478,7 +478,7 @@ function buildPoView(poDoc, patientDoc, { includeEvents = false, includeHandover
     step: current_ ? { key: current_.key, label: current_.label, waitText: current_.waitText || '', state: current_.state } : { key: 'started', label: 'Start treatment', state: 'done' },
     progress: Math.round((steps.filter((s) => s.state === 'done').length / steps.length) * 100),
     ...(includeHandover && !includeEvents ? { handover: transitOwner ? handoverRecord({ t, stage, courier, patient, poPayments }) : null } : {}),
-    ...(includeEvents ? { events: [...(po.events || [])].reverse().map((e) => ({ ...plain(e), at: iso(e.at) })), paper: paperView(po.paperValues), handover: transitOwner ? handoverRecord({ t, stage, courier, patient, poPayments }) : null, medicineJob: job ? require('./medicineJobFlow').jobSummary(job) : null } : {}),
+    ...(includeEvents ? { adminEdits: [...(po.adminEdits || [])].reverse().map((e) => ({ at: iso(e.at), byName: e.byName || '', byRole: e.byRole || '', reason: e.reason || '', changes: (e.changes || []).map((c) => ({ field: c.field || '', label: c.label || '', from: c.from || '', to: c.to || '' })) })), events: [...(po.events || [])].reverse().map((e) => ({ ...plain(e), at: iso(e.at) })), paper: paperView(po.paperValues), handover: transitOwner ? handoverRecord({ t, stage, courier, patient, poPayments }) : null, medicineJob: job ? require('./medicineJobFlow').jobSummary(job) : null } : {}),
   };
 }
 
