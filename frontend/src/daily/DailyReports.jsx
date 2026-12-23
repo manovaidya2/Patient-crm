@@ -191,6 +191,8 @@ function PersonDay({ personId, day, setDay, user, onBack, onChanged, showToast }
   const current = view || (eod ? 'eod' : 'live');
   const slot = data?.slots.find((s) => s.key === current && s.report);
   const slotId = slot?.report.id || '';
+  // The first report of the day shows the day's work: what there is to do, and how much of it is done.
+  const plan = Boolean(slot) && data.slots[0]?.key === slot.key;
   useEffect(() => {
     setSlotReport(null);
     if (!slotId) return undefined;
@@ -289,12 +291,12 @@ function PersonDay({ personId, day, setDay, user, onBack, onChanged, showToast }
           <>
             {current === 'eod' && <p className="text-[13px] text-charcoal/75">Sent {whenOf(eod.sentAt)}{eod.late ? <span className="font-semibold text-[#7C5B2E]">, {lateText(eod.lateByMinutes)}</span> : ''}.{data.eod.optional ? ' A report was not needed on this day.' : ''}</p>}
             {current === 'eod' && eod.remark && <p className={`${noteBox} whitespace-pre-wrap break-words`}>“{eod.remark}”</p>}
-            {slot && <p className={noteBox}><b>{slot.label}, {clockLabel(slot.time)}.</b> Sent by the system by itself{shown.takenAt ? `, ${whenOf(shown.takenAt)}` : ''}. It holds the work up to {timeOf(shown.asOf)}.</p>}
-            {current === 'live' && !eod && data.eod.optional && <p className="text-[13px] text-charcoal/75">{data.leave ? 'On leave on this day' : 'The clinic is closed on this day'}: a report is not needed, but it can be sent.</p>}
+            {slot && <p className={noteBox}><b>{slot.label}, {clockLabel(slot.time)}.</b> Sent by the system by itself{shown.takenAt ? `, ${whenOf(shown.takenAt)}` : ''}. It holds the work up to {timeOf(shown.asOf)}.{shown.sheet?.lateAt ? ` It was taken late (the system was not running at ${clockLabel(slot.time)}), so the work to do is counted as it stood at ${timeOf(shown.sheet.lateAt)}.` : ''}</p>}
+            {current === 'live' && !eod && data.eod.optional && <p className="text-[13px] text-charcoal/75">{data.leave ? 'On leave on this day' : data.ownOff ? 'Weekly off on this day' : 'The clinic is closed on this day'}: a report is not needed, but it can be sent.</p>}
             {current === 'live' && !eod && data.eod.state === 'not_sent' && <p className="text-[13px] font-semibold text-[#9F1D1D]">No end-of-day report was sent. It was due by {clockLabel(data.eod.time)}.</p>}
-            <DayNumbers content={shown} />
+            <DayNumbers content={shown} plan={plan} />
             <CountSheet sheet={shown.sheet} />
-            <DayParts key={current} title="Work done in the CRM" content={shown} live={current === 'live' && data.isToday} marks={shown.marks} role={role} check={check} />
+            <DayParts key={current} plan={plan} title={plan ? `Work done by ${timeOf(shown.asOf)}` : 'Work done in the CRM'} empty={plan ? 'Nothing was done in the CRM before this report.' : undefined} content={shown} live={current === 'live' && data.isToday} marks={shown.marks} role={role} check={check} />
             {shown.routine.length > 0 && <Checklist lines={shown.routine} marks={shown.marks} check={check} />}
           </>
         )}
@@ -394,7 +396,7 @@ export default function DailyReports() {
           {data && (
             <>
               <p className="text-[13px] font-semibold text-charcoal">{dayLabel(data.day)}</p>
-              {data.off && <p className={noteBox}>The clinic is closed on this day. A report is not needed, but anyone who worked can send one.</p>}
+              {data.off && <p className={noteBox}>The clinic is closed on this day. A report is not needed, but anyone who worked can send one.{data.working > 0 ? ` ${data.working} ${data.working === 1 ? 'person has' : 'people have'} their weekly off on another day, so they work and report today.` : ''}</p>}
               <StatRow min={140}>
                 <StatTile label={FILTERS.waiting} value={s.waiting} tone={s.waiting ? 'orange' : 'plain'} onClick={() => pick('waiting')} active={filter === 'waiting'} />
                 <StatTile label={FILTERS.verified} value={s.verified} tone={s.verified ? 'green' : 'plain'} onClick={() => pick('verified')} active={filter === 'verified'} />

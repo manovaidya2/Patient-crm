@@ -79,8 +79,8 @@ const tasksOf = async (user, p) => {
 
 // For each person: every day of the period with whether an end-of-day report was expected that day and the report that
 // was sent. reports: the end-of-day reports of the period; leaves: [{ user, day }]. A day whose report time has not
-// come is not expected yet.
-const reportEntries = ({ people, reports, leaves, p, settings, start, now }) => {
+// come is not expected yet. `isOff(day, person)`: the person's day off (the clinic's closed day, or their own weekly off).
+const reportEntries = ({ people, reports, leaves, p, settings, start, now, isOff = (day) => S.isOff(day, settings) }) => {
   const eod = new Map(reports.map((r) => [`${r.user}|${r.day}`, r]));
   const away = new Set(leaves.map((l) => `${l.user}|${l.day}`));
   const out = new Map();
@@ -88,7 +88,7 @@ const reportEntries = ({ people, reports, leaves, p, settings, start, now }) => 
     const id = String(person._id); const list = [];
     for (const day of p.days.filter((d) => d <= p.lastDay)) {
       const report = eod.get(`${id}|${day}`) || null;
-      const skipped = S.isOff(day, settings) || away.has(`${id}|${day}`) || S.isBefore(day, person, start);
+      const skipped = isOff(day, person) || away.has(`${id}|${day}`) || S.isBefore(day, person, start);
       const expected = !skipped && !(!report && eodState({ report: null, day, settings, now, off: false }) === 'due');
       if (expected || report) list.push({ day, expected, report });
     }
@@ -113,7 +113,7 @@ const reportsOf = async (user, p, now) => {
   ]);
   const eods = rows.filter((r) => r.slot === 'eod');
   const reports = {
-    items: reportEntries({ people: [user], reports: eods, leaves, p, settings, start, now }).get(String(user._id)),
+    items: reportEntries({ people: [user], reports: eods, leaves, p, settings, start, now, isOff: (await S.offRule(settings)).isOff }).get(String(user._id)),
     make: (list) => {
       const checked = list.filter((e) => e.report && wasChecked(e.report));
       return { ...reportTally(list), checked: checked.length, firstPass: count(checked, (e) => !(e.report.returns || []).length) };
@@ -214,7 +214,7 @@ const managerOf = async (user, p, now) => {
     DailyFlag.find({ kind: 'red', day: days, state: { $ne: 'removed' } }).select('state day').lean(),
     DailyFlag.find({ kind: 'green', state: 'given', raisedBy: user._id, day: days }).select('day').lean(),
   ]);
-  const team = [...reportEntries({ people, reports, leaves, p, settings, start, now }).values()].flat().filter((e) => e.expected);
+  const team = [...reportEntries({ people, reports, leaves, p, settings, start, now, isOff: (await S.offRule(settings)).isOff }).values()].flat().filter((e) => e.expected);
   const items = [
     ...team.map((e) => ({ type: 'team', day: e.day, sent: Boolean(e.report) })),
     ...reports.map((r) => ({ type: 'report', day: r.day, checked: wasChecked(r) })),
@@ -246,7 +246,8 @@ const factsFrom = (lines, parts, day = '', weeklyOff = []) => {
 // Everything of one person and one month: `facts` of the month, and `dayFacts(day)` for any day of it.
 const readFacts = async (user, month, now = new Date()) => {
   const settings = await S.loadSettings();
-  const p = periodOf(month, now, settings.weeklyOff, START_DAY);
+  // The person's own days off (their own weekly off where HR has set one, else the clinic's closed days).
+  const p = periodOf(month, now, (await S.offRule(settings)).daysOf(user), START_DAY);
   const unavailable = [];
   const safe = async (name, run) => { try { return await run(); } catch (error) { console.error(`Performance ${name} of ${user.name}: ${error.message}`); unavailable.push(name); return null; } };
   const lines = await readLines(user, p, unavailable);

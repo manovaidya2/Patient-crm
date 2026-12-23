@@ -52,6 +52,7 @@ export function CountSheet({ sheet, title = 'Count sheet' }) {
     <Section title={title} icon={FileSpreadsheet} action={<span className="text-[12.5px] font-bold text-charcoal">{headlineOf(total)}</span>}>
       {rows.length === 0 ? <p className="rounded-lg bg-[#FBF7ED] px-3 py-4 text-center text-[13px] text-charcoal/60">Nothing is counted yet.</p> : (
         <>
+          {sheet.lateAt && <p className="mb-2 rounded-lg bg-[#FBF7ED] px-3 py-2 text-[12.5px] text-charcoal/75">This report was taken late, at {timeOf(sheet.lateAt)}. “To do” is counted as it stood then; “Done” is what was done by the report time.</p>}
           {!sheet.pendingKnown && <p className="mb-2 rounded-lg bg-[#FBF7ED] px-3 py-2 text-[12.5px] text-charcoal/75">What was still open at that time was not kept with this report, so it shows what was done, without “of how many”.</p>}
           <div className="overflow-x-auto">
             <table className="w-full min-w-[620px] border-collapse text-[12.5px] text-charcoal">
@@ -249,6 +250,8 @@ export default function TeamSheet({ onPerson, showToast }) {
   const t = data.total;
   // Sheets that do not hold what was open then: a report the system took later than its time (the server was off).
   const blind = data.roles.flatMap((g) => g.people).filter((p) => p.sheet && !p.sheet.pendingKnown).length;
+  // Sheets of a report taken late that still hold the work to do, read as it stood when the report was taken.
+  const lateAt = data.roles.flatMap((g) => g.people).map((p) => p.sheet?.lateAt).find(Boolean) || '';
   const tiles = t.todo > 0
     ? [['Today’s work, to do', t.todo, ''], ['Done', t.done, percentText(t.pct) && `${percentText(t.pct)} of today’s work`], ['Left today', t.left, ''], ['Left over from before', t.oldLeft, t.oldDone ? `${t.oldDone} of it done today` : '']]
     : [['Work done', t.done + t.other + t.oldDone, t.oldDone ? `${t.oldDone} of it from before` : ''], ...(blind < data.counted ? [['Left over from before', t.oldLeft, '']] : [])];
@@ -259,7 +262,7 @@ export default function TeamSheet({ onPerson, showToast }) {
         <DayPicker day={data.day} today={data.today} onChange={(d) => { setDay(d === data.today ? '' : d); setReport(''); }} />
       </div>
       {error && <p role="alert" className={alertBox}>{error}</p>}
-      {data.off && <p className={noteBox}>The clinic is closed on this day, so the system sends no reports. Whoever worked can still send an end-of-day report.</p>}
+      {data.off && <p className={noteBox}>The clinic is closed on this day, so the system sends no reports{data.working > 0 ? `, except for the ${data.working} ${data.working === 1 ? 'person' : 'people'} whose weekly off is another day` : ''}. Whoever worked can still send an end-of-day report.</p>}
       <ReportCards cards={data.cards} value={data.report} onPick={setReport} isToday={isToday} people={data.people} />
 
       <Section title={title} icon={FileSpreadsheet} action={(
@@ -272,6 +275,7 @@ export default function TeamSheet({ onPerson, showToast }) {
           <div>
             <p className="text-[12.5px] text-charcoal/70">{ABOUT[card.kind](card)} {data.counted} of {data.people} {data.people === 1 ? 'person' : 'people'} in it.</p>
             {blind > 0 && <p className="mt-2 rounded-lg bg-[#FBF7ED] px-3 py-2 text-[12.5px] text-charcoal/75">{blind === data.counted ? 'This report does' : `For ${blind} of ${data.counted} people this report does`} not hold what was still open at that time (it was taken later than its time), so it shows what was done, without “of how many”.{isToday ? ' “Right now” has every count.' : ''}</p>}
+            {lateAt && <p className="mt-2 rounded-lg bg-[#FBF7ED] px-3 py-2 text-[12.5px] text-charcoal/75">This report was taken late, at {timeOf(lateAt)}. “To do” is counted as it stood then; “done” is what was done by the report time.</p>}
             {data.counted > 0 && (
               <dl className="mt-2.5 flex flex-wrap gap-px overflow-hidden rounded-xl border border-[#E8DFCB] bg-[#E8DFCB]">
                 {tiles.map(([label, value, hint]) => (

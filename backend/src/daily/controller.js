@@ -56,7 +56,9 @@ const full = (r) => ({
 const dayView = async (person, day, now = new Date()) => {
   const today = dayOf(now);
   const settings = await S.loadSettings();
-  const off = S.isOff(day, settings);
+  // The person's day off: the clinic's closed day, or their own weekly off where HR has set one.
+  const rule = await S.offRule(settings);
+  const off = rule.isOff(day, person);
   const [numbers, routine, work, tasks, activity, reports, recentReports, leaves, start, openNow, closed] = await Promise.all([
     S.liveNumbers(person, day), S.routineOf(person, day, now), S.workOf(person, day, now), S.tasksOf(person, day, now), S.activityOf(person, day, now).catch(() => null),
     DailyReport.find({ user: person._id, day, slot: { $ne: 'close' } }).select('-numbers.items -pending.list').lean(),
@@ -80,9 +82,9 @@ const dayView = async (person, day, now = new Date()) => {
   // A report that was sent back can be corrected and sent again, however long the check took.
   const canEdit = (inWindow && eodReport?.reviewState !== 'verified') || eodReport?.reviewState === 'returned';
   const recentByDay = new Map(recentReports.map((r) => [r.day, r]));
-  const stateOf = (d, report) => eodState({ report, day: d, settings, now, off: S.isOff(d, settings), leave: leaveOn.has(d), before: S.isBefore(d, person, start) });
+  const stateOf = (d, report) => eodState({ report, day: d, settings, now, off: rule.isOff(d, person), leave: leaveOn.has(d), before: S.isBefore(d, person, start) });
   return {
-    day, today, isToday: day === today, off, weekday: weekdayOf(day), leave: leaveOn.has(day) ? { reason: leaveOn.get(day).reason, byName: leaveOn.get(day).byName } : null,
+    day, today, isToday: day === today, off, ownOff: off && rule.own(person), weekday: weekdayOf(day), leave: leaveOn.has(day) ? { reason: leaveOn.get(day).reason, byName: leaveOn.get(day).byName } : null,
     person: { id: String(person._id), name: person.name, role: person.role, roleLabel: ROLE_LABELS[person.role] || person.role },
     slots: settings.slots.map((s) => ({ ...s, passed: atIst(day, s.time) <= now, report: brief(bySlot.get(s.key)) })),
     eod: {
@@ -210,7 +212,8 @@ const team = asyncHandler(async (req, res) => {
   const now = new Date();
   if (day === dayOf(now)) await S.runDue(now);
   const [settings, people, reports, leaves, start, tasksToCheck] = await Promise.all([S.loadSettings(), S.reporters(), DailyReport.find({ day, slot: { $ne: 'close' } }).select('-numbers.items -pending.list -revisions').lean(), DailyLeave.find({ day }).lean(), S.startDay(), T.toCheckCount(req.user).catch(() => 0)]);
-  const off = S.isOff(day, settings);
+  const off = S.isOff(day, settings); // the clinic is closed
+  const rule = await S.offRule(settings); // each person's own day off
   const map = new Map(reports.map((r) => [`${r.user}|${r.slot}`, r]));
   const away = new Map(leaves.map((l) => [String(l.user), l]));
   // People who left since still show on the days they reported.
@@ -222,13 +225,13 @@ const team = asyncHandler(async (req, res) => {
     return {
       id: String(p._id), name: p.name, role: p.role, leave: away.get(String(p._id))?.reason || '',
       slots: settings.slots.map((s) => ({ key: s.key, report: brief(map.get(`${p._id}|${s.key}`)) })),
-      eod: { state: eodState({ report: eodReport, day, settings, now, off, leave: away.has(String(p._id)), before: S.isBefore(day, p, start) }), report: brief(eodReport), marks: eodReport ? totalsOf(eodReport).marks : 0 },
+      eod: { state: eodState({ report: eodReport, day, settings, now, off: rule.isOff(day, p), leave: away.has(String(p._id)), before: S.isBefore(day, p, start) }), report: brief(eodReport), marks: eodReport ? totalsOf(eodReport).marks : 0 },
       latest: latest ? { slotLabel: latest.slotLabel, totals: totalsOf(latest), summary: latest.summary || null, pending: countsOf(latest.pending), count: latest.sheet?.total || null } : null,
     };
   });
   const count = (state) => rows.filter((r) => r.eod.state === state).length;
   res.json({
-    success: true, day, today: dayOf(now), off, weekday: weekdayOf(day),
+    success: true, day, today: dayOf(now), off, working: off ? people.filter((p) => !rule.isOff(day, p)).length : 0, weekday: weekdayOf(day),
     slots: settings.slots.map((s) => ({ ...s, passed: atIst(day, s.time) <= now })), eod: settings.eod,
     can: { check: isBoss(req.user), overview: isSenior(req.user) },
     summary: { people: rows.length, waiting: count('waiting'), verified: count('verified'), returned: count('returned'), notSent: count('not_sent'), due: count('due'), leave: count('leave'), late: rows.filter((r) => r.eod.report?.late).length, tasksToCheck },
@@ -277,7 +280,8 @@ const teamSheet = asyncHandler(async (req, res) => {
     DailyLeave.find({ day }).select('user').lean(), S.startDay(),
     DailyReport.find({ day, slot: 'eod' }).select('user reviewState').lean(),
   ]);
-  const off = S.isOff(day, settings);
+  const off = S.isOff(day, settings); // the clinic is closed
+  const rule = await S.offRule(settings); // each person's own day off
   const taken = new Map(counts.map((c) => [c._id, c]));
   // The reports of the day, as cards: the ones the system takes, the ones people send, and the day as it stands.
   const cards = [
@@ -297,7 +301,7 @@ const teamSheet = asyncHandler(async (req, res) => {
     const found = live ? { sheet: live[id], at: now } : kept.get(id);
     return {
       id, name: p.name, role: p.role, sheet: found?.sheet || null, at: found?.at || null,
-      state: eodState({ report: eodOf.get(id), day, settings, now, off, leave: away.has(id), before: S.isBefore(day, p, start) }),
+      state: eodState({ report: eodOf.get(id), day, settings, now, off: rule.isOff(day, p), leave: away.has(id), before: S.isBefore(day, p, start) }),
     };
   });
   const roles = REPORTING_ROLES.map((role) => {
@@ -305,7 +309,7 @@ const teamSheet = asyncHandler(async (req, res) => {
     return { role, label: ROLE_LABELS[role] || role, people: list, total: sumOf(list.filter((r) => r.sheet).map((r) => r.sheet)) };
   }).filter((g) => g.people.length);
   res.json({
-    success: true, day, today, off, weekday: weekdayOf(day), cards, report: chosen.key, eodTime: settings.eod.time,
+    success: true, day, today, off, working: off ? people.filter((p) => !rule.isOff(day, p)).length : 0, weekday: weekdayOf(day), cards, report: chosen.key, eodTime: settings.eod.time,
     roles, total: sumOf(rows.filter((r) => r.sheet).map((r) => r.sheet)), people: rows.length, counted: rows.filter((r) => r.sheet).length,
   });
 });

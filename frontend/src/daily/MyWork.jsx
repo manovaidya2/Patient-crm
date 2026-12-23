@@ -18,7 +18,7 @@ import TodoList from './TodoList.jsx';
 import { MyTasks } from './Tasks.jsx';
 import { MyFlags } from './Flags.jsx';
 import { CountLines, CountSheet } from './Sheet.jsx';
-import { DAY_TONE, DAY_WORD, PROOF_HELP, Chip, DayNumbers, DayParts, DayPicker, MarkLine, More, Proof, StatePill, Tabs, addDays, alertBox, clockLabel, clockOf, dayLabel, field, fieldLabel, flagOf, hasProof, lateText, messageOf, noteBox, shortDay, timeOf, todayIst } from './shared.jsx';
+import { DAY_TONE, DAY_WORD, PROOF_HELP, Chip, DayNumbers, DayParts, DayPicker, MarkLine, More, Pending, Proof, StatePill, Tabs, addDays, alertBox, clockLabel, clockOf, dayLabel, field, fieldLabel, flagOf, hasProof, lateText, messageOf, noteBox, shortDay, timeOf, todayIst } from './shared.jsx';
 
 // Work outside the CRM: what, for whom, when, how long, and the proof. The same form adds and changes.
 function WorkForm({ day, isToday, entry, suggestions, onSaved, onClose, showToast }) {
@@ -100,8 +100,9 @@ function ChecklistRow({ line, mark, disabled, onSave }) {
   );
 }
 
-// One report as the manager gets it: when it went, the day in numbers and its count sheet.
-function ReportView({ id, title, onClose }) {
+// One report as the manager gets it: when it went, the day in numbers and its count sheet. `plan`: the first report
+// of the day, which also names the work to do today.
+function ReportView({ id, title, plan, role, onClose }) {
   const [report, setReport] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -116,8 +117,9 @@ function ReportView({ id, title, onClose }) {
       {report && (
         <div className="space-y-3">
           <p className={noteBox}>{report.auto ? `Sent by the system by itself at ${timeOf(report.takenAt)}. It holds your work up to ${timeOf(report.asOf)}.` : `You sent it at ${timeOf(report.sentAt)}.`} The manager sees exactly this, with every entry of your log.</p>
-          <DayNumbers content={report} />
+          <DayNumbers content={report} plan={plan} />
           <CountSheet sheet={report.sheet} />
+          {plan && <Section title="Work to do today"><Pending pending={report.pending} tasks={report.tasks} role={role} plan /></Section>}
         </div>
       )}
     </Modal>
@@ -155,18 +157,18 @@ function ReportCard({ data, onSent, showToast }) {
   };
   return (
     <Section title="My report" action={<StatePill state={eod.state} />}>
-      {eod.optional && !report && <p className="text-[13px] text-charcoal/75">{data.leave ? `You are marked on leave for this day${data.leave.reason ? ` (${data.leave.reason})` : ''}.` : 'The clinic is closed on this day.'} A report is not needed.{eod.canSend ? ' If you worked, you can still send one.' : ''}</p>}
+      {eod.optional && !report && <p className="text-[13px] text-charcoal/75">{data.leave ? `You are marked on leave for this day${data.leave.reason ? ` (${data.leave.reason})` : ''}.` : data.ownOff ? 'This is your weekly off.' : 'The clinic is closed on this day.'} A report is not needed.{eod.canSend ? ' If you worked, you can still send one.' : ''}</p>}
       {(!eod.optional || report) && <ul className="space-y-2.5">
         {!eod.optional && data.slots.map((s) => (
           <ReportStep key={s.key} sent={Boolean(s.report)} name={s.label} time={clockLabel(s.time)}
             status={s.report ? `Sent by the system · ${countOf(s.report)}` : s.passed ? (data.isToday ? 'Being sent…' : 'Was not taken') : 'Goes by itself. You do not have to send it.'}
-            onView={s.report ? () => setViewing({ id: s.report.id, title: `${s.label}, ${clockLabel(s.time)}` }) : undefined} />
+            onView={s.report ? () => setViewing({ id: s.report.id, title: `${s.label}, ${clockLabel(s.time)}`, plan: data.slots[0]?.key === s.key }) : undefined} />
         ))}
         <ReportStep sent={Boolean(report)} name="End-of-day report" time={eod.optional ? '' : `by ${clockLabel(eod.time)}`}
           status={report ? `You sent it at ${timeOf(report.sentAt)} · ${countOf(report)}` : eod.canSend ? 'You send this one. It is ready to send.' : data.canEdit ? `You send this one, from ${clockLabel(eod.opensAt)}.` : 'It was not sent.'}
           onView={report ? () => setViewing({ id: report.id, title: 'End-of-day report' }) : undefined} />
       </ul>}
-      {viewing && <ReportView id={viewing.id} title={`${viewing.title} · ${dayLabel(data.day)}`} onClose={() => setViewing(null)} />}
+      {viewing && <ReportView id={viewing.id} plan={Boolean(viewing.plan)} role={data.person.role} title={`${viewing.title} · ${dayLabel(data.day)}`} onClose={() => setViewing(null)} />}
       {report?.late && <p className="mt-2 text-[12.5px] font-semibold text-[#7C5B2E]">It was sent {lateText(report.lateByMinutes)}.</p>}
       {report?.reviewState === 'verified' && <p className="mt-3 text-[13px] text-charcoal">Verified by {report.reviewedByName} at {timeOf(report.reviewedAt)}{report.reviewNote ? `: “${report.reviewNote}”` : ''}. This day is closed.</p>}
       {report && report.reviewState === '' && !again && (

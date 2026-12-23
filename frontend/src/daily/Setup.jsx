@@ -56,6 +56,7 @@ function Times({ settings, onSaved, showToast }) {
               </label>
             ))}
           </div>
+          <p className="mt-1.5 text-[11.5px] text-charcoal/55">A person whose own weekly off is set in HR (Employees, “Weekly off”) follows that day instead: they report on the closed day and are off on their own day.</p>
         </fieldset>
         <div className="flex flex-wrap items-center gap-3">
           <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save times'}</Button>

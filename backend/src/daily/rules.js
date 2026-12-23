@@ -1,5 +1,5 @@
 // The small rules of Daily Work, kept free of the database so they can be tested alone.
-const { atIst, clockOf, dayOf } = require('./time');
+const { atIst, clockOf, dayOf, weekdayOf } = require('./time');
 
 const DEFAULT_SLOTS = [
   { key: 'morning', label: 'Morning report', time: '10:30' },
@@ -13,6 +13,11 @@ const settingsView = (doc) => ({
   eod: { time: doc?.eod?.time || '19:00', graceMinutes: Number.isFinite(doc?.eod?.graceMinutes) ? doc.eod.graceMinutes : 30 },
   weeklyOff: Array.isArray(doc?.weeklyOff) ? doc.weeklyOff : [3],
 });
+
+// The weekdays a person is off: their own weekly off where HR has set one on their profile, else the closed days of
+// the setup. `own`: 0 Sunday ... 6 Saturday, or nothing.
+const offDaysOf = (settings, own) => (Number.isInteger(own) && own >= 0 && own <= 6 ? [own] : settings.weeklyOff);
+const isOffDay = (day, days) => days.includes(weekdayOf(day));
 
 // When open work came or was due, seen from a day: 'today' | 'before' (left over from an earlier day) | 'later' | 'nodate'.
 const groupOf = (due, day) => { if (!due) return 'nodate'; const d = dayOf(due); return d < day ? 'before' : d > day ? 'later' : 'today'; };
@@ -133,4 +138,4 @@ const eodState = ({ report, day, settings, now, off, leave = false, before = fal
   return now.getTime() > limit ? 'not_sent' : 'due';
 };
 
-module.exports = { partsOf, flagOf, allGreen, carryMarks, PROOF_WORDS, isProofText, proofProblem, groupOf, isOldWork, DEFAULT_SLOTS, ITEM_LIMIT, settingsView, lineOf, unavailableLine, entryAt, routineDone, logOf, summaryOf, recordId, lateness, eodOpensAt, totalsOf, eodState, clockOf };
+module.exports = { offDaysOf, isOffDay, partsOf, flagOf, allGreen, carryMarks, PROOF_WORDS, isProofText, proofProblem, groupOf, isOldWork, DEFAULT_SLOTS, ITEM_LIMIT, settingsView, lineOf, unavailableLine, entryAt, routineDone, logOf, summaryOf, recordId, lateness, eodOpensAt, totalsOf, eodState, clockOf };

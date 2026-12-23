@@ -5,11 +5,28 @@ const { cached } = require('../utils/readCache');
 const { DailySettings, DailyItem, DailyEntry, DailyReport, DailyWork, DailyTask, DailyLeave } = require('./models');
 const { METRICS, REPORTING_ROLES, CALL_KEYS } = require('./metrics');
 const { dayOf, atIst, rangeOf, weekdayOf, addDays } = require('./time');
-const { settingsView, lineOf, unavailableLine, entryAt, lateness, eodOpensAt, summaryOf, groupOf, logOf, carryMarks } = require('./rules');
+const { settingsView, lineOf, unavailableLine, entryAt, lateness, eodOpensAt, summaryOf, groupOf, logOf, carryMarks, offDaysOf, isOffDay } = require('./rules');
 const { sheetOf } = require('./sheet');
+const { sheetAt, openAt } = require('./late');
 
 const loadSettings = async () => settingsView(await DailySettings.findOne({ key: 'main' }).lean());
+// Is the clinic closed on this day (the closed days of the setup)?
 const isOff = (day, settings) => settings.weeklyOff.includes(weekdayOf(day));
+// A person's own weekly off, where HR has set one on their profile (Employees > Weekly off): { login id -> weekday }.
+const ownOffDays = () => cached('daily|own-off', async () => {
+  const HrEmployee = require('../hr/models/HrEmployee');
+  const rows = await HrEmployee.find({ user: { $ne: null }, weeklyOff: { $ne: null } }).select('user weeklyOff').lean();
+  return new Map(rows.map((r) => [String(r.user), r.weeklyOff]));
+});
+// Who is off on which day: a person with their own weekly off follows that day (and works on the clinic's closed
+// day); everyone else follows the closed days of the setup. `own(user)`: does this person have their own day?
+const offRule = async (settings) => {
+  let own = new Map();
+  try { own = await ownOffDays(); } catch (error) { console.error(`Daily reports: the weekly offs kept by HR could not be read: ${error.message}`); }
+  const idOf = (user) => String(user?._id || user || '');
+  const daysOf = (user) => offDaysOf(settings, own.get(idOf(user)));
+  return { daysOf, isOff: (day, user) => isOffDay(day, daysOf(user)), own: (user) => own.has(idOf(user)), any: own.size > 0 };
+};
 const reporters = () => User.find({ isActive: { $ne: false }, role: { $in: REPORTING_ROLES } }).select('name role createdAt').sort({ name: 1 }).lean();
 // The first day this system was used: days before it are not "not sent".
 let firstDay = '';
@@ -57,7 +74,8 @@ const tasksOf = async (user, day, asOf = new Date()) => {
   const { from, to } = rangeOf(day); const end = new Date(Math.min(to.getTime(), new Date(asOf).getTime()));
   const [done, open] = await Promise.all([
     DailyTask.find({ assignee: user._id, doneAt: { $gte: from, $lt: end }, status: { $in: ['done', 'verified'] } }).sort({ doneAt: 1 }).lean(),
-    DailyTask.find({ assignee: user._id, status: { $in: ['open', 'started'] }, createdAt: { $lt: end } }).select('title who dueAt createdAt startedAt givenByName').sort({ dueAt: 1 }).lean(),
+    // Open at that moment: still open now, or finished only after it.
+    DailyTask.find({ assignee: user._id, createdAt: { $lt: end }, $or: [{ status: { $in: ['open', 'started'] } }, { status: { $in: ['done', 'verified'] }, doneAt: { $gte: end } }] }).select('title who dueAt createdAt startedAt givenByName').sort({ dueAt: 1 }).lean(),
   ]);
   return {
     done: done.map((t) => ({ id: String(t._id), title: t.title, who: t.who, note: t.doneNote, proof: t.doneProof || [], createdAt: t.createdAt, startedAt: t.startedAt, dueAt: t.dueAt, doneAt: t.doneAt, late: t.late, byName: t.givenByName })),
@@ -127,12 +145,27 @@ const sheetFor = (user, day, body, pending) => sheetOf({ role: user.role, day, n
 // Everything a report holds, as of a moment.
 const NEAR_NOW = 10 * 60000;
 const gather = async (user, day, asOf, near = NEAR_NOW) => {
-  const isNow = Math.abs(Date.now() - new Date(asOf).getTime()) < near;
+  const now = new Date();
+  const isNow = Math.abs(now.getTime() - new Date(asOf).getTime()) < near;
+  // A report of today taken after its time (the server was off at the report time): see late.js.
+  const late = !isNow && day === dayOf(now) && new Date(asOf) < now;
   const [numbers, routine, work, tasks, activity, open] = await Promise.all([
-    numbersOf(user, day, asOf), routineOf(user, day, asOf), workOf(user, day, asOf), tasksOf(user, day, asOf), activityOf(user, day, asOf).catch(() => null), isNow ? openOf(user, day) : null,
+    numbersOf(user, day, asOf), routineOf(user, day, asOf), workOf(user, day, asOf), tasksOf(user, day, asOf), activityOf(user, day, asOf).catch(() => null), isNow || late ? openOf(user, day) : null,
   ]);
   const body = { numbers, routine, work, tasks };
-  return { ...body, activity, pending: open?.kept || null, summary: summaryOf(body, CALL_KEYS, day), sheet: sheetFor(user, day, body, open?.full || null) };
+  const summary = summaryOf(body, CALL_KEYS, day);
+  if (late && open) {
+    // What is done was read as of the report time. What there was to do cannot be read back, so it is taken from
+    // now: the work still open, and the work that got done since the report time (it was still to do then).
+    const [numbersNow, tasksNow] = await Promise.all([numbersOf(user, day, now), tasksOf(user, day, now)]);
+    const today = { numbers: numbersNow, routine, work, tasks: tasksNow };
+    return {
+      ...body, activity, summary,
+      pending: openAt({ kept: open.kept, log: logOf(today), role: user.role, asOf, day, takenAt: now }),
+      sheet: sheetAt(sheetFor(user, day, today, open.full), sheetFor(user, day, body, null), now),
+    };
+  }
+  return { ...body, activity, pending: open?.kept || null, summary, sheet: sheetFor(user, day, body, open?.full || null) };
 };
 
 // The system's own report of a slot for one person. Safe to run twice: the second run finds the first copy.
@@ -160,10 +193,13 @@ const runDue = (now = new Date()) => {
   running = (async () => {
     const settings = await loadSettings();
     const day = dayOf(now);
-    if (isOff(day, settings)) return { taken: 0 };
     const dueSlots = settings.slots.filter((s) => atIst(day, s.time) <= now);
     if (!dueSlots.length) return { taken: 0 };
-    const users = await reporters();
+    // No report is taken of a person on their day off: the clinic's closed day, or their own weekly off.
+    const off = await offRule(settings);
+    if (isOff(day, settings) && !off.any) return { taken: 0 };
+    const users = (await reporters()).filter((u) => !off.isOff(day, u));
+    if (!users.length) return { taken: 0 };
     let taken = 0;
     for (const slot of dueSlots) {
       // eslint-disable-next-line no-await-in-loop
@@ -224,7 +260,7 @@ const closeAgain = (user, day) => (day < dayOf() ? closeDay(user, day).catch((er
 const sendEod = async (user, { day, remark = '', now = new Date() }) => {
   const settings = await loadSettings();
   const today = dayOf(now);
-  const off = isOff(day, settings); // a closed day: not asked, but whoever worked may send it at any time
+  const off = (await offRule(settings)).isOff(day, user); // a day off: not asked, but whoever worked may send it at any time
   const opens = eodOpensAt(day, settings);
   if (!off && day === today && now < opens) return { error: `The end-of-day report opens at ${settings.slots.length ? settings.slots[settings.slots.length - 1].time : '12:00'}, after the last report of the day by the system.`, status: 400 };
   const existing = await DailyReport.findOne({ user: user._id, day, slot: 'eod' });
@@ -247,4 +283,4 @@ const sendEod = async (user, { day, remark = '', now = new Date() }) => {
   return { report: existing, first: false };
 };
 
-module.exports = { openOf, sheetFor, onTaken, openWorkOf, loadSettings, isOff, reporters, numbersOf, liveNumbers, routineOf, workOf, tasksOf, activityOf, pendingOf, gather, takeAuto, runDue, closeDays, closeDay, closeAgain, startDay, isBefore, sendEod };
+module.exports = { openOf, sheetFor, onTaken, openWorkOf, loadSettings, isOff, offRule, reporters, numbersOf, liveNumbers, routineOf, workOf, tasksOf, activityOf, pendingOf, gather, takeAuto, runDue, closeDays, closeDay, closeAgain, startDay, isBefore, sendEod };

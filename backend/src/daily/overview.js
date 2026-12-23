@@ -122,6 +122,7 @@ const build = async (fromDay, toDay, now) => {
   const from = atIst(fromDay); const to = new Date(atIst(toDay).getTime() + DAY_MS);
   const before = { $gte: new Date(from.getTime() - days.length * DAY_MS), $lt: from };
   const [settings, start, people] = await Promise.all([S.loadSettings(), S.startDay(), S.reporters()]);
+  const rule = await S.offRule(settings); // each person's own day off
   const [reports, leaves, tasks] = await Promise.all([
     DailyReport.find({ day: { $gte: fromDay, $lte: toDay } }).select('user userName role day slot summary pending.total pending.today pending.before pending.overdue sentAt late lateByMinutes reviewState reviewedAt reviewedByName marks returns revisions.sentAt').lean(),
     DailyLeave.find({ day: { $gte: fromDay, $lte: toDay } }).select('user day').lean(),
@@ -143,7 +144,7 @@ const build = async (fromDay, toDay, now) => {
     const id = String(p._id);
     const perDay = days.map((day) => {
       const eod = at.get(`${id}|${day}|eod`);
-      const state = eodState({ report: eod, day, settings, now, off: S.isOff(day, settings), leave: away.has(`${id}|${day}`), before: S.isBefore(day, p, start) });
+      const state = eodState({ report: eod, day, settings, now, off: rule.isOff(day, p), leave: away.has(`${id}|${day}`), before: S.isBefore(day, p, start) });
       const summary = day === today ? live.get(id) : (at.get(`${id}|${day}|close`) || eod)?.summary || null;
       return { day, state, late: Boolean(eod?.late), eod, summary };
     });

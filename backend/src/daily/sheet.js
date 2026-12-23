@@ -100,6 +100,17 @@ const has = (list, value) => [].concat(list).includes(value);
 const wants = (source, part) => (!source.tag || has(source.tag, part.tag)) && (!source.notTag || !has(source.notTag, part.tag)) && (!source.what || has(source.what, part.what));
 
 const percent = (done, todo) => (todo > 0 ? Math.round((done / todo) * 100) : null);
+// Is this done record work that the CRM also lists while it is open (so it was "to do" until it was done)?
+const isPairedWork = (role, r) => [...(TEAM_ROWS[role] || []), ...JOB_ROWS, ...COMMON_ROWS].some((spec) => spec.open.length > 0
+  && spec.done.map((s) => (typeof s === 'string' ? { key: s } : s)).some((source) => source.key === r.key && wants(source, { tag: r.tag || '', what: r.what || '' })));
+// The day in one line: today's work done of how many, what is left over from before, and the work that is only
+// counted (`other`: every row without a "to do", also the paired work of a report that does not hold its open work).
+const totalOf = (rows) => {
+  const counted = rows.filter((r) => r.todo !== null);
+  const sum = (list, key) => list.reduce((n, r) => n + (r[key] || 0), 0);
+  const todo = sum(counted, 'todo'); const done = sum(counted, 'done');
+  return { todo, done, left: sum(counted, 'left'), pct: percent(done, todo), oldDone: sum(rows, 'oldDone'), oldLeft: sum(counted, 'oldLeft'), other: sum(rows.filter((r) => r.todo === null && r.key !== 'line.phone.calls'), 'done') };
+};
 const dayOfDue = (due) => (/^\d{4}-\d{2}-\d{2}$/.test(String(due || '')) ? due : dayOf(due));
 
 // The rules of this file, counted up when they change: a sheet kept under older rules is made again where it can be.
@@ -153,14 +164,9 @@ const sheetOf = ({ role, day, numbers = [], pending = null, routine = [], work =
   if (work.length) rows.push({ key: 'extra', label: 'Extra work, outside the CRM', page: '', order: 920, tracked: false, todo: null, done: work.length, left: null, pct: null, oldDone: 0, oldLeft: null });
 
   rows.sort((a, b) => a.order - b.order);
-  const counted = rows.filter((r) => r.todo !== null);
-  const sum = (list, key) => list.reduce((n, r) => n + (r[key] || 0), 0);
-  const todo = sum(counted, 'todo'); const done = sum(counted, 'done');
   return {
     rows,
-    // The day in one line: today's work done of how many, what is left over from before, and the work that is only
-    // counted (`other`: every row without a "to do", also the paired work of a report that does not hold its open work).
-    total: { todo, done, left: sum(counted, 'left'), pct: percent(done, todo), oldDone: sum(rows, 'oldDone'), oldLeft: sum(counted, 'oldLeft'), other: sum(rows.filter((r) => r.todo === null && r.key !== 'line.phone.calls'), 'done') },
+    total: totalOf(rows),
     rules: SHEET_RULES,
     pendingKnown: Boolean(open),
     unread: pending?.unread || [],
@@ -169,7 +175,8 @@ const sheetOf = ({ role, day, numbers = [], pending = null, routine = [], work =
 };
 
 // The open work a report keeps is all of it, unless its list was cut (a very long list) or a page gave only a count.
-const wholeOpen = (p) => Boolean(p?.list) && !p.unlisted && p.list.length === (p.today || 0) + (p.before || 0) + (p.nodate || 0);
+// The open work of a report taken late (late.js) also names work that was done since: its sheet is never made again.
+const wholeOpen = (p) => Boolean(p?.list) && !p.late && !p.unlisted && p.list.length === (p.today || 0) + (p.before || 0) + (p.nodate || 0);
 // The sheet of a kept report (r: role, day, numbers, routine, work, tasks, pending, sheet). The one kept with it while
 // the rules are the same; else it is made again from what the report holds.
 const keptSheet = (r) => {
@@ -180,4 +187,4 @@ const keptSheet = (r) => {
   return sheetOf({ role: r.role, day: r.day, numbers: r.numbers || [], routine: r.routine || [], work: r.work || [], tasks: r.tasks || null, pending: whole ? r.pending : null });
 };
 
-module.exports = { sheetOf, keptSheet, wholeOpen, SHEET_RULES, TEAM_ROWS, JOB_ROWS, stepOf, codeOf };
+module.exports = { sheetOf, keptSheet, wholeOpen, SHEET_RULES, TEAM_ROWS, JOB_ROWS, stepOf, codeOf, isPairedWork, totalOf, percent };

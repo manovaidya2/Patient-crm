@@ -60,7 +60,7 @@ export const messageOf = (error, fallback) => error?.response?.data?.message || 
 // How an end-of-day report stands: the same words on every screen.
 export const EOD_STATES = {
   none: ['–', 'inactive'],
-  off: ['Closed day, not needed', 'inactive'],
+  off: ['Day off, not needed', 'inactive'],
   leave: ['On leave', 'amber'],
   due: ['Not due yet', 'inactive'],
   not_sent: ['Not sent', 'danger'],
@@ -70,7 +70,7 @@ export const EOD_STATES = {
 };
 export const StatePill = ({ state }) => { const [label, tone] = EOD_STATES[state] || EOD_STATES.due; return <Badge tone={tone}>{label}</Badge>; };
 export const DAY_TONE = { verified: 'bg-[#E6F2EA] text-[#1F6B41]', waiting: 'bg-[#FFF1E6] text-[#C2410C]', returned: 'bg-[#FDE2E1] text-[#9F1D1D]', not_sent: 'bg-[#9F1D1D] text-white', leave: 'bg-[#FBF0DC] text-[#7C5B2E]', off: 'bg-[#F3EEE2] text-charcoal/40', none: 'bg-white text-charcoal/30', due: 'bg-white text-charcoal/70' };
-export const DAY_WORD = { verified: 'verified', waiting: 'waiting for check', returned: 'sent back', not_sent: 'not sent', leave: 'on leave', off: 'closed day', none: 'before the start', due: 'not due yet' };
+export const DAY_WORD = { verified: 'verified', waiting: 'waiting for check', returned: 'sent back', not_sent: 'not sent', leave: 'on leave', off: 'day off', none: 'before the start', due: 'not due yet' };
 
 export function Tabs({ tabs, value, onChange, label }) {
   return (
@@ -371,24 +371,26 @@ const ageOf = (i) => { const days = Math.round((Date.parse(todayIst()) - Date.pa
 export const openWhen = (i, live = true) => (i.due ? [`${i.since ? 'Came' : 'Planned for'} ${!live || i.group !== 'today' ? dateOf(i.due) : i.dayOnly ? 'today, no time set' : timeOf(i.due)}`, live ? ageOf(i) : ''].filter(Boolean).join(', ') : 'No date set');
 
 const PENDING_GROUPS = [['today', 'Today’s work, not done'], ['before', 'Left over from before'], ['nodate', 'No date set']];
-// What stayed open: today's work, work from before and the given tasks, each on its own.
-function Pending({ pending, tasks, role, live }) {
+// What stayed open: today's work, work from before and the given tasks, each on its own. `plan`: the first report of
+// the day, where this list is the work to do today.
+export function Pending({ pending, tasks, role, live, plan = false }) {
   const open = tasks?.openList || [];
   const known = pending && pending.list;
   return (
     <>
+      {pending?.late && <p className="mb-2 rounded-lg bg-[#FBF7ED] px-3 py-2 text-[12.5px] text-charcoal/75">This report was taken late, at {timeOf(pending.late)}. The work is listed as it stood then; work that was finished after the report time is marked “done later”.</p>}
       {!pending && <p className={nothing}>What was still pending at that time was not kept.</p>}
       {pending && !known && <p className="text-[13px] text-charcoal">{pending.total} open at that time{pending.overdue ? `, ${pending.overdue} overdue` : ''}. The names were not kept in this older report.</p>}
-      {known && pending.total === 0 && !open.length && <p className={nothing}>Nothing is pending.</p>}
+      {known && pending.total === 0 && !open.length && <p className={nothing}>{plan ? 'There is no work to do today.' : 'Nothing is pending.'}</p>}
       {known && PENDING_GROUPS.filter(([key]) => pending[key] > 0 || (key === 'today' && pending.total > 0)).map(([key, label]) => {
         const items = pending.list.filter((i) => i.group === key);
         return (
           <div key={key} className="mt-3 first:mt-0">
-            <h4 className={`mb-1 text-[12.5px] font-bold ${key === 'before' ? 'text-[#9F1D1D]' : 'text-charcoal'}`}>{label} · {pending[key]}</h4>
+            <h4 className={`mb-1 text-[12.5px] font-bold ${key === 'before' ? 'text-[#9F1D1D]' : 'text-charcoal'}`}>{plan && key === 'today' ? 'Today’s work, to do' : label} · {pending[key]}</h4>
             {items.length === 0 ? <p className="border-t border-[#F1E9D8] px-2 py-2 text-[12.5px] text-charcoal/60">Nothing of today’s work is left.</p> : (
-              <More items={items} first={6}>{(shown) => (
+              <More items={items} first={plan ? 12 : 6}>{(shown) => (
                 <ul className="divide-y divide-[#F1E9D8] border-t border-[#F1E9D8]">
-                  {shown.map((i) => <li key={`${i.page}-${i.key}`} className="px-2 py-2 text-[12.5px]"><Subject href={i.href} role={role}>{i.title}</Subject> <span className="text-charcoal/65">{[pageName(i), i.detail].filter(Boolean).join(' · ')}</span><span className="block text-[12px] text-charcoal/70">{openWhen(i, live)}</span></li>)}
+                  {shown.map((i) => <li key={`${i.page}-${i.key}`} className="px-2 py-2 text-[12.5px]"><Subject href={i.href} role={role}>{i.title}</Subject> <span className="text-charcoal/65">{[pageName(i), i.detail].filter(Boolean).join(' · ')}</span><span className="block text-[12px] text-charcoal/70">{openWhen(i, live)}{i.doneAt && <span className="ml-2 font-semibold text-[#1F6B41]">done later, at {timeOf(i.doneAt)}</span>}</span></li>)}
                 </ul>
               )}</More>
             )}
@@ -409,27 +411,39 @@ function Pending({ pending, tasks, role, live }) {
 }
 
 // One day or report in four parts: the work of the CRM, the extra work, the given tasks, and what is still pending.
-export function DayParts({ content, title, marks = [], role, check, onEdit, extraAction, extraForm, empty = 'Nothing is recorded in the CRM on this day.', live = false, showPending = true }) {
+// `plan`: the first report of the day. It leads with the work to do today, then what is already done.
+export function DayParts({ content, title, marks = [], role, check, onEdit, extraAction, extraForm, empty = 'Nothing is recorded in the CRM on this day.', live = false, showPending = true, plan = false }) {
   const extra = content.log.filter((r) => r.key === 'self.work'); const done = content.log.filter((r) => r.key === 'task.done');
   const crm = content.log.filter((r) => r.source === 'crm').length;
+  const pendingPart = showPending && <Section title={plan ? 'Work to do today' : 'Still pending'}><Pending pending={content.pending} tasks={content.tasks} role={role} live={live} plan={plan} /></Section>;
   return (
     <>
+      {plan && pendingPart}
       <Section title={`${title} · ${crm}`}><CrmLog content={content} marks={marks} role={role} check={check} empty={empty} /><DueList lines={content.lines} role={role} /></Section>
       <Section title={`Extra work, outside the CRM · ${extra.length}`} action={extraAction}>
         {extraForm}
         {extra.length ? <Rows rows={extra} marks={marks} role={role} check={check} onEdit={onEdit} /> : !extraForm && <p className="text-[12.5px] text-charcoal/60">No extra work was added.</p>}
       </Section>
       {done.length > 0 && <Section title={`Given tasks, done · ${done.length}`}><Rows rows={done} marks={marks} role={role} check={check} /></Section>}
-      {showPending && <Section title="Still pending"><Pending pending={content.pending} tasks={content.tasks} role={role} live={live} /></Section>}
+      {!plan && pendingPart}
     </>
   );
 }
 
-// The day in six numbers: what was done, and what is left.
-export function DayNumbers({ content }) {
+// The day in six numbers: what was done, and what is left. `plan`: the first report of the day, which says how much
+// work there is today and how much of it is done.
+export function DayNumbers({ content, plan = false }) {
   const s = content.summary || {}; const p = content.pending; const a = content.activity;
   const split = p && p.before !== undefined;
-  const cells = [
+  const t = content.sheet?.total; const counted = Boolean(plan && t && content.sheet.pendingKnown);
+  const cells = plan ? [
+    ['Today’s work', counted ? t.todo : '–', counted ? 'to do in all' : 'not kept with this report', ''],
+    ['Done so far', counted ? t.done : s.done ?? 0, counted && t.pct !== null ? `${t.pct}% of today’s work` : '', ''],
+    ['Still to do', counted ? t.left : '–', '', counted && t.left ? 'text-[#C2410C]' : ''],
+    ['Left over from before', counted ? t.oldLeft : '–', counted && t.oldDone ? `${t.oldDone} more of it done today` : '', counted && t.oldLeft ? 'text-[#9F1D1D]' : ''],
+    ['Given tasks open', s.tasksOpen ?? 0, s.tasksOverdue ? `${s.tasksOverdue} past the deadline` : '', ''],
+    ['Calls', s.calls ?? 0, s.tookSec ? `${duration(s.tookSec)} recorded in all` : '', ''],
+  ] : [
     ['Work done', s.done ?? 0, s.doneOld ? `${s.doneOld} of it from before` : a?.first ? `${timeOf(a.first)} to ${timeOf(a.last)}` : '', ''],
     ['Today’s work pending', split ? p.today : '–', split ? '' : p ? `${p.total} open in all` : 'not kept', split && p.today ? 'text-[#C2410C]' : ''],
     ['Pending from before', split ? p.before : '–', split && p.nodate ? `and ${p.nodate} without a date` : '', split && p.before ? 'text-[#9F1D1D]' : ''],
