@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, Settings2 } from 'lucide-react';
+import { LayoutDashboard, Plug, Settings2 } from 'lucide-react';
 import useBusinessSystems from '../../hooks/useBusinessSystems.js';
 import { OPERATION_KEY } from '../../constants/platform.js';
 import { SYSTEM_MODULES, systemModule } from '../../systems/registry.js';
@@ -10,6 +10,9 @@ import { useAuth } from '../../context/AuthContext.jsx';
 // (Operation = the current CRM menu).
 const STORE_KEY = 'crm_super_system';
 export const SUPER_SETTINGS_PATH = '/admin/super/systems';
+// Where outside accounts (Meta, later WhatsApp) are connected, once, for every system.
+export const INTEGRATIONS_PATH = '/admin/super/integrations';
+const settingsLinkClass = ({ isActive }) => `flex items-center gap-2 rounded-lg px-3 py-1.5 text-[12px] font-medium transition-colors ${isActive ? 'bg-teal-700 text-offwhite-100' : 'text-teal-100/60 hover:bg-teal-800 hover:text-offwhite-100'}`;
 export const systemHomePath = (key) => (key === OPERATION_KEY ? '/admin' : systemModule(key)?.home || `/admin/super/system/${encodeURIComponent(key)}`);
 const readStored = () => { try { return localStorage.getItem(STORE_KEY) || OPERATION_KEY; } catch { return OPERATION_KEY; } };
 const remember = (key) => { try { localStorage.setItem(STORE_KEY, key); } catch { /* optional */ } };
@@ -67,8 +70,11 @@ export default function SystemTabs({ collapsed, onNavigate }) {
           );
         })}
       </nav>
-      <NavLink to={SUPER_SETTINGS_PATH} onClick={onNavigate} className={({ isActive }) => `mt-2 flex items-center gap-2 rounded-lg px-3 py-1.5 text-[12px] font-medium transition-colors ${isActive ? 'bg-teal-700 text-offwhite-100' : 'text-teal-100/60 hover:bg-teal-800 hover:text-offwhite-100'}`}>
+      <NavLink to={SUPER_SETTINGS_PATH} onClick={onNavigate} className={(state) => `mt-2 ${settingsLinkClass(state)}`}>
         <Settings2 size={14} className="shrink-0" />Super Admin settings
+      </NavLink>
+      <NavLink to={INTEGRATIONS_PATH} onClick={onNavigate} className={(state) => `mt-0.5 ${settingsLinkClass(state)}`}>
+        <Plug size={14} className="shrink-0" />Integrations
       </NavLink>
     </div>
   );

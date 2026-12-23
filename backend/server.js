@@ -171,6 +171,8 @@ app.use('/api/platform', require('./src/routes/platformRoutes'));
 app.use('/api/hr', require('./src/hr/routes'));
 // The Sales business system (its own tab; its logins are made there by the Super Admin). Its code is in src/sales.
 app.use('/api/sales', require('./src/sales/routes'));
+// Outside accounts (Meta, later WhatsApp), connected once by the Super Admin for every system. Code: src/integrations.
+app.use('/api/integrations', require('./src/integrations/routes'));
 
 // 404 handler for unknown routes
 app.use((req, res) => {
@@ -187,6 +189,10 @@ server.listen(PORT, () => {
   require('./src/hr/modules/attendance/dayClose').start(io);
   // Performance: tells the open pages when a scorecard is counted, and keeps the scorecards of a month that is over.
   require('./src/performance/service').start(io);
+  // Integrations: brings the leads of the ads added from Meta (and refreshes those ads) at their times.
+  require('./src/integrations/sync').start();
+  // New leads show on the open "Meta ads & leads" page by themselves (the event carries counts only, no lead).
+  require('./src/integrations/sync').onRun((info) => io.emit('integrations:changed', info));
   // A report the system took by itself is said on the open Daily pages ("Morning report is in").
   require('./src/daily/service').onTaken((info) => { io.emit('daily:report', info); io.emit('daily:changed', { user: '' }); });
 });
