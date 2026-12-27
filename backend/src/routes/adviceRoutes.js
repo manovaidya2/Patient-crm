@@ -9,7 +9,6 @@ const {
   updateAdviceRequest,
   updateAdviceAnswer,
   markSentToPatient,
-  addQueryFollowUp,
   resolveQuery,
   askDoctorAgain,
   ringDoctorAlarm,
@@ -36,7 +35,6 @@ router.get('/unread-count', getUnreadAdviceCount);
 router.get('/queries', listPatientQueries);
 router.get('/doctor-alarms', doctorAdviceAlarms);
 router.post('/:id/sent', markSentToPatient);
-router.post('/:id/follow-up', addQueryFollowUp);
 router.post('/:id/resolve', resolveQuery);
 router.post('/:id/ask-again', queryImages, askDoctorAgain);
 router.post('/:id/alarm', ringDoctorAlarm);

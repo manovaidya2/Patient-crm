@@ -36,8 +36,14 @@ test('Patient Queries: a PCC sees the queries they raised and those of their own
   let asked = null;
   mock.method(Patient, 'find', () => ({ distinct: async () => [mine._id] }));
   mock.method(AdviceRequest, 'find', (filter) => { asked = filter; return chain(filter.ref ? rows.filter((r) => r.ref === filter.ref) : [rows[0]]); });
+  // The number of solved ones comes with the open list (the Solved tab shows it before its list is opened).
+  let counted = null;
+  mock.method(AdviceRequest, 'countDocuments', async (filter) => { counted = filter; return 3; });
   const list = await run(controller.listPatientQueries, pcc);
   assert.deepEqual(asked.$or, [{ requestedBy: pcc._id }, { patient: { $in: [mine._id] } }]);
+  assert.equal(asked.resolvedAt, null);
+  assert.equal(list.solvedCount, 3);
+  assert.deepEqual([counted.$or, counted.resolvedAt], [asked.$or, { $ne: null }], 'counted among the same queries');
   assert.deepEqual(list.rows.map((r) => [r.ref, r.canAct]), [['Q-000007', true]], 'their patient\'s query, raised by the Admin: theirs to act on');
   // By ID: a solved query of another PCC's patient is shown (its status), but not theirs to act on.
   const found = await run(controller.listPatientQueries, pcc, { ref: 'q8' });

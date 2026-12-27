@@ -2097,7 +2097,7 @@ const AdvicePanel = ({ rows = [], canRequest, onRequest, onEditRequest, onChange
           <h2 className="flex items-center gap-2 font-display text-base font-bold text-charcoal">
             <MessageSquareText size={17} className="text-sage" /> Patient Queries to Doctor {stageNumber ? `| Phase ${stageNumber}` : ''}
           </h2>
-          <p className="mt-1 text-sm text-charcoal/55">Raise the patient's query, send the doctor's answer to the patient, follow up and mark it solved. All queries: Patient Queries page.</p>
+          <p className="mt-1 text-sm text-charcoal/55">Raise the patient's query, send the doctor's answer to the patient and mark it solved. Make a Query follow-up when the patient needs a call. All queries: Patient Queries page.</p>
         </div>
         <div className="flex items-center gap-2">
           {canRequest && (

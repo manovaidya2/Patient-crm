@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { AlarmClock, Check, ChevronDown, Clock, History, PhoneCall, Send } from 'lucide-react';
-import Badge from '../ui/Badge.jsx';
+import { AlarmClock, Check, ChevronDown, Clock, History, Send } from 'lucide-react';
 import { QueryImages } from './QueryImages.jsx';
 
 // Shared pieces of a patient query (Doctor Advice): the doctor's voice answer, where the query stands, the
@@ -30,28 +29,42 @@ export const VoiceAdvice = ({ voice }) => (voice?.url ? (
 export const PROGRESS = {
   with_doctor: ['Waiting for doctor', 'amber'],
   to_send: ['Answer ready - send to patient', 'orange'],
-  follow_up: ['Sent - follow-up', 'purple'],
+  sent: ['Sent - close or follow up', 'orange'],
+  follow_up: ['Sent - follow-up due', 'purple'],
   solved: ['Solved', 'green'],
 };
 
-export const OUTCOME_TONE = { satisfied: 'green', not_satisfied: 'danger', not_reachable: 'amber', call_back: 'amber' };
+// A Query Follow-up (QF) whose call is still to do.
+export const isOpenQf = (qf) => ['pending', 'scheduled'].includes(qf?.status);
+// The QF of a query that is still to do (the earliest), if any.
+export const openQfOf = (row) => (row?.queryFollowUps || []).find(isOpenQf) || null;
+// When an open QF is due: its call time, else the end of its day.
+export const qfDueAt = (qf) => (qf ? new Date(qf.callAt || `${qf.targetDate}T23:59:59`) : null);
 
-// Raised -> answered -> sent -> follow-up -> solved on one slim line (hover a step for who did it).
+// Raised -> answered -> sent -> (follow-up) -> solved on one slim line (hover a step for who did it). The follow-up
+// step is there only when the query has a Query Follow-up (the one still to do, else the last). The follow-up that was
+// once set while sending, or written on the query itself, is not a step any more (user, 2026-12-27): such a query
+// stands at "Sent to patient"; what was written stays under "All steps with time".
 export function ProgressSteps({ row }) {
-  const lastFollowUp = row.followUps?.[row.followUps.length - 1];
+  const qfs = row.queryFollowUps || [];
+  const openQf = openQfOf(row);
+  const lastQf = openQf || qfs[qfs.length - 1];
+  const followUp = lastQf
+    ? [[`Follow-up ${lastQf.code}`, openQf ? null : (lastQf.doneAt || lastQf.callAt || `${lastQf.targetDate}T12:00:00`), lastQf.assigneeName]]
+    : [];
   const steps = [
     ['Raised', row.askedAt || row.createdAt, row.requestedByName],
     ['Doctor answered', row.adviceGivenAt, row.adviceGivenByName],
     ['Sent to patient', row.sentToPatientAt, row.sentToPatientByName],
-    [lastFollowUp ? lastFollowUp.outcomeLabel : 'Follow-up', lastFollowUp?.at, lastFollowUp?.byName],
+    ...followUp,
     ['Solved', row.resolvedAt, row.resolvedByName],
   ];
   const current = steps.findIndex(([, at]) => !at);
   return (
     <ol className="flex flex-wrap items-center gap-y-1.5">
       {steps.map(([label, at, by], i) => {
-        const done = Boolean(at) && (i !== 3 || row.progress === 'solved' || lastFollowUp?.outcome === 'satisfied');
-        const isNow = i === current || (i === 3 && Boolean(at) && !done);
+        const done = Boolean(at);
+        const isNow = i === current;
         return (
           <li key={i} className="flex items-center">
             {i > 0 && <span className={`mx-1 h-px w-3 sm:w-5 ${done || isNow ? 'bg-[#1F6B41]/40' : 'bg-charcoal/15'}`} />}
@@ -67,14 +80,14 @@ export function ProgressSteps({ row }) {
   );
 }
 
-// The rounds of one query as they happened: the patient's question, the doctor's answer, sending it to the patient
-// and the follow-ups - then the next question if the PCC asked the doctor again.
+// The rounds of one query as they happened: the patient's question, the doctor's answer and sending it to the patient
+// - then the next question if the PCC asked the doctor again. (A follow-up is a Query Follow-up, listed on the card.)
 // waiting(round) renders the answer box while the doctor has not answered the latest question.
 export function QueryThread({ row, waiting }) {
   const current = {
     query: row.query, queryImages: row.queryImages, askedAt: row.askedAt || row.createdAt, askedByName: row.requestedByName, isUrgent: row.isUrgent,
     advice: row.advice, adviceVoice: row.adviceVoice, adviceGivenAt: row.adviceGivenAt, adviceGivenByName: row.adviceGivenByName,
-    sentToPatientAt: row.sentToPatientAt, sentToPatientByName: row.sentToPatientByName, sentViaLabel: row.sentViaLabel, sentNote: row.sentNote, followUps: row.followUps || [],
+    sentToPatientAt: row.sentToPatientAt, sentToPatientByName: row.sentToPatientByName, sentViaLabel: row.sentViaLabel, sentNote: row.sentNote,
   };
   const rounds = [...(row.rounds || []), current];
   const many = rounds.length > 1;
@@ -105,12 +118,9 @@ export function QueryThread({ row, waiting }) {
                 </> : latest && waiting ? waiting(r) : <p className="flex items-center gap-1.5 text-sm text-[#9C6B2E]"><Clock size={14} />Waiting for the doctor · {waitedFor(r.askedAt)}</p>}
               </div>
             </div>
-            {(r.sentToPatientAt || r.followUps?.length > 0) && (
+            {r.sentToPatientAt && (
               <ul className="mt-2.5 space-y-1.5 border-t border-dashed border-cardline pl-3 pt-2 text-xs sm:pl-9">
                 {r.sentToPatientAt && <li className="flex flex-wrap items-center gap-1.5"><Send size={12} className="text-sage" /><b className="text-charcoal">Sent to patient</b><span className="text-charcoal/60">· {r.sentViaLabel} · {formatDateTime(r.sentToPatientAt)}{r.sentToPatientByName ? ` · ${r.sentToPatientByName}` : ''}</span>{r.sentNote && <span className="w-full pl-5 text-charcoal/70">{r.sentNote}</span>}</li>}
-                {(r.followUps || []).map((f) => (
-                  <li key={f.id || f.at} className="flex flex-wrap items-center gap-1.5"><PhoneCall size={12} className="text-sage" /><Badge tone={OUTCOME_TONE[f.outcome] || 'default'}>{f.outcomeLabel}</Badge><span className="text-charcoal/60">{formatDateTime(f.at)}{f.byName ? ` · ${f.byName}` : ''}{f.nextAt ? ` · next call ${formatDateTime(f.nextAt)}` : ''}</span>{f.note && <span className="w-full pl-5 text-charcoal/70">{f.note}</span>}</li>
-                ))}
               </ul>
             )}
           </li>

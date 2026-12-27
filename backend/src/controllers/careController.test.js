@@ -594,3 +594,58 @@ test('a query follow-up made from a patient query is linked to it; made, done an
   await call(c.confirmQuery, { params: { id: String(plain._id) }, body: { result: 'yes' }, user: pcc });
   assert.equal(entry.timeline.length, before);
 });
+
+test('a query follow-up can close its patient query: only when the answer is with the patient and no other QF is open', async () => {
+  const Patient = require('../models/Patient');
+  const adviceId = id();
+  const aQuery = (extra = {}) => {
+    const entry = new AdviceRequest({ _id: adviceId, patient: id(), stage: 1, query: 'Can he eat non-veg?', requestedBy: pcc._id, requestedByName: pcc.name, status: 'advice_given', advice: 'Yes, twice a week', adviceGivenAt: new Date(), sentToPatientAt: new Date(), ...extra });
+    mock.method(entry, 'save', async () => entry);
+    mock.method(AdviceRequest, 'findById', async () => entry);
+    return entry;
+  };
+  const aFollowUp = () => aSession({ kind: 'query', seq: 1, code: 'QF-01', title: 'Query Follow-up 01', day: 25, query: { topic: 'advice', topicLabel: 'Query / advice being followed', note: 'Check', advice: adviceId, byName: pcc.name } });
+  const pushed = [];
+  mock.method(Patient, 'updateOne', (filter, update) => { pushed.push(update.$push.activityLog); return Promise.resolve({}); });
+  let others = null;
+  mock.method(CareSession, 'exists', async () => others);
+  const yes = c.QUERY_RESULTS.advice.yes;
+
+  // Ticked, the answer is with the patient: the QF is done and the query is solved on the same save.
+  let entry = aQuery();
+  let doc = aFollowUp();
+  let done = await call(c.confirmQuery, { params: { id: String(doc._id) }, body: { result: 'yes', solveQuery: true }, user: pcc });
+  assert.equal(done.error, null);
+  assert.equal(done.body.querySolved, true);
+  assert.equal(doc.status, 'completed');
+  assert.ok(entry.resolvedAt);
+  assert.equal(entry.resolvedByName, pcc.name);
+  assert.deepEqual(entry.timeline.slice(-2).map((t) => [t.action, t.details]), [['Query follow-up done', `QF-01: ${yes}`], ['Query solved', `After QF-01: ${yes}`]]);
+  assert.match(doc.log.at(-1).text, /patient query is solved/);
+  assert.deepEqual(pushed.map((p) => [p.action, p.actorName]), [['Patient query solved after QF-01 (Phase 1)', pcc.name]]);
+
+  // Not ticked: only the QF is done.
+  entry = aQuery();
+  doc = aFollowUp();
+  done = await call(c.confirmQuery, { params: { id: String(doc._id) }, body: { result: 'yes' }, user: pcc });
+  assert.equal(done.body.querySolved, undefined);
+  assert.equal(entry.resolvedAt, null);
+  assert.equal(entry.timeline.at(-1).action, 'Query follow-up done');
+
+  // Asked the doctor again meanwhile (the answer is not with the patient): the QF is done, the query stays open.
+  entry = aQuery({ status: 'requested', sentToPatientAt: null });
+  doc = aFollowUp();
+  done = await call(c.confirmQuery, { params: { id: String(doc._id) }, body: { result: 'yes', solveQuery: true }, user: pcc });
+  assert.equal(done.body.querySolved, false);
+  assert.equal(doc.status, 'completed');
+  assert.equal(entry.resolvedAt, null);
+
+  // Another QF of the same query is still to do: the query stays open.
+  entry = aQuery();
+  doc = aFollowUp();
+  others = { _id: id() };
+  done = await call(c.confirmQuery, { params: { id: String(doc._id) }, body: { result: 'yes', solveQuery: 'true' }, user: pcc });
+  assert.equal(done.body.querySolved, false);
+  assert.equal(entry.resolvedAt, null);
+  assert.equal(pushed.length, 1);
+});

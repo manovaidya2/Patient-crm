@@ -1,8 +1,10 @@
 const mongoose = require('mongoose');
 
 // A patient's query that the PCC raises with the doctor (usually while taking the patient's follow-up), and its
-// whole life: raised -> doctor answers (written / voice) -> PCC sends it to the patient -> PCC follows up ->
-// the patient is satisfied and the PCC marks it solved. Every step is timestamped in `timeline`.
+// whole life: raised -> doctor answers (written / voice) -> PCC sends it to the patient -> the PCC marks it solved.
+// When the patient needs a call after the answer, the PCC makes a Query Follow-up (QF, a CareSession of kind "query"
+// linked by query.advice): that is the only follow-up of a query (user, 2026-12-27). Every step is timestamped in
+// `timeline`.
 // If the patient is not satisfied the PCC asks the doctor again: the earlier question and answer move to `rounds`.
 // While the doctor has not answered, the PCC can ring the doctor's alarm (`alarms`).
 const FOLLOW_UP_OUTCOMES = ['satisfied', 'not_satisfied', 'not_reachable', 'call_back'];
@@ -126,7 +128,8 @@ const adviceRequestSchema = new mongoose.Schema(
     sentToPatientByName: { type: String, trim: true, default: '' },
     sentVia: { type: String, enum: [...SENT_VIA, ''], default: '' },
     sentNote: { type: String, trim: true, default: '' },
-    // Follow-ups after sending; the next one due (reminders).
+    // Follow-ups written on the query itself, and the next one due: only on queries from before 2026-12-27 (kept and
+    // shown as history; nothing new is written here, a follow-up is a Query Follow-up now).
     followUps: { type: [followUpSchema], default: [] },
     nextFollowUpAt: { type: Date, default: null, index: true },
     // Solved after the patient was satisfied.

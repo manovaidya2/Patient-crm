@@ -458,8 +458,19 @@ export default function CareSessionPage() {
                   <DictationButton value={fields.qNote || ''} onChange={(v) => set('qNote', v)} className="absolute bottom-2 right-2" />
                 </div>
               </div>
+              {/* Made from a patient query whose answer is with the patient: the query can be closed with this call. */}
+              {data.linkedQuery?.canClose && (
+                <label className="flex items-start gap-2 rounded-lg border border-[#B7D7C2] bg-[#EEF7F1] px-3 py-2 text-[12.5px]">
+                  <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[#1F6B41]" checked={Boolean(fields.qSolve)} onChange={(e) => set('qSolve', e.target.checked)} />
+                  <span><b className="text-[#1F6B41]">Mark the patient query{data.linkedQuery.ref ? ` ${data.linkedQuery.ref}` : ''} solved</b><span className="block text-charcoal/60">Tick it when nothing more is needed on the query. Unticked, the query stays open in Patient Queries.</span></span>
+                </label>
+              )}
               <div className="flex justify-end">
-                <Button disabled={busy || !fields.qResult} onClick={() => run(() => api.post(`/care/sessions/${id}/confirm`, { result: fields.qResult, note: fields.qNote || '' }), 'Confirmed — query follow-up done')}><CheckCircle2 size={14} className="mr-1 inline" />Save &amp; complete</Button>
+                <Button disabled={busy || !fields.qResult} onClick={async () => {
+                  const closing = Boolean(data.linkedQuery?.canClose && fields.qSolve);
+                  const res = await run(() => api.post(`/care/sessions/${id}/confirm`, { result: fields.qResult, note: fields.qNote || '', ...(closing ? { solveQuery: true } : {}) }), 'Confirmed — query follow-up done');
+                  if (res && closing) setNotice(res.querySolved ? 'Confirmed — query follow-up done and the patient query solved' : 'Confirmed — query follow-up done. The patient query is still open: close it from Patient Queries.');
+                }}><CheckCircle2 size={14} className="mr-1 inline" />Save &amp; complete</Button>
               </div>
             </div>
           ) : (

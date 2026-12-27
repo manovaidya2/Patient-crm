@@ -58,7 +58,7 @@ const closeReasonsFor = (session) => CLOSE_REASONS.filter((r) => !r.kinds || r.k
 // Query follow-up (QF-01 ..., asked 2026-12-04, the earlier "short follow-up"): the PCC makes one by hand with what to
 // confirm on a call. It has the call (call time, reschedule, call details) and the confirmation, no form.
 // A Query Follow-up of a patient query writes its steps on that query (utils/queryTimeline).
-const { noteOnQuery, qfWhen } = require('../utils/queryTimeline');
+const { noteOnQuery, qfWhen, solveQuery, canSolve, tellQuery } = require('../utils/queryTimeline');
 const QUERY_TOPICS = { advice: 'Query / advice being followed', medicine: 'Stopped medicine started again', other: 'Other' };
 const QUERY_RESULTS = {
   advice: { yes: 'Yes — being followed', partly: 'Partly', no: 'No — not being followed' },
@@ -194,15 +194,18 @@ const getSession = asyncHandler(async (req, res) => {
   const session = await loadSession(req);
   const Patient = require('../models/Patient');
   const template = templateFor(session);
-  const [context, leaves, contact] = await Promise.all([
+  const [context, leaves, contact, linked] = await Promise.all([
     buildContext(session.toObject(), req.user, template), leavesFor([session]),
     Patient.findById(session.patient).select('patientName patientCode number alternateNumber guardianName relativeName age category').lean(),
+    // The patient query this QF follows: it can be closed with the QF once its answer is with the patient.
+    isQuery(session) && session.query?.advice ? require('../models/AdviceRequest').findById(session.query.advice).select('ref status sentToPatientAt resolvedAt').lean().catch(() => null) : null,
   ]);
   res.json({
     success: true, session: viewOf(session.toObject(), { leaves, full: true }), template, context,
     contact: contact ? { name: contact.patientName, code: contact.patientCode || '', phone: contact.number || '', alternate: contact.alternateNumber || '', parent: contact.guardianName || contact.relativeName || '', age: contact.age || '', category: contact.category || '' } : null,
     canAct: mayAct(req.user, session), canManage: manages(req.user), missedReasons: MISSED_REASONS, closeReasons: closeReasonsFor(session), attemptOutcomes: ATTEMPT_LABEL,
     queryTopics: QUERY_TOPICS, queryResults: isQuery(session) ? QUERY_RESULTS[session.query?.topic] || QUERY_RESULTS.other : null,
+    linkedQuery: linked ? { id: String(linked._id), ref: linked.ref || '', solved: Boolean(linked.resolvedAt), canClose: canSolve(linked) } : null,
   });
 });
 
@@ -259,13 +262,16 @@ const createQuery = asyncHandler(async (req, res) => {
     log: [{ at: now, byName: req.user.name, text: `Query follow-up made${from ? ` (from ${from.code})` : advice ? ' (from the patient query)' : ''} for ${day}: ${QUERY_TOPICS[topic]} — ${said}` }],
   });
   if (callAt) syncCallReminder(session, req.user.name);
-  if (advice) await noteOnQuery(advice._id, req.user, 'Query follow-up set', `${qfWhen(session)} — ${said}`);
+  const changed = advice ? await noteOnQuery(advice._id, req.user, 'Query follow-up set', `${qfWhen(session)} — ${said}`) : null;
   res.status(201);
   await respond(req, res, session);
+  tellQuery(req, changed);
 });
 
-// @route POST /api/care/sessions/:id/confirm  { result: yes | partly | no, note }  - what the parents said on the call:
-// the query follow-up is done. The details are needed when it is not (fully) being done.
+// @route POST /api/care/sessions/:id/confirm  { result: yes | partly | no, note, solveQuery }  - what the parents said on
+// the call: the query follow-up is done. The details are needed when it is not (fully) being done.
+// solveQuery (a QF made from a patient query): the query is closed with it - when its answer is with the patient and no
+// other QF of it is still to do. The answer says whether it was (`querySolved`).
 const confirmQuery = asyncHandler(async (req, res) => {
   const session = await loadSession(req, { act: true });
   openOnly(session);
@@ -280,8 +286,22 @@ const confirmQuery = asyncHandler(async (req, res) => {
   Object.assign(session, { status: 'completed', completedAt: now, completedBy: req.user._id, completedByName: req.user.name });
   if (!session.callAt) session.callAt = now;
   note(session, req.user, `Confirmed: ${labels[result]}${said ? ` — ${said.slice(0, 200)}` : ''}`);
-  await noteOnQuery(session.query?.advice, req.user, 'Query follow-up done', `${session.code}: ${labels[result]}${said ? ` — ${said}` : ''}`);
-  await respond(req, res, session);
+  const wantsClose = Boolean(session.query?.advice) && (req.body?.solveQuery === true || req.body?.solveQuery === 'true');
+  const otherOpen = wantsClose ? await CareSession.exists({ _id: { $ne: session._id }, kind: 'query', 'query.advice': session.query.advice, status: { $in: C.OPEN } }) : null;
+  let closed = false;
+  const changed = await noteOnQuery(session.query?.advice, req.user, 'Query follow-up done', `${session.code}: ${labels[result]}${said ? ` — ${said}` : ''}`, wantsClose && !otherOpen ? (entry) => {
+    if (!canSolve(entry)) return;
+    solveQuery(entry, req.user, '', now, `After ${session.code}: ${labels[result]}`);
+    closed = true;
+  } : null);
+  const querySolved = closed && Boolean(changed);
+  if (querySolved) {
+    note(session, req.user, 'The patient query is solved with this follow-up');
+    await require('../models/Patient').updateOne({ _id: session.patient }, { $push: { activityLog: { action: `Patient query solved after ${session.code} (Phase ${changed.stage || '-'})`, details: labels[result], actorName: req.user.name, actorRole: req.user.role || '' } } })
+      .catch((error) => console.error(`Patient activity not written: ${error.message}`));
+  }
+  await respond(req, res, session, wantsClose ? { querySolved } : {});
+  tellQuery(req, changed);
 });
 
 const openOnly = (session) => { if (!C.isOpen(session)) fail(`This session is already ${session.status === 'completed' ? 'done' : session.status}`); };
@@ -514,8 +534,8 @@ const closeSession = asyncHandler(async (req, res) => {
   if (picked.missed) Object.assign(session, { status: 'missed', missedAt: now, missedReason: line, missedByName: req.user.name });
   else Object.assign(session, { status: 'cancelled', cancelledAt: now, cancelReason: line, cancelledByName: req.user.name });
   note(session, req.user, `Closed: ${line} (${notConnected} call${notConnected === 1 ? '' : 's'} not connected)`);
-  if (isQuery(session)) await noteOnQuery(session.query?.advice, req.user, 'Query follow-up closed', `${session.code}: ${line}`);
-  if (!C.notApplicable(session)) return respond(req, res, session);
+  const changed = isQuery(session) ? await noteOnQuery(session.query?.advice, req.user, 'Query follow-up closed', `${session.code}: ${line}`) : null;
+  if (!C.notApplicable(session)) { await respond(req, res, session); tellQuery(req, changed); return undefined; }
   await session.save();
   const moved = await require('../utils/careService').repackFoundation({ session, user: req.user });
   return respond(req, res, session, { moved });

@@ -33,7 +33,7 @@ const applyVoice = async (entry, req) => {
   }
 };
 // The query's timeline (shared with the Care Schedule, whose Query Follow-ups write on it) and its QFs.
-const { adviceSummary, timelineOf, track, followUpsOfQueries } = require('../utils/queryTimeline');
+const { adviceSummary, timelineOf, track, followUpsOfQueries, solveQuery, isOpenQf, openFollowUpOf } = require('../utils/queryTimeline');
 // A rejected request should not leave its recording or its photos behind.
 const discardUpload = (req) => Promise.all([req.file, ...(Array.isArray(req.files) ? req.files : [])].filter((f) => f?.path).map((f) => fsp.unlink(f.path).catch(() => {})));
 
@@ -62,20 +62,19 @@ const keepingImages = (handler) => asyncHandler(async (req, res, next) => {
 const ADVICE_PATIENT_SELECT = 'patientName patientCode number assignedDoctor approvalStatus stages.number stages.recordFileUrl stages.recordFileName stages.recordFiles';
 // The PCC's query list only needs who the patient is.
 const QUERY_PATIENT_SELECT = 'patientName patientCode number assignedDoctor approvalStatus';
-const { FOLLOW_UP_OUTCOMES, SENT_VIA } = AdviceRequest;
+const { SENT_VIA } = AdviceRequest;
 const SENT_VIA_LABEL = { whatsapp: 'WhatsApp', call: 'On call', in_person: 'In person', other: 'Other' };
 const OUTCOME_LABEL = { satisfied: 'Patient satisfied', not_satisfied: 'Patient not satisfied', not_reachable: 'Not reachable', call_back: 'Asked to call back' };
-const DAY_MS = 24 * 60 * 60 * 1000;
 const fail = (message, statusCode = 400) => { throw Object.assign(new Error(message), { statusCode }); };
 const clean = (v, max = 2000) => String(v ?? '').trim().slice(0, max);
 const plain = (x) => (x && typeof x.toObject === 'function' ? x.toObject() : x);
 const iso = (d) => (d ? new Date(d).toISOString() : null);
-const istTime = (d) => new Date(d).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
-const dateOf = (v, label) => { const d = new Date(v); if (Number.isNaN(d.getTime())) fail(`Enter a valid ${label}`); return d; };
 const voiceView = (v) => (v?.url ? { url: v.url, durationSec: v.durationSec ?? null, at: v.at || null } : null);
 
-// Where the query is: with the doctor -> answer to send -> follow-up -> solved.
-const progressOf = (e) => (e.resolvedAt ? 'solved' : e.status === 'requested' ? 'with_doctor' : !e.sentToPatientAt ? 'to_send' : 'follow_up');
+// Where the query is: with the doctor -> answer to send -> sent (to close, or a Query Follow-up is made) -> solved.
+// "follow_up": the answer is with the patient and a Query Follow-up (QF) of it is still to do. The follow-up of a query
+// is only its QF (user, 2026-12-27); the follow-ups once written on the query itself are kept and shown as history.
+const progressOf = (e, qfs = []) => (e.resolvedAt ? 'solved' : e.status === 'requested' ? 'with_doctor' : !e.sentToPatientAt ? 'to_send' : qfs.some(isOpenQf) ? 'follow_up' : 'sent');
 const followUpView = (f) => ({ id: f._id ? String(f._id) : '', at: f.at, outcome: f.outcome, outcomeLabel: OUTCOME_LABEL[f.outcome] || f.outcome, note: f.note || '', nextAt: f.nextAt || null, byName: f.byName || '' });
 const io = (req) => req.app?.get?.('io');
 // The doctors' lists, the PCC who raised it and the admins / managers refresh at once.
@@ -109,7 +108,7 @@ const getStageRecordAttachments = (entry) => {
   return files;
 };
 
-const formatAdvice = (entry) => ({
+const formatAdvice = (entry, qfs = []) => ({
   id: entry._id,
   // The Query ID (Q-000123).
   ref: entry.ref || '',
@@ -134,15 +133,14 @@ const formatAdvice = (entry) => ({
   adviceGivenByName: entry.adviceGivenByName || '',
   adviceVoice: entry.adviceVoice?.url ? { url: entry.adviceVoice.url, durationSec: entry.adviceVoice.durationSec ?? null, at: entry.adviceVoice.at || null } : null,
   askedAt: entry.askedAt || entry.createdAt,
-  progress: progressOf(entry),
+  progress: progressOf(entry, qfs),
   sentToPatientAt: entry.sentToPatientAt || null,
   sentToPatientByName: entry.sentToPatientByName || '',
   sentVia: entry.sentVia || '',
   sentViaLabel: SENT_VIA_LABEL[entry.sentVia] || '',
   sentNote: entry.sentNote || '',
+  // Follow-ups written on the query itself before 2026-12-27 (history only: a follow-up is a Query Follow-up now).
   followUps: (entry.followUps || []).map(followUpView),
-  nextFollowUpAt: entry.nextFollowUpAt || null,
-  followUpDue: Boolean(entry.nextFollowUpAt && new Date(entry.nextFollowUpAt) <= new Date()),
   resolvedAt: entry.resolvedAt || null,
   resolvedByName: entry.resolvedByName || '',
   resolvedNote: entry.resolvedNote || '',
@@ -151,8 +149,8 @@ const formatAdvice = (entry) => ({
   // Earlier questions and answers (the PCC asked the doctor again).
   rounds: (entry.rounds || []).map((r) => { const x = plain(r); return { query: x.query, queryImages: imagesView(x.queryImages), askedAt: x.askedAt, askedByName: x.askedByName, isUrgent: Boolean(x.isUrgent), advice: x.advice || '', adviceVoice: voiceView(x.adviceVoice), adviceGivenAt: x.adviceGivenAt, adviceGivenByName: x.adviceGivenByName || '', sentToPatientAt: x.sentToPatientAt, sentToPatientByName: x.sentToPatientByName || '', sentViaLabel: SENT_VIA_LABEL[x.sentVia] || '', sentNote: x.sentNote || '', followUps: (x.followUps || []).map(followUpView) }; }),
   timeline: timelineOf(entry),
-  // Its Query Follow-ups (filled by withFollowUps where the PCC works on it).
-  queryFollowUps: [],
+  // Its Query Follow-ups (given by withFollowUps).
+  queryFollowUps: qfs,
   createdAt: entry.createdAt,
   updatedAt: entry.updatedAt,
 });
@@ -282,7 +280,8 @@ const listAdviceGiven = asyncHandler(async (req, res) => {
     .sort({ adviceGivenAt: -1, updatedAt: -1 })
     .limit(200);
 
-  res.status(200).json({ success: true, rows: rows.map(formatAdvice) });
+  // With their Query Follow-ups: where each query stands is the same as the PCC sees it.
+  res.status(200).json({ success: true, rows: await withFollowUps(rows) });
 });
 
 const getUnreadAdviceCount = asyncHandler(async (req, res) => {
@@ -446,7 +445,7 @@ const updateAdviceAnswer = asyncHandler(async (req, res) => {
   res.status(200).json({ success: true, advice: formatAdvice(entry) });
 });
 
-// ---- The PCC's side: send the answer, follow up, solve, ask again, ring the doctor ----
+// ---- The PCC's side: send the answer, solve, ask again, ring the doctor (the follow-up is a Query Follow-up) ----
 
 // The PCC who raised it, the PCC the patient is assigned to, or the admin / manager.
 // The queries as the Patient Queries page shows them: each with its Query Follow-ups (QF), and (with `user`) whether
@@ -454,7 +453,7 @@ const updateAdviceAnswer = asyncHandler(async (req, res) => {
 const withFollowUps = async (rows, user = null) => {
   const map = await followUpsOfQueries(rows.map((r) => r._id));
   return rows.map((r) => ({
-    ...formatAdvice(r), queryFollowUps: map.get(String(r._id)) || [],
+    ...formatAdvice(r, map.get(String(r._id)) || []),
     ...(user ? { canAct: canRequestAdvice(user) && (isAdminLike(user) || String(r.requestedBy) === String(user._id) || (user.role === ROLES.ASSISTANT_DOCTOR && Boolean(r.patient?.assignedDoctor) && canAccessPatient(user, r.patient))) } : {}),
   }));
 };
@@ -484,13 +483,15 @@ const saveAndSend = async (req, res, entry, patient, activity, details = '') => 
   res.status(200).json({ success: true, advice: (await withFollowUps([entry], req.user))[0] });
 };
 
-const solve = (entry, user, note, now) => {
-  Object.assign(entry, { resolvedAt: now, resolvedBy: user._id, resolvedByName: user.name, resolvedNote: note, nextFollowUpAt: null });
-  track(entry, user, 'Query solved', note || 'Patient satisfied');
+// A query with a Query Follow-up still to do is not closed over it: that call is done (or closed) first.
+const noOpenFollowUp = async (entry) => {
+  const qf = await openFollowUpOf(entry._id);
+  if (qf) fail(`Complete or close its query follow-up ${qf.code} first`);
 };
 
-// @route POST /api/advice/:id/sent   { via: whatsapp|call|in_person|other, note, followUpAt }
-// The PCC sent the doctor's answer to the patient; the follow-up is due at followUpAt (default: a day later).
+// @route POST /api/advice/:id/sent   { via: whatsapp|call|in_person|other, note, solve }
+// The PCC sent the doctor's answer to the patient. With `solve` the query is closed with it (no call is needed).
+// Otherwise it waits under "Sent to patient": the PCC marks it solved, or makes a Query Follow-up from the card.
 const markSentToPatient = asyncHandler(async (req, res) => {
   const { entry, patient } = await loadForPcc(req);
   if (entry.resolvedAt) fail('This query is already solved');
@@ -498,48 +499,27 @@ const markSentToPatient = asyncHandler(async (req, res) => {
   if (entry.sentToPatientAt) fail('Already marked as sent to the patient');
   const via = String(req.body?.via || '');
   if (!SENT_VIA.includes(via)) fail('Select how the answer was sent to the patient');
+  const solveNow = flag(req.body?.solve);
+  if (solveNow) await noOpenFollowUp(entry);
   const now = new Date();
   const note = clean(req.body?.note, 1000);
-  const followUpAt = req.body?.followUpAt ? dateOf(req.body.followUpAt, 'follow-up time') : new Date(now.getTime() + DAY_MS);
-  if (followUpAt.getTime() < now.getTime() - 5 * 60 * 1000) fail('The follow-up time is in the past');
-  Object.assign(entry, { sentToPatientAt: now, sentToPatientBy: req.user._id, sentToPatientByName: req.user.name, sentVia: via, sentNote: note, nextFollowUpAt: followUpAt });
-  track(entry, req.user, 'Sent to the patient', `${SENT_VIA_LABEL[via]}${note ? ` - ${note}` : ''} · follow-up ${istTime(followUpAt)}`);
-  await saveAndSend(req, res, entry, patient, "Doctor's answer sent to the patient", `${SENT_VIA_LABEL[via]}${note ? ` - ${note}` : ''}`);
+  const how = `${SENT_VIA_LABEL[via]}${note ? ` - ${note}` : ''}`;
+  Object.assign(entry, { sentToPatientAt: now, sentToPatientBy: req.user._id, sentToPatientByName: req.user.name, sentVia: via, sentNote: note, nextFollowUpAt: null });
+  track(entry, req.user, 'Sent to the patient', how);
+  if (solveNow) solveQuery(entry, req.user, '', now, 'Closed with the answer: no follow-up needed');
+  await saveAndSend(req, res, entry, patient, solveNow ? "Doctor's answer sent to the patient and the query solved" : "Doctor's answer sent to the patient", how);
 });
 
-// @route POST /api/advice/:id/follow-up   { outcome, note, nextAt, solve }
-// After sending: how the patient is. Satisfied -> it can be solved at once; otherwise the next call is set (or the
-// PCC asks the doctor again).
-const addQueryFollowUp = asyncHandler(async (req, res) => {
-  const { entry, patient } = await loadForPcc(req);
-  if (entry.resolvedAt) fail('This query is already solved');
-  if (!entry.sentToPatientAt) fail("Send the doctor's answer to the patient first");
-  const outcome = String(req.body?.outcome || '');
-  if (!FOLLOW_UP_OUTCOMES.includes(outcome)) fail('Select how the follow-up went');
-  const now = new Date();
-  const note = clean(req.body?.note, 1000);
-  let nextAt = req.body?.nextAt ? dateOf(req.body.nextAt, 'next follow-up time') : null;
-  if (['not_reachable', 'call_back'].includes(outcome) && !nextAt) fail('Set when to call the patient again');
-  if (outcome === 'not_satisfied' && !note) fail('Write what the patient is still not satisfied with');
-  if (nextAt && nextAt.getTime() < now.getTime() - 5 * 60 * 1000) fail('The next follow-up time is in the past');
-  if (outcome === 'satisfied') nextAt = null;
-  entry.followUps.push({ at: now, outcome, note, nextAt, byName: req.user.name, byRole: req.user.role });
-  entry.nextFollowUpAt = nextAt;
-  track(entry, req.user, 'Follow-up', `${OUTCOME_LABEL[outcome]}${note ? ` - ${note}` : ''}${nextAt ? ` · next call ${istTime(nextAt)}` : ''}`);
-  const solveNow = outcome === 'satisfied' && (req.body?.solve === true || req.body?.solve === 'true');
-  if (solveNow) solve(entry, req.user, clean(req.body?.solveNote, 1000), now);
-  await saveAndSend(req, res, entry, patient, solveNow ? 'Patient query solved after follow-up' : 'Patient query follow-up', `${OUTCOME_LABEL[outcome]}${note ? ` - ${note}` : ''}`);
-});
-
-// @route POST /api/advice/:id/resolve   { note }   Only after a follow-up where the patient was satisfied.
+// @route POST /api/advice/:id/resolve   { note }
+// Closes the query: once the answer is with the patient and no Query Follow-up of it is still to do.
 const resolveQuery = asyncHandler(async (req, res) => {
   const { entry, patient } = await loadForPcc(req);
   if (entry.resolvedAt) fail('This query is already solved');
+  if (entry.status !== 'advice_given') fail('The doctor has not answered yet');
   if (!entry.sentToPatientAt) fail("Send the doctor's answer to the patient first");
-  const last = entry.followUps[entry.followUps.length - 1];
-  if (!last || last.outcome !== 'satisfied') fail('Take the follow-up first: a query is solved once the patient is satisfied');
+  await noOpenFollowUp(entry);
   const note = clean(req.body?.note, 1000);
-  solve(entry, req.user, note, new Date());
+  solveQuery(entry, req.user, note, new Date());
   await saveAndSend(req, res, entry, patient, 'Patient query solved', note);
 });
 
@@ -616,26 +596,26 @@ const listPatientQueries = asyncHandler(async (req, res) => {
     const mine = req.user.role === ROLES.ASSISTANT_DOCTOR ? await Patient.find({ assignedDoctor: req.user._id }).distinct('_id') : [];
     filter.$or = [{ requestedBy: req.user._id }, ...(mine.length ? [{ patient: { $in: mine } }] : [])];
   }
-  const rows = await AdviceRequest.find(filter).populate('patient', QUERY_PATIENT_SELECT)
-    .sort(solved ? { resolvedAt: -1 } : { updatedAt: -1 }).limit(solved ? 200 : 400).lean();
-  res.json({ success: true, rows: await withFollowUps(rows, req.user) });
+  // With the open ones: how many are solved (only the number, so the Solved tab shows it before its list is opened).
+  const [rows, solvedCount] = await Promise.all([
+    AdviceRequest.find(filter).populate('patient', QUERY_PATIENT_SELECT).sort(solved ? { resolvedAt: -1 } : { updatedAt: -1 }).limit(solved ? 200 : 400).lean(),
+    AdviceRequest.countDocuments({ ...filter, resolvedAt: { $ne: null } }),
+  ]);
+  res.json({ success: true, rows: await withFollowUps(rows, req.user), solvedCount });
 });
 
-// Open work of the PCC (My Day, sidebar count): answers to send, follow-ups due in the next 24 hours or late, and
-// patients not satisfied with no next step yet.
-const pccQueryWork = async (user, now = new Date()) => {
+// Open work of the PCC (My Day, sidebar count): answers to send, and queries whose answer is with the patient that are
+// neither closed nor have a Query Follow-up still to do. (An open Query Follow-up is work of the Care Schedule.)
+const pccQueryWork = async (user) => {
   const filter = { resolvedAt: null, status: 'advice_given' };
   if (!isAdminLike(user)) filter.requestedBy = user._id;
-  const rows = await AdviceRequest.find(filter).select('patient stage query adviceGivenAt sentToPatientAt nextFollowUpAt followUps.outcome followUps.at').populate('patient', 'patientName patientCode').lean();
-  const soon = now.getTime() + DAY_MS;
+  const rows = await AdviceRequest.find(filter).select('patient stage query adviceGivenAt sentToPatientAt').populate('patient', 'patientName patientCode').lean();
+  const qfs = await followUpsOfQueries(rows.filter((r) => r.sentToPatientAt).map((r) => r._id));
   const out = [];
   for (const r of rows) {
     const base = { id: String(r._id), patientId: String(r.patient?._id || r.patient), patientName: r.patient?.patientName || 'Patient', patientCode: r.patient?.patientCode || '', stage: r.stage, query: String(r.query || '').slice(0, 80) };
-    const last = (r.followUps || [])[(r.followUps || []).length - 1];
-    if (!r.sentToPatientAt) out.push({ ...base, what: "Doctor answered - send it to the patient", due: r.adviceGivenAt });
-    else if (r.nextFollowUpAt && new Date(r.nextFollowUpAt).getTime() <= soon) out.push({ ...base, what: new Date(r.nextFollowUpAt) < now ? 'Follow-up late' : 'Follow-up due', due: r.nextFollowUpAt });
-    else if (!r.nextFollowUpAt && last?.outcome === 'not_satisfied') out.push({ ...base, what: 'Patient not satisfied - ask the doctor again or set the next call', due: last.at });
-    else if (!r.nextFollowUpAt && last?.outcome === 'satisfied') out.push({ ...base, what: 'Patient satisfied - mark the query solved', due: last.at });
+    if (!r.sentToPatientAt) out.push({ ...base, what: 'Doctor answered - send it to the patient', due: r.adviceGivenAt });
+    else if (!(qfs.get(String(r._id)) || []).some(isOpenQf)) out.push({ ...base, what: 'Sent to the patient - mark it solved or make a query follow-up', due: r.sentToPatientAt });
   }
   return out;
 };
@@ -644,7 +624,6 @@ module.exports = {
   withFollowUps,
   ADVICE_PATIENT_SELECT,
   markSentToPatient,
-  addQueryFollowUp,
   resolveQuery,
   askDoctorAgain,
   ringDoctorAlarm,
