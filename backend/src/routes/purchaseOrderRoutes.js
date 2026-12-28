@@ -1,7 +1,7 @@
 const express = require('express');
 const {
   PO_VIEW_ROLES, PO_CREATE_ROLES, PO_VERIFY_ROLES,
-  listPurchaseOrders, getPurchaseOrder, getPurchaseOrderForm, uploadPaperFiles, createPurchaseOrder, updatePurchaseOrder, adminEditPurchaseOrder, addPurchaseOrderPayment,
+  listPurchaseOrders, getPurchaseOrder, getPurchaseOrderForm, uploadPaperFiles, createPurchaseOrder, updatePurchaseOrder, adminEditPurchaseOrder, getAdminEditForm, addPurchaseOrderPayment,
   verifyDetails, verifyPayment, rejectPurchaseOrder, requestMedicine, updateMedicineRequest, activatePhase, revertStep, updatePlan, deletePurchaseOrder,
 } = require('../controllers/purchaseOrderController');
 const { protect, authorize } = require('../middleware/auth');
@@ -22,7 +22,8 @@ router.get('/:id', authorize(...PO_VIEW_ROLES), getPurchaseOrder);
 // The Medicine Department reads the treatment components while making papers; the PCC reads it on Medicine Explanations.
 router.get('/:id/post-counselling', authorize(...PO_VIEW_ROLES, ROLES.ASSISTANT_DOCTOR, ROLES.MEDICINE_DEPARTMENT), require('../controllers/postCounselingRecordController').getRecordForPo);
 router.patch('/:id', authorize(...PO_CREATE_ROLES), poFiles, updatePurchaseOrder);
-// The Admin (and the Super Admin, who works as one) changes a PO at any step.
+// The Admin (and the Super Admin, who works as one) changes a PO at any step: the form as the PO stands, then the save.
+router.get('/:id/admin-edit', authorize(ROLES.ADMIN), getAdminEditForm);
 router.patch('/:id/admin-edit', authorize(ROLES.ADMIN), poFiles, adminEditPurchaseOrder);
 router.post('/:id/payments', authorize(...PO_CREATE_ROLES), poFiles, addPurchaseOrderPayment);
 router.post('/:id/verify-details', authorize(...PO_VERIFY_ROLES), verifyDetails);

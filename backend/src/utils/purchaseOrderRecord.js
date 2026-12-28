@@ -155,7 +155,9 @@ const defaults = ({ record, registration, counselorName, today, phase = 1 }) => 
   };
 };
 
-const cleanPurchase = (raw = {}, approvedFee) => {
+// allowOverpaid: the Admin's edit of a PO whose payment is already fixed (utils/poFullEdit.js) may bring the PO value
+// below what was received; the payment itself is not changed there.
+const cleanPurchase = (raw = {}, approvedFee, { allowOverpaid = false } = {}) => {
   const values = {};
   for (const field of ALL_FIELDS) {
     const value = raw?.[field.key];
@@ -203,7 +205,7 @@ const cleanPurchase = (raw = {}, approvedFee) => {
     const cardAmount = paperCardAmount(values);
     values.cardCharge = cardAmount > 0 ? chargeFor(cardAmount, raw?.cardCharge) : '';
   }
-  if (Number(values.amountReceivedNow || 0) > Number(approvedFee || 0)) throw fail('The amount received cannot be more than the approved program fee');
+  if (!allowOverpaid && Number(values.amountReceivedNow || 0) > Number(approvedFee || 0)) throw fail('The amount received cannot be more than the approved program fee');
   applyParts(values, raw, approvedFee);
   values.ageGroup = AGE_BANDS[ageBandFor(values.patientAge)] || '';
   // Custom supply: the months and days typed become the supply label. Without them the paper stays

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import useStaleState from '../../hooks/useStaleState.js';
 import { useNavigate } from 'react-router-dom';
-import { ClipboardList, Plus, Search } from 'lucide-react';
+import { CheckCircle2, ClipboardList, Plus, Search } from 'lucide-react';
 import api from '../../api/axios.js';
 import { withoutDeletedPos } from '../../utils/deletedPos.js';
 import Button from '../../components/ui/Button.jsx';
 import CreatePurchaseOrderModal, { poInput } from '../../components/purchaseOrders/CreatePurchaseOrderModal.jsx';
 import PurchaseOrderRow from '../../components/purchaseOrders/PurchaseOrderRow.jsx';
+import EditPurchaseOrderModal from '../../components/purchaseOrders/EditPurchaseOrderModal.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { ROLES } from '../../constants/roles.js';
 import { PO_STAGES } from '../../constants/supplyPlans.js';
@@ -24,18 +25,23 @@ export default function PurchaseOrders() {
   const [loading, setLoading] = useState(!data.items.length);
   const [error, setError] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
+  // The Admin's "Edit" on a card.
+  const [editId, setEditId] = useState('');
+  const [notice, setNotice] = useState('');
+  useEffect(() => { if (!notice) return undefined; const t = setTimeout(() => setNotice(''), 6000); return () => clearTimeout(t); }, [notice]);
   const requestId = useRef(0);
 
-  const load = useCallback(async () => {
+  // fresh: asked right after a save, so the server reads the list again and does not answer from its last copy.
+  const load = useCallback(async (fresh = false) => {
     const id = ++requestId.current;
     try {
-      const { data: res } = await api.get('/purchase-orders', { params: { stage: stage || undefined, q: query || undefined }, skipCache: true });
+      const { data: res } = await api.get('/purchase-orders', { params: { stage: stage || undefined, q: query || undefined, fresh: fresh === true ? 1 : undefined }, skipCache: true });
       if (id === requestId.current) { setData(res); setError(''); }
     } catch (err) { if (id === requestId.current) setError(err.response?.data?.message || 'Could not load purchase orders'); }
     finally { if (id === requestId.current) setLoading(false); }
   }, [stage, query]);
-  useEffect(() => { if (!data.items.length) setLoading(true); const timer = setTimeout(load, query ? 300 : 0); return () => clearTimeout(timer); }, [load, query]);
-  useEffect(() => { const timer = setInterval(load, 60000); return () => clearInterval(timer); }, [load]);
+  useEffect(() => { if (!data.items.length) setLoading(true); const timer = setTimeout(() => load(), query ? 300 : 0); return () => clearTimeout(timer); }, [load, query]);
+  useEffect(() => { const timer = setInterval(() => load(), 60000); return () => clearInterval(timer); }, [load]);
 
   const open = (po) => navigate(`/admin/purchase-orders/${po.id}`);
   const filters = [{ key: 'pending', label: 'Pending', hint: 'Not finished yet' }, ...PO_STAGES, { key: '', label: 'All', hint: 'Every purchase order' }];
@@ -63,11 +69,13 @@ export default function PurchaseOrders() {
         ))}
       </div>
       {error && <div className="rounded-lg bg-[#8C3B2E]/8 px-3.5 py-3 text-sm text-[#8C3B2E]">{error}</div>}
+      {notice && <p className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800"><CheckCircle2 size={15} />{notice}</p>}
 
       {loading && !data.items.length ? <p className="p-6 text-center text-sm text-charcoal/55">Loading...</p>
         : !data.items.length ? <div className="rounded-xl border border-dashed border-cardline bg-white p-8 text-center text-sm text-charcoal/55">No purchase orders here.</div>
-          : <div className="grid gap-2 lg:grid-cols-2">{withoutDeletedPos(data.items).map((po) => <PurchaseOrderRow key={po.id} po={po} onOpen={open} />)}</div>}
+          : <div className="grid gap-2 lg:grid-cols-2">{withoutDeletedPos(data.items).map((po) => <PurchaseOrderRow key={po.id} po={po} onOpen={open} onEdit={(item) => setEditId(item.id)} />)}</div>}
 
+      {editId && <EditPurchaseOrderModal poId={editId} onClose={() => setEditId('')} onSaved={(saved) => { setEditId(''); setNotice(`${saved.poNumber} changed. The change is kept in its history.`); setData((current) => ({ ...current, items: current.items.map((item) => (item.id === saved.id ? { ...item, ...saved } : item)) })); load(true); }} />}
       <CreatePurchaseOrderModal open={createOpen} onClose={() => setCreateOpen(false)} onCreated={(po) => { setCreateOpen(false); navigate(`/admin/purchase-orders/${po.id}`); }} />
     </div>
   );
