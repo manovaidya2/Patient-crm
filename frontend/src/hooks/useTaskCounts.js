@@ -3,7 +3,8 @@ import api from '../api/axios.js';
 import { getSocket } from '../api/socket.js';
 
 // Open work per page for the signed-in role (GET /tasks/counts), shared by the sidebar badges and the
-// "Your pending work" strip: one request every 30 seconds however many places show it.
+// "Your pending work" strip: one request however many places show it. Changes come live (tasks:changed) and on every
+// page change; the 2-minute timer is only a safety net for a page whose live link dropped.
 const STORE = 'crm_task_counts';
 const saved = () => { try { return JSON.parse(sessionStorage.getItem(STORE) || '{}'); } catch { return {}; } };
 let counts = saved();
@@ -27,8 +28,8 @@ export default function useTaskCounts(refreshKey, enabled = true) {
   useEffect(() => {
     if (!enabled) return undefined;
     listeners.add(setValue);
-    if (!timer) timer = window.setInterval(refreshTaskCounts, 30000);
-    // Live: a save that changes pending work refreshes the badges at once (not only every 30 seconds).
+    if (!timer) timer = window.setInterval(refreshTaskCounts, 2 * 60000);
+    // Live: a save that changes pending work refreshes the badges (not only on the timer).
     const socket = getSocket();
     socket.on('tasks:changed', refreshTaskCounts);
     return () => {

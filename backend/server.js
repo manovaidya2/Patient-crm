@@ -67,8 +67,11 @@ const io = new Server(server, {
   },
 });
 app.set('io', io);
-// After any save that changes pending work, every open page reloads its reminders and badges at once (live, no refresh).
-require('./src/utils/readCache').onCacheRefreshed(() => io.emit('tasks:changed'));
+// After any save that changes pending work, every open page reloads its reminders and badges (live, no refresh). A
+// single save is told at once; a run of saves is told at most once in 15 seconds, because every signal makes every
+// open page ask the server again (measured 2026-12-29: these reloads were most of the API traffic).
+const TASKS_CHANGED_EVERY_MS = 15 * 1000;
+require('./src/utils/readCache').onCacheRefreshed(require('./src/utils/throttle').leadingTrailing(() => io.emit('tasks:changed'), TASKS_CHANGED_EVERY_MS));
 registerSalesSheetSocket(io);
 
 app.use(

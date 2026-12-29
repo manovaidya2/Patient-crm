@@ -97,7 +97,8 @@ export default function ReminderBell({ dark = false }) {
     setLoading(true);
     try { const { data: d } = await api.get('/tasks/my-day', { skipCache: true }); setData(d); } catch { /* the bell just shows nothing new */ } finally { setLoading(false); }
   }, []);
-  useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, [load]);
+  // Changes come live (the events below); the timer is only a safety net for a page whose live link dropped.
+  useEffect(() => { load(); const t = setInterval(load, 3 * 60000); return () => clearInterval(t); }, [load]);
   // Any save that changes someone's pending work (the server says so once its lists are fresh): reload at once.
   useLiveEvent('tasks:changed', load);
   useLiveEvent('team-chat:changed', load);
