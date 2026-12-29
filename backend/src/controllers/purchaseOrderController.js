@@ -59,6 +59,7 @@ const { cleanCaseCategory, patientCaseCategory } = require('../utils/caseCategor
 const { assertExceptionApproved } = require('../utils/paymentException');
 const adminEdit = require('../utils/poAdminEdit');
 const fullEdit = require('../utils/poFullEdit');
+const { syncEntryFromPo } = require('../utils/postCounselingAdminEdit');
 const { accountRole } = require('../constants/platform');
 const event = (po, user, action, details = '') => po.events.push({ at: new Date(), action, details, byName: user.name, byRole: user.role });
 const logActivity = (patient, user, action, details = '') => patient.activityLog.push({ action, details, actorName: user.name, actorRole: user.role });
@@ -622,12 +623,15 @@ const editWholePurchaseOrder = async (req, res, po, body, reason) => {
   }
 
   patient.markModified('stages');
-  po.adminEdits.push(adminEdit.editRecord(changes, { byName: req.user.name, byRole: accountRole(req.user), reason, at: now }));
+  const kept = adminEdit.editRecord(changes, { byName: req.user.name, byRole: accountRole(req.user), reason, at: now });
+  po.adminEdits.push(kept);
   const details = [...adminEdit.changeLines(changes), ...also, `reason: ${reason}`].join(' | ');
   event(po, req.user, 'PO changed by the Admin', details);
   logActivity(patient, req.user, `Purchase order ${po.poNumber} changed by the Admin (Phase ${po.phase})`, details);
   await patient.save();
   await po.save();
+  // The post-counselling record this PO was made from says the same again (Post Counseling Done, reception columns).
+  await syncEntryFromPo(po, kept, req.app);
   // The Medicine Department's job carries the plan too. Before it is accepted its sheet follows the supply and the
   // age group; after that only the ready date moves.
   if (job && planChanged) {
@@ -665,12 +669,14 @@ const adminEditPurchaseOrder = asyncHandler(async (req, res) => {
   const stage = stageOf(patient, po.phase);
   const also = adminEdit.applyAdminChanges(po, stage, changes);
   patient.markModified('stages');
-  po.adminEdits.push(adminEdit.editRecord(changes, { byName: req.user.name, byRole: accountRole(req.user), reason }));
+  const kept = adminEdit.editRecord(changes, { byName: req.user.name, byRole: accountRole(req.user), reason });
+  po.adminEdits.push(kept);
   const details = [...adminEdit.changeLines(changes), ...also, `reason: ${reason}`].join(' | ');
   event(po, req.user, 'PO changed by the Admin', details);
   logActivity(patient, req.user, `Purchase order ${po.poNumber} changed by the Admin (Phase ${po.phase})`, details);
   await patient.save();
   await po.save();
+  await syncEntryFromPo(po, kept, req.app);
   await respond(res, po, patient);
 });
 

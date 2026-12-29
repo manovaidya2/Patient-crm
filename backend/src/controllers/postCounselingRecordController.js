@@ -14,6 +14,10 @@ const { visitPhaseOf, withPhaseInText, phaseInUse } = require('../utils/existing
 const { STAGES } = require('../constants/treatmentStages');
 const { patientInputFromRegistration, assertPurchaseComplete, withBankName, createConvertedPatient, linkConsultationReceipts } = require('../utils/convertPatient');
 const { postCounselingUserRoom, POST_COUNSELING_ALL_ROOM } = require('../realtime/salesSheetSocket');
+const adminEdit = require('../utils/postCounselingAdminEdit');
+const { editRecord, changeLines } = require('../utils/poAdminEdit');
+const fullEdit = require('../utils/poFullEdit');
+const { accountRole } = require('../constants/platform');
 
 const fail = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 const { NOT_GIVEN_KINDS, notGivenView } = require('../utils/postCounselingNotGiven');
@@ -69,6 +73,8 @@ const view = (entry, canEdit, existing = null) => {
     savedByName: entry.postCounseling?.savedByName || '',
     // The doctor's last change to section C at the formulation step (utils/treatmentScope.js).
     scopeReview: entry.postCounseling?.scopeReview?.editedAt ? { editedAt: entry.postCounseling.scopeReview.editedAt, editedByName: entry.postCounseling.scopeReview.editedByName || '' } : null,
+    // What the Admin changed after the outcome, newest first.
+    adminEdits: [...(entry.postCounseling?.adminEdits || [])].reverse().map((e) => ({ at: e.at || null, byName: e.byName || '', byRole: e.byRole || '', reason: e.reason || '', poNumber: e.poNumber || '', changes: (e.changes || []).map((c) => ({ label: c.label || '', from: c.from || '', to: c.to || '' })) })),
     canEdit,
     definitions: definitions(),
     purchase: purchaseView(entry, registration, existing),
@@ -83,13 +89,31 @@ const view = (entry, canEdit, existing = null) => {
 };
 
 const existingOf = async (entry) => (await withExistingPatient(registrationView(entry))).existingPatient || null;
+// Whether this user may change the record after its outcome (the Admin), and what that edit needs: the purchase
+// order a converted patient's money details are on, or why the package was not purchased.
+const adminEditView = async (entry, user) => {
+  const pc = entry.postCounseling || {};
+  const kind = pc.outcome?.kind;
+  if (!kind || !pc.savedAt || user?.role !== ROLES.ADMIN) return { allowed: false };
+  const out = { allowed: true, po: null, notPurchased: null };
+  if (kind === 'converted') {
+    const poNo = pc.purchase?.values?.poNo;
+    const po = poNo ? await require('../models/PurchaseOrder').findOne({ poNumber: poNo }).select('poNumber status').lean() : null;
+    if (po) out.po = { id: String(po._id), poNumber: po.poNumber, status: po.status, editable: !['cancelled', 'rejected'].includes(po.status) };
+  } else if (pc.outcome.packageNotBought) {
+    const row = await PackageNotBoughtPatient.findById(pc.outcome.packageNotBought).select('reason notes status').lean();
+    if (row) out.notPurchased = { reason: row.reason || '', notes: row.notes || '', status: row.status || 'open' };
+  }
+  return out;
+};
 // The record with its digital purchase orders (links sent to the parent, signed papers).
-const fullView = async (entry, canEdit, existing = null) => ({ ...view(entry, canEdit, existing), digitalPo: await require('./digitalPoController').digitalPosOf(entry._id) });
+// user: who is looking (for the Admin's edit after the outcome); not given = nobody may edit.
+const fullView = async (entry, canEdit, existing = null, user = null) => ({ ...view(entry, canEdit, existing), digitalPo: await require('./digitalPoController').digitalPosOf(entry._id), adminEdit: await adminEditView(entry, user) });
 
 // @route GET /api/post-counseling/patients/:id/record
 const getRecord = asyncHandler(async (req, res) => {
   const { entry, canEdit } = await loadAccessible(req);
-  res.json({ success: true, ...(await fullView(entry, canEdit, await existingOf(entry))) });
+  res.json({ success: true, ...(await fullView(entry, canEdit, await existingOf(entry), req.user)) });
 });
 
 // @route GET /api/purchase-orders/:id/post-counselling
@@ -121,6 +145,65 @@ const saveRecord = asyncHandler(async (req, res) => {
   await audit(req, entry, 'Post counselling record saved', `Reference value Rs ${record.totals.referenceValue}`);
   emitChanged(req, entry);
   res.json({ success: true, ...(await fullView(updated, canEdit, await existingOf(updated))) });
+});
+
+// @route PUT /api/post-counseling/patients/:id/admin-edit   { record, purchase, notPurchased: { reason, notes }, reason }
+// The Admin corrects a record after its outcome (utils/postCounselingAdminEdit.js). The outcome stays; every change
+// is kept on the record with who, when and why.
+//   package not purchased: sections C and E, the PO paper (if one was filled) and why it was not purchased;
+//   converted: the components and the notes. The fee, the plan and the parts are changed on the purchase order.
+const adminEditRecord = asyncHandler(async (req, res) => {
+  const { entry, canEdit } = await loadAccessible(req);
+  if (req.user.role !== ROLES.ADMIN) throw fail('Only the Admin can change a post-counselling record after its outcome', 403);
+  const pc = entry.postCounseling || {};
+  const kind = pc.outcome?.kind;
+  if (!pc.savedAt || !kind) throw fail('This record has no outcome yet. Change it and press Save', 409);
+  const body = req.body || {};
+  const reason = text(body.reason, 500);
+  if (reason.length < 3) throw fail('Write why the record is changed');
+  const converted = kind === 'converted';
+
+  // 1. What was sent, checked before anything is written.
+  const after = adminEdit.editedRecord(pc.record, body.record, { converted });
+  const changes = adminEdit.recordChanges(pc.record, after);
+  const set = {};
+  if (changes.length) set['postCounseling.record'] = after;
+
+  // The PO paper of a patient who did not buy: no purchase order stands on it, so it is corrected here. Its plan and
+  // parts follow the record, as before the outcome.
+  if (!converted && pc.purchase?.values) {
+    const savedValues = pc.purchase.values;
+    const known = { paperImages: savedValues.paperImages, screenshots: savedValues.screenshots };
+    const fee = Number(after.totals?.approvedProgramFee || 0);
+    const typed = Boolean(body.purchase && typeof body.purchase === 'object');
+    const was = fullEdit.normalise(savedValues, Number(adminEdit.savedRecord(pc.record).totals?.approvedProgramFee || 0), known, { tolerant: true, allowOverpaid: true });
+    const now = fullEdit.normalise({ ...(typed ? body.purchase : savedValues), ...purchase.planFromRecord(after) }, fee, known, { tolerant: !typed, allowOverpaid: !typed });
+    const bankBefore = savedValues.payToBankName || '';
+    const bankAfter = String(now.payToBank || '') !== String(was.payToBank || '') ? (await withBankName(now)).payToBankName : bankBefore;
+    const paper = fullEdit.paperChanges(was, now, { bankBefore, bankAfter }).filter((change) => !purchase.RECORD_PLAN_KEYS.includes(change.field));
+    if (paper.length || changes.length) set['postCounseling.purchase'] = { ...pc.purchase, values: { ...now, payToBankName: bankAfter }, totals: purchase.totals(now, fee) };
+    changes.push(...paper);
+  }
+
+  // The Package Not Bought record made from this visit: why it was not purchased, and the package that was offered.
+  const row = pc.outcome.packageNotBought ? await PackageNotBoughtPatient.findById(pc.outcome.packageNotBought) : null;
+  const rowSet = {};
+  if (row && !converted && body.notPurchased && typeof body.notPurchased === 'object') {
+    const own = adminEdit.notPurchasedEdit(row, body.notPurchased);
+    Object.assign(rowSet, own.set);
+    changes.push(...own.changes);
+  }
+  if (!changes.length) throw fail('Nothing was changed');
+
+  // 2. Write.
+  const kept = editRecord(changes, { byName: req.user.name, byRole: accountRole(req.user), reason });
+  const updated = await Management.findOneAndUpdate({ _id: entry._id }, { ...(Object.keys(set).length ? { $set: set } : {}), $push: { 'postCounseling.adminEdits': kept } }, { new: true });
+  if (!updated) throw fail('Patient not found', 404);
+  if (row) await PackageNotBoughtPatient.updateOne({ _id: row._id }, { $set: { ...rowSet, packageDetails: { ...(row.packageDetails || {}), ...packageSummary(updated) }, updatedByName: req.user.name } });
+  await fillReceptionPackage(entry._id);
+  await audit(req, entry, 'Post counselling record changed by the Admin', [...changeLines(changes), `reason: ${reason}`].join(' | ').slice(0, 4000));
+  emitChanged(req, entry);
+  res.json({ success: true, ...(await fullView(updated, canEdit, await existingOf(updated), req.user)) });
 });
 
 // @route POST /api/post-counseling/upload   (payment screenshots for the purchase order step)
@@ -217,11 +300,15 @@ const convertToPatient = asyncHandler(async (req, res) => {
 });
 
 // @route PUT /api/post-counseling/patients/:id/phase   { phase }
-// The Post Counselor corrects which phase this visit is for (Reception picked it on the registration).
+// The Post Counselor corrects which phase this visit is for (Reception picked it on the registration). After
+// "package not purchased" the Admin can still correct it (a later conversion goes into this phase); a converted
+// patient's phase is the phase of its purchase order.
 const setVisitPhase = asyncHandler(async (req, res) => {
   const { entry, canEdit } = await loadAccessible(req);
   if (!canEdit) throw fail('Only the assigned Post Counselor can do this', 403);
-  if (entry.postCounseling?.outcome?.kind) throw fail('This patient has already been converted or marked package not purchased', 409);
+  const decided = entry.postCounseling?.outcome?.kind;
+  if (decided === 'converted') throw fail('This patient has already been converted: the phase is the phase of the purchase order', 409);
+  if (decided && req.user.role !== ROLES.ADMIN) throw fail('This patient has already been converted or marked package not purchased', 409);
   const phase = Number(req.body?.phase);
   if (!STAGES.includes(phase)) throw fail('Choose a phase from 1 to 6');
   const existing = await existingOf(entry);
@@ -230,10 +317,11 @@ const setVisitPhase = asyncHandler(async (req, res) => {
   const set = { 'registration.fields.phase': String(phase) };
   const ordered = entry.postCounseling?.purchase?.values?.orderedTreatment;
   if (ordered) set['postCounseling.purchase.values.orderedTreatment'] = withPhaseInText(ordered, phase);
-  const updated = await Management.findOneAndUpdate({ _id: entry._id }, { $set: set }, { new: true });
-  await audit(req, entry, 'Phase changed', `Phase ${before} -> Phase ${phase}`);
+  const kept = decided && before !== phase ? { $push: { 'postCounseling.adminEdits': editRecord([{ field: 'phase', label: 'Phase of this visit', from: `Phase ${before}`, to: `Phase ${phase}` }], { byName: req.user.name, byRole: accountRole(req.user), reason: 'Phase corrected' }) } } : {};
+  const updated = await Management.findOneAndUpdate({ _id: entry._id }, { $set: set, ...kept }, { new: true });
+  await audit(req, entry, decided ? 'Phase changed by the Admin' : 'Phase changed', `Phase ${before} -> Phase ${phase}`);
   emitChanged(req, entry);
-  res.json({ success: true, ...(await fullView(updated, canEdit, existing)) });
+  res.json({ success: true, ...(await fullView(updated, canEdit, existing, req.user)) });
 });
 
 // @route POST /api/post-counseling/patients/:id/outcome/not-purchased
@@ -393,4 +481,4 @@ const listDone = asyncHandler(async (req, res) => {
   res.json({ success: true, patients });
 });
 
-module.exports = { getRecord, getRecordForPo, saveRecord, savePurchase, setVisitPhase, uploadScreenshots, convertToPatient, markNotPurchased, markNotGiven, restoreNotGiven, listDone, previewDigitalPo, createDigitalPo, deleteDigitalPo };
+module.exports = { getRecord, getRecordForPo, saveRecord, adminEditRecord, savePurchase, setVisitPhase, uploadScreenshots, convertToPatient, markNotPurchased, markNotGiven, restoreNotGiven, listDone, previewDigitalPo, createDigitalPo, deleteDigitalPo };

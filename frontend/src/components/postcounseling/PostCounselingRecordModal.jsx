@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, FileSignature, PackageX, Save, UserCheck } from 'lucide-react';
+import { Check, FileSignature, PackageX, Pencil, Save, UserCheck } from 'lucide-react';
 import useLiveEvent from '../../api/useLiveEvent.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import DigitalPoPanel, { DigitalPoPreview } from './DigitalPoPanel.jsx';
@@ -7,6 +7,8 @@ import api from '../../api/axios.js';
 import Button from '../ui/Button.jsx';
 import Modal from '../ui/Modal.jsx';
 import PurchaseOrderStep from './PurchaseOrderStep.jsx';
+import PurchaseOrderForm from './PurchaseOrderForm.jsx';
+import EditPurchaseOrderModal from '../purchaseOrders/EditPurchaseOrderModal.jsx';
 import { PARTS, workOutDues, oldDueNote, partOpen } from '../../utils/paymentParts.js';
 import OutcomeBanner from './OutcomeBanner.jsx';
 import VisitPhase from './VisitPhase.jsx';
@@ -14,6 +16,7 @@ import Input from '../ui/Input.jsx';
 
 const inputClass = 'w-full rounded-lg border border-cardline bg-offwhite-200 px-3 py-2 text-sm text-charcoal placeholder:text-charcoal/35 focus:border-sage focus:outline-none focus:ring-2 focus:ring-sage/20 disabled:opacity-60';
 const rupees = (value) => `Rs ${Number(value || 0).toLocaleString('en-IN')}`;
+const dateTime = (value) => (value ? new Date(value).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 
 const SectionTitle = ({ letter, children }) => (
   <div className="border-l-4 border-sage bg-sage/10 px-4 py-2.5"><h3 className="text-sm font-bold uppercase tracking-wide text-charcoal">{letter}. {children}</h3></div>
@@ -65,6 +68,13 @@ const PostCounselingRecordModal = ({ patient: given, onClose, onSaved, readOnly 
   const [deciding, setDeciding] = useState(false);
   const [result, setResult] = useState(null);
   const [dpoBusy, setDpoBusy] = useState(false);
+  // The Admin's edit after the outcome (converted / package not purchased): the record opens again, with a reason.
+  const [editing, setEditing] = useState(false);
+  const [editReason, setEditReason] = useState('');
+  const [notBought, setNotBought] = useState({ reason: '', notes: '' });
+  const [paper, setPaper] = useState(null);
+  const [uploading, setUploading] = useState(false);
+  const [editPo, setEditPo] = useState(false);
   const { user } = useAuth();
   const dpoPanel = useRef(null);
 
@@ -72,7 +82,7 @@ const PostCounselingRecordModal = ({ patient: given, onClose, onSaved, readOnly 
   useEffect(() => {
     if (!given) return undefined;
     let live = true;
-    setData(null); setRecord(null); setError(''); setNotice(''); setSaved(false); setStep('record'); setDialog(false); setResult(null);
+    setData(null); setRecord(null); setError(''); setNotice(''); setSaved(false); setStep('record'); setDialog(false); setResult(null); setEditing(false); setEditPo(false);
     api.get(recordUrl || `/post-counseling/patients/${given.id}/record`, { skipCache: true })
       .then((response) => { if (!live) return; setData(response.data); setRecord(response.data.record); setSaved(response.data.saved); })
       .catch((err) => live && setError(err.response?.data?.message || 'Could not load the record'));
@@ -129,7 +139,55 @@ const PostCounselingRecordModal = ({ patient: given, onClose, onSaved, readOnly 
     return now && !before.includes(component.key) ? 'added' : !now && before.includes(component.key) ? 'removed' : '';
   };
   const totals = useMemo(() => (record && defs ? calculate(record, defs) : { reference: 0, approved: 0 }), [record, defs]);
-  const editable = Boolean(data?.canEdit) && !readOnly && !data?.outcome;
+  const adminEdit = data?.adminEdit || null;
+  // Not on the PO page's copy of the record, nor on the short views (sections C / E only).
+  const canAdminEdit = Boolean(adminEdit?.allowed) && !only && !recordUrl;
+  const converted = data?.outcome?.kind === 'converted';
+  const editable = Boolean(data?.canEdit) && (editing || (!readOnly && !data?.outcome));
+  // Once converted, the approved fee, the plan and its parts are the purchase order's: changed with "Edit purchase order".
+  const feeOpen = editable && !(editing && converted);
+  const paperOpen = editing && !converted && Boolean(paper);
+
+  const startEdit = () => {
+    const next = structuredClone(data.record);
+    // A fee left empty means "the reference value": written out, so ticking a component does not move it on screen.
+    if (converted) next.e.approvedProgramFee = data.record.totals?.approvedProgramFee ?? '';
+    setRecord(next);
+    setNotBought({ reason: adminEdit?.notPurchased?.reason || '', notes: adminEdit?.notPurchased?.notes || '' });
+    setPaper(data.purchase?.saved ? { ...data.purchase.values } : null);
+    setEditReason(''); setError(''); setNotice(''); setEditing(true);
+  };
+  const cancelEdit = () => { setRecord(data.record); setEditing(false); setError(''); };
+  const saveEdit = async () => {
+    if (editReason.trim().length < 3) { setError('Write why the record is changed'); return; }
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const { data: response } = await api.put(`/post-counseling/patients/${patient.id}/admin-edit`, {
+        record, reason: editReason,
+        ...(paperOpen ? { purchase: paper } : {}),
+        ...(!converted && adminEdit?.notPurchased ? { notPurchased: notBought } : {}),
+      });
+      setData(response); setRecord(response.record); setSaved(true); setEditing(false); setNotice('Changes saved'); onSaved?.();
+    } catch (err) { setError(err.response?.data?.message || 'Could not save the changes'); }
+    finally { setBusy(false); }
+  };
+  // The phase is saved at once; the PO paper's "Ordered treatment / phase" line follows it on the server.
+  const phaseChanged = (next) => {
+    setData(next);
+    if (editing && next.purchase?.saved) setPaper((current) => (current ? { ...current, orderedTreatment: next.purchase.values.orderedTreatment } : current));
+  };
+  // The plan and its parts of the PO paper are the record's (section E): shown as they are typed above.
+  const paperShown = paper && record ? { ...paper, plan: record.e.paymentPlan === 'EMI' ? '' : record.e.paymentPlan, part1Amount: record.e.part1Amount, part2Amount: record.e.part2Amount, part3Amount: record.e.part3Amount } : paper;
+  // After "Edit purchase order": the record follows the PO, so it is read again.
+  const poEdited = async (po) => {
+    setEditPo(false); setError('');
+    try {
+      const { data: fresh } = await api.get(`/post-counseling/patients/${given.id}/record`, { skipCache: true });
+      setData(fresh); setRecord(fresh.record);
+      setNotice(`${po?.poNumber || 'Purchase order'} changed. This record shows the new details.`);
+    } catch { setNotice(`${po?.poNumber || 'Purchase order'} changed. Open the record again to see the new details.`); }
+    onSaved?.();
+  };
 
   const change = (updater) => { setRecord((current) => updater(structuredClone(current))); setSaved(false); setNotice(''); };
   const toggleChoice = (key, option) => change((next) => {
@@ -200,7 +258,30 @@ const PostCounselingRecordModal = ({ patient: given, onClose, onSaved, readOnly 
           </div>
 
           {!readOnly && <OutcomeBanner outcome={data.outcome} result={result} />}
-          {!only && <VisitPhase patient={patient} data={data} editable={!readOnly && data.canEdit && !data.outcome} onData={(next) => setData(next)} />}
+          {editing && (
+            <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              <b>Editing as Admin.</b> {converted ? 'Change the components and the notes here. The fee, the payment plan and the payment are changed with "Edit purchase order".' : 'Change anything that is wrong. The Package Not Bought record follows.'} Every change is kept with your reason.
+            </div>
+          )}
+          {!only && !editing && (data.adminEdits || []).length > 0 && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-amber-900">Changed by the Admin</p>
+              <ul className="mt-1 space-y-1.5">{data.adminEdits.map((edit, index) => (
+                <li key={`${edit.at}-${index}`} className="text-xs text-charcoal/80">
+                  <b className="text-charcoal">{edit.poNumber ? `${edit.poNumber}: ` : ''}{edit.changes.map((c) => `${c.label}: ${c.from} → ${c.to}`).join(' · ')}</b>
+                  <span className="block text-charcoal/60">{edit.reason} · {edit.byName}{edit.byRole === 'superadmin' ? ' (Super Admin)' : ''}, {dateTime(edit.at)}</span>
+                </li>
+              ))}</ul>
+            </div>
+          )}
+          {editing && !converted && adminEdit?.notPurchased && (
+            <section className="space-y-3 rounded-lg border border-cardline bg-white/60 p-3">
+              <h3 className="text-sm font-bold text-charcoal">Package not purchased</h3>
+              <div><label htmlFor="not-bought-reason" className="mb-1 block text-xs font-semibold text-charcoal/70">Why was it not purchased? *</label><textarea id="not-bought-reason" rows={2} maxLength={1000} value={notBought.reason} onChange={(event) => setNotBought((current) => ({ ...current, reason: event.target.value }))} className={inputClass} /></div>
+              <div><label htmlFor="not-bought-notes" className="mb-1 block text-xs font-semibold text-charcoal/70">Notes</label><textarea id="not-bought-notes" rows={2} maxLength={2000} value={notBought.notes} onChange={(event) => setNotBought((current) => ({ ...current, notes: event.target.value }))} className={inputClass} /></div>
+            </section>
+          )}
+          {!only && <VisitPhase patient={patient} data={data} editable={data.canEdit && ((!readOnly && !data.outcome) || (editing && !converted))} onData={phaseChanged} />}
 
           {readOnly && data.registration && !only && (
             <details className="rounded-lg border border-cardline bg-white/60 p-3" open>
@@ -258,6 +339,7 @@ const PostCounselingRecordModal = ({ patient: given, onClose, onSaved, readOnly 
 
           {showSec('C') && <section className="space-y-3">
             <SectionTitle letter="C">Customized treatment &amp; support components</SectionTitle>
+            {editing && record.components.postCounselorSelected && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">The doctor has changed these components. A tick changed here changes the treatment that is given; the package value stays worked out from the Post Counselor's ticks.</p>}
             {data?.scopeReview && <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">Components changed by the doctor at the formulation step{hidePrices ? '' : ' (the package value stays as the Post Counselor filled it)'}: <b>{data.scopeReview.editedByName || 'Doctor'}</b>, {new Date(data.scopeReview.editedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}.</p>}
             <div className="overflow-hidden rounded-lg border border-cardline">
               <div className={`grid gap-3 bg-[#56695D] px-4 py-2 text-xs font-semibold text-white ${hidePrices ? 'grid-cols-1 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]' : 'grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_auto]'}`}>
@@ -289,14 +371,15 @@ const PostCounselingRecordModal = ({ patient: given, onClose, onSaved, readOnly 
 
           {showSec('E') && <section className="space-y-3">
             <SectionTitle letter="E">Program value &amp; approved payment structure</SectionTitle>
+            {editing && converted && <p className="rounded-lg border border-cardline bg-[#FBF7ED] px-3 py-2 text-xs text-charcoal/75">This patient is converted: the approved fee, the payment plan and the parts are on the purchase order{adminEdit?.po ? ` ${adminEdit.po.poNumber}` : ''}. Save or cancel this edit, then use <b>Edit purchase order</b> to change them. This record follows the purchase order.</p>}
             <div className="grid gap-3 md:grid-cols-2">
               <div><p className="mb-1 text-xs font-semibold text-charcoal/70">Selected components reference value <span className="font-normal text-charcoal/45">(auto)</span></p><p className="rounded-lg border border-cardline bg-offwhite-200 px-3 py-2 text-sm font-bold text-charcoal">{rupees(totals.reference)}</p></div>
               <div><p className="mb-1 text-xs font-semibold text-charcoal/70">Program fee before concession <span className="font-normal text-charcoal/45">(auto)</span></p><p className="rounded-lg border border-cardline bg-offwhite-200 px-3 py-2 text-sm font-bold text-charcoal">{rupees(totals.reference)}</p></div>
-              <div><p className="mb-1 text-xs font-semibold text-charcoal/70">Approved program fee (Rs)</p><input disabled={!editable} inputMode="decimal" value={record.e.approvedProgramFee ?? ''} onChange={(event) => setE('approvedProgramFee', event.target.value)} placeholder={rupees(totals.reference)} className={inputClass} />{totals.tooHigh && <p className="mt-1 text-xs font-semibold text-red-700">It cannot be more than the reference value.</p>}</div>
+              <div><p className="mb-1 text-xs font-semibold text-charcoal/70">Approved program fee (Rs)</p><input disabled={!feeOpen} inputMode="decimal" value={record.e.approvedProgramFee ?? ''} onChange={(event) => setE('approvedProgramFee', event.target.value)} placeholder={rupees(totals.reference)} className={inputClass} />{totals.tooHigh && feeOpen && <p className="mt-1 text-xs font-semibold text-red-700">It cannot be more than the reference value.</p>}</div>
               <div><p className="mb-1 text-xs font-semibold text-charcoal/70">Approved concession / adjustment <span className="font-normal text-charcoal/45">(auto)</span></p><p className="rounded-lg border border-cardline bg-offwhite-200 px-3 py-2 text-sm font-bold text-charcoal">{rupees(totals.concession)}</p></div>
               <div className="md:col-span-2">
                 <p className="mb-1 text-xs font-semibold text-charcoal/70">Payment plan</p>
-                <div className="flex flex-wrap gap-1.5">{defs.paymentPlans.map((plan) => <Chip key={plan} disabled={!editable} active={record.e.paymentPlan === plan} onClick={() => setE('paymentPlan', record.e.paymentPlan === plan ? '' : plan)}>{plan}</Chip>)}</div>
+                <div className="flex flex-wrap gap-1.5">{defs.paymentPlans.map((plan) => <Chip key={plan} disabled={!feeOpen} active={record.e.paymentPlan === plan} onClick={() => setE('paymentPlan', record.e.paymentPlan === plan ? '' : plan)}>{plan}</Chip>)}</div>
               </div>
               {(() => {
                 // Due = balance of the approved fee left after this part and the parts before it (worked out, not typed).
@@ -307,7 +390,7 @@ const PostCounselingRecordModal = ({ patient: given, onClose, onSaved, readOnly 
                     const note = oldDueNote(record.e, part, dues[part]);
                     return (
                       <div key={part} className="grid grid-cols-2 gap-2 md:col-span-1">
-                        <div><p className="mb-1 text-xs font-semibold text-charcoal/70">Part {part} (Rs)</p><input disabled={!editable || !open} inputMode="decimal" value={record.e[`part${part}Amount`] ?? ''} onChange={(event) => setE(`part${part}Amount`, event.target.value)} placeholder={open ? '' : `Fill Part ${part - 1} first`} className={inputClass} /></div>
+                        <div><p className="mb-1 text-xs font-semibold text-charcoal/70">Part {part} (Rs)</p><input disabled={!feeOpen || !open} inputMode="decimal" value={record.e[`part${part}Amount`] ?? ''} onChange={(event) => setE(`part${part}Amount`, event.target.value)} placeholder={open ? '' : `Fill Part ${part - 1} first`} className={inputClass} /></div>
                         <div>
                           <p className="mb-1 text-xs font-semibold text-charcoal/70">Due after Part {part} <span className="font-normal text-charcoal/45">(auto)</span></p>
                           <p className={`rounded-lg border border-cardline bg-offwhite-200 px-3 py-2 text-sm font-bold ${dues[part] === '' ? 'text-charcoal/40' : dues[part] > 0 ? 'text-[#C2410C]' : 'text-[#1F6B41]'}`}>{dues[part] === '' ? '-' : rupees(dues[part])}</p>
@@ -327,19 +410,31 @@ const PostCounselingRecordModal = ({ patient: given, onClose, onSaved, readOnly 
             <DigitalPoPanel panelRef={dpoPanel} digitalPo={data.digitalPo} fields={data.registration?.fields} patientName={patient.patientName} onReload={reloadData} canUpdate={canMakeDpo} onDelete={canDeleteDpo ? deleteDpo : null} canDeleteSigned={canDeleteSignedDpo} />
           )}
 
-          {readOnly && data.saved && !only && (
+          {(readOnly || editing) && data.saved && !only && (
             <section className="space-y-3">
               <SectionTitle letter="F-H">Purchase order &amp; payment</SectionTitle>
-              {data.purchase.saved ? <PurchaseOrderStep patient={patient} data={data} readOnly onData={() => {}} /> : <p className="text-sm text-charcoal/60">The purchase order details have not been filled yet.</p>}
+              {paperOpen
+                ? <PurchaseOrderForm planFromRecord defs={data.purchase.definitions} values={paperShown} onChange={(key, value) => setPaper((current) => ({ ...current, [key]: value }))} fee={totals.approved} contacts={data.registration.fields} editable showEmi={record.e.paymentPlan === 'EMI'} onError={setError} onUploading={setUploading} />
+                : data.purchase.saved ? <PurchaseOrderStep patient={patient} data={data} readOnly onData={() => {}} /> : <p className="text-sm text-charcoal/60">The purchase order details have not been filled yet.</p>}
               {!data.purchase.saved && data.outcome && <p className="text-sm font-semibold text-charcoal">{data.outcome.kind === 'converted' ? 'Converted to patient' : 'Moved to Package Not Bought'} by {data.outcome.byName}</p>}
             </section>
           )}
 
           <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-2 border-t border-cardline bg-offwhite-100 pt-3">
             {notice && <span className="mr-auto text-sm font-semibold text-sage">{notice}</span>}
-            {onClose && <Button variant="outline" onClick={onClose}>{asPage ? 'Back' : 'Close'}</Button>}
-            {editable && <Button onClick={save} disabled={busy}><Save size={15} />{busy ? 'Saving...' : 'Save'}</Button>}
-            {canMakeDpo && !only && <Button variant="outline" onClick={openDpoPreview} disabled={dpoBusy || !saved} title={saved ? (currentDpo ? 'Put the record\'s current package into the same digital PO (same link)' : 'A link for the parent to tick the consent and sign') : 'Save the record first'}><FileSignature size={15} />{dpoBusy ? 'Saving...' : currentDpo ? 'Update digital PO' : 'Create digital PO'}</Button>}
+            {editing && (
+              <>
+                {error && <span role="alert" className="w-full text-sm font-semibold text-red-700">{error}</span>}
+                <input aria-label="Why is this changed?" value={editReason} onChange={(event) => setEditReason(event.target.value)} placeholder="Why is this changed? *" maxLength={500} className={`${inputClass} min-w-[14rem] flex-1`} />
+                <Button variant="outline" onClick={cancelEdit} disabled={busy}>Cancel</Button>
+                <Button onClick={saveEdit} disabled={busy || uploading}><Save size={15} />{busy ? 'Saving...' : 'Save changes'}</Button>
+              </>
+            )}
+            {!editing && onClose && <Button variant="outline" onClick={onClose}>{asPage ? 'Back' : 'Close'}</Button>}
+            {!editing && canAdminEdit && converted && adminEdit.po?.editable && <Button variant="outline" onClick={() => { setError(''); setNotice(''); setEditPo(true); }} title="The fee, the payment plan and the payment of this patient"><Pencil size={15} /> Edit purchase order {adminEdit.po.poNumber}</Button>}
+            {!editing && canAdminEdit && <Button onClick={startEdit}><Pencil size={15} /> Edit record</Button>}
+            {!editing && editable && <Button onClick={save} disabled={busy}><Save size={15} />{busy ? 'Saving...' : 'Save'}</Button>}
+            {!editing && canMakeDpo && !only && <Button variant="outline" onClick={openDpoPreview} disabled={dpoBusy || !saved} title={saved ? (currentDpo ? 'Put the record\'s current package into the same digital PO (same link)' : 'A link for the parent to tick the consent and sign') : 'Save the record first'}><FileSignature size={15} />{dpoBusy ? 'Saving...' : currentDpo ? 'Update digital PO' : 'Create digital PO'}</Button>}
             {saved && !readOnly && data.canEdit && !data.outcome && (
               <>
                 <Button variant="outline" onClick={openNotPurchased}><PackageX size={15} /> Package not purchased</Button>
@@ -349,6 +444,8 @@ const PostCounselingRecordModal = ({ patient: given, onClose, onSaved, readOnly 
           </div>
         </div>
       )}
+
+      {editPo && adminEdit?.po && <EditPurchaseOrderModal poId={adminEdit.po.id} onClose={() => setEditPo(false)} onSaved={poEdited} />}
 
       <Modal open={dpoPreview} onClose={() => !dpoBusy && setDpoPreview(false)} title={currentDpo ? `Update digital PO ${currentDpo.ref} — preview` : 'Digital PO — preview'} className="max-w-4xl">
         {dpoPreview && <DigitalPoPreview patientId={given.id} consentItems={data?.digitalPo?.consentItems || []} updating={Boolean(currentDpo)} onClose={() => setDpoPreview(false)} onMake={createDpo} />}

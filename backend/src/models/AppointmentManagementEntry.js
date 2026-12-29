@@ -63,6 +63,8 @@ const postCounselingSchema = new mongoose.Schema({
   // edit with what changed. The edited scopes themselves are in record.componentScopes / record.otherComponent.
   scopeReview: { type: mongoose.Schema.Types.Mixed, default: undefined },
   scopeHistory: { type: [mongoose.Schema.Types.Mixed], default: undefined },
+  // What the Admin changed after the outcome (utils/postCounselingAdminEdit.js): who, when, why and each change.
+  adminEdits: { type: [mongoose.Schema.Types.Mixed], default: undefined },
   // What was decided at the end: the patient was converted, or did not buy the package
   outcome: {
     kind: { type: String, enum: ['converted', 'not_purchased'], default: undefined },
