@@ -5,10 +5,13 @@ import api from '../../api/axios.js';
 import useLiveEvent from '../../api/useLiveEvent.js';
 import { PageHeader, StatRow, StatTile } from '../../components/ui/Layout.jsx';
 import CallRecording from '../../components/calls/CallRecording.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { ROLES } from '../../constants/roles.js';
 
 // Calls: every call with a patient's number from the staff phones (the call app sends each call and its recording to
 // one webhook). Only calls with a number the CRM has of a patient are kept; recordings are kept compressed. The user
-// name the app sends says who uses the phone. Admin only.
+// name the app sends says who uses the phone. Open to the Admin, the Manager and the Doctor; the phone setup (it
+// shows the webhook key) only to the Admin.
 const field = 'rounded-lg border border-cardline bg-white px-3 py-2 text-[13px] outline-none focus:border-sage';
 const DIRECTION = {
   incoming: ['Incoming', PhoneIncoming, 'text-[#1F6B41] bg-[#DCF0E3]'],
@@ -91,6 +94,8 @@ function Setup() {
 }
 
 export default function PhoneCalls() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === ROLES.ADMIN;
   const [filters, setFilters] = useState({ from: '', to: '', user: '', direction: '', connected: false, recording: false, q: '' });
   const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
@@ -125,7 +130,7 @@ export default function PhoneCalls() {
       <PageHeader icon={PhoneCall} title="Calls" subtitle="Calls with patients from the staff phones, with their recordings (kept compressed). Only patient numbers are kept."
         actions={<button type="button" onClick={load} disabled={loading} className="inline-flex items-center gap-1.5 rounded-lg border border-cardline bg-white px-3 py-2 text-[12.5px] font-bold text-charcoal/75 hover:border-sage disabled:opacity-50"><RefreshCw size={14} className={loading ? 'animate-spin' : ''} />Refresh</button>} />
 
-      <Setup />
+      {isAdmin && <Setup />}
 
       {devices.length > 0 && (
         <section>
@@ -195,7 +200,7 @@ export default function PhoneCalls() {
         </>
       ) : (
         <p className="rounded-xl border border-dashed border-cardline bg-white/60 px-4 py-10 text-center text-sm text-charcoal/55">
-          {Object.values(filters).some(Boolean) ? 'No call matches these filters.' : 'No patient call yet. Put the webhook address (Phone setup, above) in the call app on each phone; calls with a patient\'s number show here.'}
+          {Object.values(filters).some(Boolean) ? 'No call matches these filters.' : isAdmin ? 'No patient call yet. Put the webhook address (Phone setup, above) in the call app on each phone; calls with a patient\'s number show here.' : 'No patient call yet. Calls with a patient\'s number show here once the staff phones are connected.'}
         </p>
       )}
     </div>

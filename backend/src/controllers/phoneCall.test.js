@@ -251,3 +251,21 @@ test('a patient\'s Calls tab: the patient\'s calls (matched, or on one of their 
   mock.method(PhoneCall, 'findOne', () => chain(null));
   assert.equal((await call(patientController.getPatientCallRecording, { params: { id: String(patientId), callId: String(id()) }, user: admin })).status, 404);
 });
+
+test('Calls page and recordings open to the Admin, the Manager and the Doctor; the phone setup only to the Admin', () => {
+  const router = require('../routes/phoneCallRoutes');
+  const { ROLES } = require('../constants/roles');
+  const allowed = (routePath, role) => {
+    const layer = router.stack.find((item) => item.route?.path === routePath && item.route.methods.get);
+    const authorize = layer.route.stack[1].handle; // protect, authorize, the handler
+    let passed = false;
+    authorize({ user: { role }, method: 'GET' }, { status() { return this; }, json() { return this; } }, () => { passed = true; });
+    return passed;
+  };
+  for (const routePath of ['/', '/:id/recording']) {
+    for (const role of [ROLES.ADMIN, ROLES.MANAGER, ROLES.DOCTOR]) assert.equal(allowed(routePath, role), true, `${role} opens ${routePath}`);
+    for (const role of [ROLES.ASSISTANT_DOCTOR, ROLES.POST_COUNSELOR, ROLES.RECEPTIONIST, ROLES.IN_TRANSIT, ROLES.SALES_TEAM, ROLES.MEDICINE_DEPARTMENT]) assert.equal(allowed(routePath, role), false, `${role} does not open ${routePath}`);
+  }
+  assert.equal(allowed('/setup', ROLES.ADMIN), true);
+  for (const role of [ROLES.MANAGER, ROLES.DOCTOR, ROLES.ASSISTANT_DOCTOR]) assert.equal(allowed('/setup', role), false, `${role} does not see the webhook key`);
+});

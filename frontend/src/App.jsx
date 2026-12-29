@@ -385,7 +385,7 @@ function App() {
         <Route
           path="phone-calls"
           element={
-            <ProtectedRoute roles={[ROLES.ADMIN]}>
+            <ProtectedRoute roles={[ROLES.ADMIN, ROLES.MANAGER, ROLES.DOCTOR]}>
               <PhoneCalls />
             </ProtectedRoute>
           }
