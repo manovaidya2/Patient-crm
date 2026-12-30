@@ -745,4 +745,7 @@ patientSchema.index({ 'stages.familySessions.completedAt': 1 });
 patientSchema.index({ 'stages.medicineRequests.requestId': 1 });
 patientSchema.index({ 'stages.medicineRequest.requestId': 1 });
 
+// Plain reads of patients take the record from memory when the database says it has not changed (utils/recordCache).
+patientSchema.plugin(require('../utils/recordCache').plugin);
+
 module.exports = mongoose.model('Patient', patientSchema);

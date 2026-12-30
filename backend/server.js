@@ -37,6 +37,8 @@ const { registerSalesSheetSocket } = require('./src/realtime/salesSheetSocket');
 const { syncFixedColumns } = require('./src/utils/fixedColumns');
 
 connectDB()
+  // Records kept in memory are dropped the moment the database reports a change (utils/recordCache). Never throws.
+  .then(() => { require('./src/utils/recordCache').watchChanges(); })
   .then(() => syncFixedColumns())
   .catch((error) => console.error(`Fixed appointment fields could not be synced: ${error.message}`))
   // Phases bought before each phase kept its own age get the patient's age once (only empty ones are filled).
