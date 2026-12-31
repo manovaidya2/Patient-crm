@@ -38,7 +38,14 @@ const { syncFixedColumns } = require('./src/utils/fixedColumns');
 
 connectDB()
   // Records kept in memory are dropped the moment the database reports a change (utils/recordCache). Never throws.
-  .then(() => { require('./src/utils/recordCache').watchChanges(); })
+  // The same report tells the open pages which record changed (realtime/recordSignal): only its kind and id.
+  // Then, behind the scenes, the records that were in use before the restart are read into memory again, so the first
+  // page after a restart is as quick as the second; records nobody asks for any more leave memory (keepWarm).
+  .then(() => {
+    const recordCache = require('./src/utils/recordCache');
+    recordCache.watchChanges(undefined, { onChange: require('./src/realtime/recordSignal').recordSignal(() => app.get('io')) });
+    recordCache.keepWarm();
+  })
   .then(() => syncFixedColumns())
   .catch((error) => console.error(`Fixed appointment fields could not be synced: ${error.message}`))
   // Phases bought before each phase kept its own age get the patient's age once (only empty ones are filled).

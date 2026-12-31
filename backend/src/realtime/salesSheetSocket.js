@@ -5,6 +5,7 @@ const { tokenStillValid } = require('../utils/sessionGuard');
 const { actAsOperationAdmin } = require('../constants/platform');
 const { HR_ROLE_LIST } = require('../hr/constants');
 const { salesClosedFor } = require('../sales/middleware/salesAccess');
+const { RECORDS_ROOM } = require('./recordSignal');
 
 const allowedRoles = [ROLES.ADMIN, ROLES.MANAGER, ROLES.SALES_TEAM, ROLES.RECEPTIONIST];
 const dateRoom = (date) => `sales-sheet:date:${date}`;
@@ -51,6 +52,8 @@ const registerSalesSheetSocket = (io) => {
     if (socket.user.role === ROLES.POST_COUNSELOR) socket.join(postCounselingUserRoom(socket.user._id));
     if (postCounselingViewers.includes(socket.user.role)) socket.join(POST_COUNSELING_ALL_ROOM);
     if (medicineJobViewers.includes(socket.user.role)) socket.join(MEDICINE_JOBS_ROOM);
+    // "This record changed" (realtime/recordSignal): the Operation staff, whose pages show those records.
+    if (ALL_ROLES.includes(socket.user.role)) socket.join(RECORDS_ROOM);
     if (!allowedRoles.includes(socket.user.role)) return;
     socket.join('sales-sheet');
     socket.on('sales-sheet:watch-date', (date) => {

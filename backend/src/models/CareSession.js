@@ -196,6 +196,9 @@ careSessionSchema.index({ patient: 1, phase: 1, code: 1 }, { unique: true });
 careSessionSchema.index({ status: 1, targetDate: 1 });
 careSessionSchema.index({ assignee: 1, status: 1 });
 
+// Plain reads of sessions take the record from memory when the database says it has not changed (utils/recordCache).
+careSessionSchema.plugin(require('../utils/recordCache').plugin);
+
 module.exports = mongoose.model('CareSession', careSessionSchema);
 module.exports.STATUSES = STATUSES;
 module.exports.KINDS = KINDS;

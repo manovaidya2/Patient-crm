@@ -124,5 +124,8 @@ purchaseOrderSchema.set('optimisticConcurrency', true);
 // Courier / handover lists: verified POs with a medicine request, newest first.
 purchaseOrderSchema.index({ status: 1, medicineRequestId: 1, createdAt: -1 });
 
+// Plain reads of purchase orders take the record from memory when the database says it has not changed (utils/recordCache).
+purchaseOrderSchema.plugin(require('../utils/recordCache').plugin);
+
 module.exports = mongoose.model('PurchaseOrder', purchaseOrderSchema);
 module.exports.PO_STATUSES = PO_STATUSES;

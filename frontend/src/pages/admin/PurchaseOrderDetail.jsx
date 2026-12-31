@@ -1,5 +1,7 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import useStaleState from '../../hooks/useStaleState.js';
+import useLastCopyGuard from '../../hooks/useLastCopyGuard.js';
+import useRecordsChanged from '../../api/useRecordsChanged.js';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle, ArrowLeft, Check, CheckCircle2, ClipboardList, Clock3, ExternalLink, FileText, IndianRupee, Layers,
@@ -781,14 +783,27 @@ export function PurchaseOrderView({ poId, showPatientLink = true }) {
   // The timeline step shown on the right (null: follow the step the PO is on now).
   const [picked, setPicked] = useState(null);
 
+  // The page opens at once on the last copy seen in this browser (memory only). Until the fresh PO has arrived
+  // nothing on it can be pressed or typed in, and if the fresh PO differs the page is made again from it, so a form
+  // is never filled from an old copy (hooks/useLastCopyGuard).
+  const guard = useLastCopyGuard(`purchase-order:${poId}`);
+  const onScreen = useRef({ poId, po });
+  onScreen.current = { poId, po };
   const load = useCallback(async () => {
-    try { const { data } = await api.get(`/purchase-orders/${poId}`, { skipCache: true }); setPo(data.purchaseOrder); setError(''); }
-    catch (err) { setError(err.response?.data?.message || 'Could not load the purchase order'); }
-  }, [poId]);
+    try {
+      const { data } = await api.get(`/purchase-orders/${poId}`, { skipCache: true });
+      // Another PO was opened while this answer was on its way: it is not this page's any more.
+      if (onScreen.current.poId !== poId) return;
+      guard.arrived(onScreen.current.po, data.purchaseOrder);
+      setPo(data.purchaseOrder); setError('');
+    } catch (err) { if (onScreen.current.poId === poId) setError(err.response?.data?.message || 'Could not load the purchase order'); }
+  }, [poId, guard.arrived]);
   useEffect(() => { setPicked(null); load(); }, [load]);
   useEffect(() => { const timer = setInterval(load, 30000); window.addEventListener('focus', load); return () => { clearInterval(timer); window.removeEventListener('focus', load); }; }, [load]);
   useEffect(() => { if (!notice) return undefined; const t = setTimeout(() => setNotice(''), 6000); return () => clearTimeout(t); }, [notice]);
   useLiveEvent('medicine-job:changed', (payload) => { if (!payload || !po?.medicineJob || payload.id === po.medicineJob.id) load(); });
+  // The PO or its patient changed in the database (whoever changed it): the page reads the PO again.
+  useRecordsChanged([['purchase-order', poId], ['patient', po?.patientId]], load, { everyMs: 2500 });
 
   // After an action the right side moves on to the step the PO is on now.
   const done = (next, message) => { setPo(next); setNotice(message); setPayOpen(false); setPicked(null); };
@@ -860,7 +875,7 @@ export function PurchaseOrderView({ poId, showPatientLink = true }) {
   const canRevert = isAdminLike(role) && !['rejected', 'cancelled'].includes(po.status);
 
   return (
-    <div className="po-compact space-y-3">
+    <div ref={guard.ref} key={guard.version} className={`po-compact relative space-y-3 ${guard.className}`} aria-busy={!guard.fresh}>
       <header className="flex flex-wrap items-center gap-3 rounded-[14px] border border-[#E8DFCB] bg-white px-4 py-3.5 sm:px-[18px]">
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E9EFE9] font-display text-[11px] font-extrabold text-sage" aria-hidden="true">PO</span>
         <div className="min-w-0 flex-1 basis-[calc(100%-56px)] sm:basis-auto">
@@ -1113,6 +1128,8 @@ export function PurchaseOrderView({ poId, showPatientLink = true }) {
           );
         })()}
       </Modal>
+      {/* Last child and out of the flow, so nothing on the page moves when it goes. */}
+      {!guard.fresh && !error && <span role="status" className="absolute -top-2 right-3 z-10 !mt-0 rounded-full border border-[#E8DFCB] bg-[#FBF7ED] px-2 py-0.5 text-[11px] text-charcoal/65">Showing the last copy. Checking for changes...</span>}
     </div>
   );
 }

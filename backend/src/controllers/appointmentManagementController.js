@@ -164,8 +164,13 @@ const listTimeline = asyncHandler(async (req, res) => {
 const listManagedAppointments = asyncHandler(async (req, res) => {
   const dateFilter = validDate(req.query.date) ? { appointmentDate: req.query.date } : {};
   const accepted = await SalesAppointment.find({ ...dateFilter, acceptedAt: { $ne: null }, status: { $ne: 'rescheduled' } }).lean();
-  if (accepted.length) {
-    await AppointmentManagementEntry.bulkWrite(accepted.map((row) => ({ updateOne: { filter: { sourceAppointment: row._id }, update: { $setOnInsert: { appointmentDate: row.appointmentDate, sourceAppointment: row._id, appointmentCode: row.appointmentCode || `APT-${String(row._id).slice(-8).toUpperCase()}`, entryAt: row.createdAt, acceptedAt: row.acceptedAt, acceptedByName: row.acceptedByName || '', salesValues: row.values || {}, values: {}, createdBy: row.acceptedBy || row.createdBy, createdByName: row.createdByName } }, upsert: true } })));
+  // Only an accepted appointment that has no row here yet is added. (Asking for all of them wrote to every row of the
+  // day each time this list was opened: nothing changed but the row's "Updated" time, and every other screen had to
+  // read those rows again.)
+  const have = accepted.length ? new Set((await AppointmentManagementEntry.find({ sourceAppointment: { $in: accepted.map((row) => row._id) } }).select('sourceAppointment').lean()).map((entry) => String(entry.sourceAppointment))) : new Set();
+  const missing = accepted.filter((row) => !have.has(String(row._id)));
+  if (missing.length) {
+    await AppointmentManagementEntry.bulkWrite(missing.map((row) => ({ updateOne: { filter: { sourceAppointment: row._id }, update: { $setOnInsert: { appointmentDate: row.appointmentDate, sourceAppointment: row._id, appointmentCode: row.appointmentCode || `APT-${String(row._id).slice(-8).toUpperCase()}`, entryAt: row.createdAt, acceptedAt: row.acceptedAt, acceptedByName: row.acceptedByName || '', salesValues: row.values || {}, values: {}, createdBy: row.acceptedBy || row.createdBy, createdByName: row.createdByName } }, upsert: true } })));
   }
   const rows = await AppointmentManagementEntry.find(dateFilter).select('-callHistory').populate('sourceAppointment', 'consultationAccount consultationFee numberOfCalls callStatus lastCallAt lastCallNotes salesNumberOfCalls salesCallStatus salesLastCallAt salesLastCallNotes').sort({ createdAt: 1 });
   const accountIds = [...new Set(rows.filter((row) => row.sourceAppointment).map((row) => String(row.sourceAppointment.consultationAccount || row.sourceAppointment._id)))];

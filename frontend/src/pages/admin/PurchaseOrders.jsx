@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import useStaleState from '../../hooks/useStaleState.js';
+import useRecordsChanged from '../../api/useRecordsChanged.js';
 import { useNavigate } from 'react-router-dom';
 import { CheckCircle2, ClipboardList, Plus, Search } from 'lucide-react';
 import api from '../../api/axios.js';
@@ -42,6 +43,9 @@ export default function PurchaseOrders() {
   }, [stage, query]);
   useEffect(() => { if (!data.items.length) setLoading(true); const timer = setTimeout(() => load(), query ? 300 : 0); return () => clearTimeout(timer); }, [load, query]);
   useEffect(() => { const timer = setInterval(() => load(), 60000); return () => clearInterval(timer); }, [load]);
+  // A PO changed in the database (whoever changed it): the list is read again, a little after the server has remade
+  // its own copy of the list, and not more often than every 15 seconds.
+  useRecordsChanged([['purchase-order']], () => load(), { waitMs: 3000, everyMs: 15000 });
 
   const open = (po) => navigate(`/admin/purchase-orders/${po.id}`);
   const filters = [{ key: 'pending', label: 'Pending', hint: 'Not finished yet' }, ...PO_STAGES, { key: '', label: 'All', hint: 'Every purchase order' }];

@@ -419,31 +419,76 @@ const openForRequest = asyncHandler(async (req, res) => {
   await respond(res, job, 200);
 });
 
-// @route GET /api/medicine-jobs?status=open|ready|released|all
+// What a card of the queue shows, and nothing more: the sheet, the chits, the stock drawn, the photos, the undo
+// records and what each stage filled stay in the database until the job itself is opened.
+const LIST_FIELDS = 'patient patientCode patientName phase requestId purchaseOrder poNumber supplyPlan supplyPart ageBand readyByDate requestedAt status currentStage hold returned releaseRequest boxReceipt doctorVerification stages.key stages.doneAt stages.doneByName stages.doneByRole stages.notes stages.fields.result stages.snapshot.oldFlow';
+// The work still to do. A released job is finished: it is read only when the "Completed" tab is opened.
+const ACTIVE_STATUSES = ['open', 'ready'];
+const COMPLETED_PAGE = 30;
+const LIST_PROJECTION = Object.fromEntries(LIST_FIELDS.split(' ').map((field) => [field, 1]));
+// When a job was released: the time on its release stage, the one a Completed row shows (a later stage record, like
+// the doctor's confirmation, does not move it).
+const RELEASED_AT = { $let: { vars: { done: { $filter: { input: { $ifNull: ['$stages', []] }, as: 's', cond: { $and: [{ $eq: ['$$s.key', 'release'] }, { $gt: ['$$s.doneAt', null] }] } } } }, in: { $arrayElemAt: ['$$done.doneAt', 0] } } };
+const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// Every word typed must be in the patient's name, the patient ID or the PO number (as the search of the queue does).
+const searchFilter = (text) => {
+  const terms = clean(text, 80).split(/\s+/).filter(Boolean).slice(0, 6);
+  return terms.length ? { $and: terms.map((term) => { const has = new RegExp(escapeRegex(term), 'i'); return { $or: [{ patientName: has }, { patientCode: has }, { poNumber: has }] }; }) } : {};
+};
+
+// @route GET /api/medicine-jobs?status=active|open|ready|released|cancelled|all
+//   active = open + ready (the queue). released: newest first, a page at a time (&skip=&limit=) and &q= to search.
 const listJobs = asyncHandler(async (req, res) => {
-  const status = ['open', 'ready', 'released', 'cancelled', 'all'].includes(req.query.status) ? req.query.status : 'open';
+  const status = ['active', 'open', 'ready', 'released', 'cancelled', 'all'].includes(req.query.status) ? req.query.status : 'open';
   const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 0, 0), 500);
-  const full = await cached(`medicine-jobs-list|${status}|${stepRole(req.user)}`, () => buildJobList(status, req.user));
+  // The final-check PCC and the other PCCs see different work, so each PCC has their own answer.
+  const who = req.user.role === ROLES.ASSISTANT_DOCTOR ? `${req.user.role}:${req.user._id}` : stepRole(req.user);
+  if (status === 'released') {
+    const page = { search: clean(req.query.q, 80), skip: Math.max(parseInt(req.query.skip, 10) || 0, 0), limit: limit || 500 };
+    // Only the first page is kept ready: a search or a longer list is asked once and read as it is asked.
+    const firstPage = !page.search && !page.skip && page.limit === COMPLETED_PAGE;
+    res.json(firstPage ? await cached(`medicine-jobs-list|released|${who}`, () => buildJobList(status, req.user, page)) : await buildJobList(status, req.user, page));
+    return;
+  }
+  const full = await cached(`medicine-jobs-list|${status}|${who}`, () => buildJobList(status, req.user));
   res.json({ ...full, items: limit ? full.items.slice(0, limit) : full.items, total: full.items.length });
 });
-const buildJobList = async (status, user) => {
+const buildJobList = async (status, user, { search = '', skip = 0, limit = 500 } = {}) => {
   const finalPcc = user.role === ROLES.ASSISTANT_DOCTOR ? await require('./treatmentPaperController').getKindPcc('final') : null;
-  // An inactive (closed) patient's unfinished jobs are no one's work: they leave every tab (All too) and every count.
-  // Released medicine stays in Released / All as history. Reactivating the patient brings the jobs back.
+  // An inactive (closed) patient's unfinished jobs are no one's work: they leave every tab and every count.
+  // Released medicine stays in Completed as history. Reactivating the patient brings the jobs back.
   const closed = new Set((await closedPatientIds()).map(String));
   const shut = (j) => closed.has(String(j.patient));
-  const pending = (j) => j.status === 'open' || j.status === 'ready';
-  const filter = status === 'all' ? {} : { status };
-  const jobs = (await MedicineJob.find(filter).select('-events -formulation -chits -consumption').sort({ readyByDate: 1, createdAt: -1 }).limit(500).lean())
-    .filter((j) => !(shut(j) && pending(j)));
+  const pending = (j) => ACTIVE_STATUSES.includes(j.status);
+  const ordered = { readyByDate: 1, createdAt: -1 };
+  // The open and ready jobs are read every time: they are few, and the chips count them.
+  const active = (await MedicineJob.find({ status: { $in: ACTIVE_STATUSES } }).select(LIST_FIELDS).sort(ordered).lean()).filter((j) => !shut(j));
+  let jobs; let total = null;
+  if (status === 'active') jobs = active.slice(0, 500);
+  else if (ACTIVE_STATUSES.includes(status)) jobs = active.filter((j) => j.status === status).slice(0, 500);
+  else if (status === 'released') {
+    // Completed: the last one released first, only the page asked for (ordered and cut inside the database).
+    const filter = { status: 'released', ...searchFilter(search) };
+    [jobs, total] = await Promise.all([
+      MedicineJob.aggregate([{ $match: filter }, { $project: LIST_PROJECTION }, { $addFields: { releasedSort: RELEASED_AT } }, { $sort: { releasedSort: -1, _id: -1 } }, { $skip: skip }, { $limit: limit }, { $project: { releasedSort: 0 } }]),
+      MedicineJob.countDocuments(filter),
+    ]);
+  } else {
+    jobs = (await MedicineJob.find(status === 'all' ? {} : { status }).select(LIST_FIELDS).sort(ordered).limit(500).lean()).filter((j) => !(shut(j) && pending(j)));
+  }
   const items = jobs.map((j) => buildJobView(j));
-  // Chip counts (and how many wait for this role) across the open / ready / released lists.
-  const all = (await MedicineJob.find({ status: { $in: ['open', 'ready', 'released'] } }).select('patient status currentStage hold requestId purchaseOrder poNumber boxReceipt releaseRequest stages.key stages.doneAt').lean())
-    .filter((j) => !(shut(j) && pending(j)));
-  const handedOver = await handedOverRequestIds([...all, ...jobs].filter((j) => j.status !== 'released').map((j) => j.requestId));
-  const counts = { open: 0, ready: 0, released: 0, all: all.length, mine: { open: 0, ready: 0, released: 0, all: 0 } };
-  all.forEach((j) => { const status = releaseView(j)?.state === 'released' ? 'released' : j.status; counts[status] += 1; if (!shut(j) && jobActionBy(j, handedOver, { user, finalPcc }).includes(stepRole(user))) { counts.mine[status] += 1; counts.mine.all += 1; } });
-  return { success: true, counts, items: items.map((v, i) => ({ id: v.id, patientId: v.patientId, patientName: v.patientName, patientCode: v.patientCode, phase: v.phase, poNumber: v.poNumber, purchaseOrderId: v.purchaseOrderId, supplyLabel: v.supplyLabel, ageBandLabel: v.ageBandLabel, readyByDate: v.readyByDate, delay: v.delay, requestedAt: v.requestedAt, status: v.status, currentStage: v.currentStage, currentLabel: STAGES[v.currentStage]?.label || 'Released', progress: v.progress, hold: v.hold, urgency: v.urgency, totalStages: v.totalStages, finalVerification: v.finalVerification, releaseRequest: v.releaseRequest, patientInactive: shut(jobs[i]), actionBy: shut(jobs[i]) ? [] : jobActionBy(jobs[i], handedOver, { user, finalPcc }), handedOverOldFlow: handedOver.has(String(jobs[i].requestId)) })) };
+  // Chip counts (and how many wait for this role). A released job waits on someone only while its box is not received.
+  const [releasedCount, releasedBoxes] = await Promise.all([
+    MedicineJob.countDocuments({ status: 'released' }),
+    MedicineJob.find({ status: 'released', 'boxReceipt.requestedAt': { $ne: null }, 'boxReceipt.receivedAt': null }).select(LIST_FIELDS).lean(),
+  ]);
+  const handedOver = await handedOverRequestIds([...active, ...jobs].filter((j) => j.status !== 'released').map((j) => j.requestId));
+  const counts = { open: 0, ready: 0, released: releasedCount, all: active.length + releasedCount, mine: { open: 0, ready: 0, released: 0, all: 0 } };
+  const waitsOnMe = (j) => !shut(j) && jobActionBy(j, handedOver, { user, finalPcc }).includes(stepRole(user));
+  active.forEach((j) => { const at = releaseView(j)?.state === 'released' ? 'released' : j.status; counts[at] += 1; if (waitsOnMe(j)) { counts.mine[at] += 1; counts.mine.all += 1; } });
+  releasedBoxes.forEach((j) => { if (waitsOnMe(j)) { counts.mine.released += 1; counts.mine.all += 1; } });
+  counts.active = counts.open + counts.ready; counts.mine.active = counts.mine.open + counts.mine.ready;
+  return { success: true, counts, ...(total === null ? {} : { total, skip }), items: items.map((v, i) => ({ id: v.id, patientId: v.patientId, patientName: v.patientName, patientCode: v.patientCode, phase: v.phase, poNumber: v.poNumber, purchaseOrderId: v.purchaseOrderId, supplyLabel: v.supplyLabel, ageBandLabel: v.ageBandLabel, readyByDate: v.readyByDate, delay: v.delay, requestedAt: v.requestedAt, status: v.status, currentStage: v.currentStage, currentLabel: STAGES[v.currentStage]?.label || 'Released', progress: v.progress, hold: v.hold, urgency: v.urgency, totalStages: v.totalStages, finalVerification: v.finalVerification, releaseRequest: v.releaseRequest, patientInactive: shut(jobs[i]), actionBy: shut(jobs[i]) ? [] : jobActionBy(jobs[i], handedOver, { user, finalPcc }), handedOverOldFlow: handedOver.has(String(jobs[i].requestId)) })) };
 };
 
 // Who has to act on a job now: the roles of its current stage (whoever resumes it while on hold; nobody once released).
@@ -980,8 +1025,10 @@ const updateReleaseRequest = asyncHandler(async (req, res) => {
   await respond(res, job);
 });
 
+// The release follow-up still open: ready medicine waiting for its request, acceptance or release. A released job has
+// nothing left to follow up (the queue never showed it here), so it is not read.
 const listReleaseRequests = asyncHandler(async (req, res) => {
-  const jobs = await MedicineJob.find(await withoutClosedPatients({ status: { $in: ['ready', 'released'] } })).select('-events -formulation -chits -consumption -photos').sort({ 'stages.doneAt': 1, createdAt: 1 }).lean();
+  const jobs = await MedicineJob.find(await withoutClosedPatients({ status: 'ready' })).select('-events -formulation -chits -consumption -photos').sort({ 'stages.doneAt': 1, createdAt: 1 }).lean();
   res.json({ success: true, items: jobs.map((j) => buildJobView(j)).filter((v) => v.releaseRequest) });
 });
 

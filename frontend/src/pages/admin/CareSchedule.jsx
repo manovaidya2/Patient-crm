@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ArrowRightLeft, CheckCircle2, MessageCircle, MessageCirclePlus, CalendarDays, CalendarHeart, ChevronLeft, ChevronRight, History, ListChecks, Search, Trash2, UserX } from 'lucide-react';
 import api from '../../api/axios.js';
 import useApiQuery from '../../api/useApiQuery.js';
+import useRecordsChanged from '../../api/useRecordsChanged.js';
 import { PageHeader } from '../../components/ui/Layout.jsx';
 import Button from '../../components/ui/Button.jsx';
 import ConvertOldPanel from '../../components/care/ConvertOldPanel.jsx';
@@ -81,6 +82,8 @@ function Worklist({ onOpen, onQuery }) {
   const [q, setQ] = useState('');
   const [person, setPerson] = useState('');
   const { data, loading, error, refresh } = useApiQuery('/care/sessions', { params: { view, kind, q: q.trim() || undefined, person: person || undefined } });
+  // A session changed in the database (whoever changed it): the list is read again, not more often than every 15 seconds.
+  useRecordsChanged([['care-session']], () => refresh(true), { everyMs: 15000 });
   // The session whose call time is being set here (dialog), and what happened.
   const [timing, setTiming] = useState(null);
   const [notice, setNotice] = useState('');
@@ -142,6 +145,7 @@ function Calendar({ onOpen }) {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const { data, loading, error, refresh } = useApiQuery('/care/calendar', { params: { month, user: user || undefined } });
+  useRecordsChanged([['care-session']], () => refresh(true), { everyMs: 15000 });
   const days = data?.days || [];
   const lead = days.length ? (days[0].weekday + 6) % 7 : 0;
   const save = async () => {

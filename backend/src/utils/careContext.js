@@ -120,7 +120,7 @@ const buildContext = async (session, user, template = null) => {
     .lean() : null;
   const stage = (patient?.stages || []).find((s) => s.number === session.phase) || {};
   const [sessions, job, advice] = dbUp() ? await Promise.all([
-    CareSession.find({ patient: session.patient, phase: session.phase }).select('code kind day title status targetDate callAt completedAt closed form').sort({ completedAt: 1, day: 1 }).lean(),
+    CareSession.find({ patient: session.patient, phase: session.phase }).select('code kind day title status targetDate callAt completedAt closed form').sort({ completedAt: 1, day: 1, _id: 1 }).lean(),
     require('../models/MedicineJob').findOne({ patient: session.patient, phase: session.phase, formulation: { $ne: null } }).sort({ createdAt: -1 }).select('formulation').lean(),
     require('../models/AdviceRequest').find({ patient: session.patient, resolvedAt: null }).select('query status resolvedAt').lean(),
   ]) : [[], null, []];

@@ -148,7 +148,7 @@ const listSessions = asyncHandler(async (req, res) => {
     if (view === 'work' || view === 'leave') near.push({ reminders: { $elemMatch: { doneAt: null, at: { $lte: now } } } }, { 'reassignRequest.status': 'open' });
     filter.$and = [{ $or: near }];
   }
-  const rows = await CareSession.find(filter).select('-form.answers -log').sort({ targetDate: 1 }).limit(['done', 'missed', 'cancelled', 'closed', 'all'].includes(view) ? 300 : 1000).lean();
+  const rows = await CareSession.find(filter).select('-form.answers -log').sort({ targetDate: 1, _id: 1 }).limit(['done', 'missed', 'cancelled', 'closed', 'all'].includes(view) ? 300 : 1000).lean();
   const leaves = await leavesFor(rows);
   let list = rows.map((s) => viewOf(s, { now, leaves }));
   const counts = { work: 0, alert: 0, overdue: 0, today: 0, needs_time: 0, upcoming: 0, leave: 0, requests: 0 };
@@ -175,7 +175,7 @@ const patientSessions = asyncHandler(async (req, res) => {
   const Patient = require('../models/Patient');
   const patient = await Patient.findById(req.params.patientId).select('assignedDoctor stages.number stages.carePlan stages.transit.explanationDoctor').lean();
   if (!patient) fail('Patient not found', 404);
-  const rows = await CareSession.find({ patient: patient._id }).select('-form.answers -log').sort({ phase: 1, day: 1 }).lean();
+  const rows = await CareSession.find({ patient: patient._id }).select('-form.answers -log').sort({ phase: 1, day: 1, _id: 1 }).lean();
   if (!seesAll(req.user) && req.user.role !== ROLES.ASSISTANT_DOCTOR && String(patient.assignedDoctor || '') !== String(req.user._id) && !rows.some((s) => mine(req.user, s))) fail('This patient is not yours', 403);
   const leaves = await leavesFor(rows);
   const now = new Date();

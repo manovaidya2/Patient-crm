@@ -144,4 +144,7 @@ schema.index({ 'registration.postCounselor': 1, 'registration.status': 1 });
 schema.index({ 'postCounseling.outcome.kind': 1, 'registration.consultationDate': -1 });
 schema.index({ 'values.6abb6329297d3a5387593670': 1 }, { sparse: true });
 
+// Plain reads of appointments take the record from memory when the database says it has not changed (utils/recordCache).
+schema.plugin(require('../utils/recordCache').plugin);
+
 module.exports = mongoose.model('AppointmentManagementEntry', schema);

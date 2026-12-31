@@ -168,4 +168,7 @@ medicineJobSchema.set('optimisticConcurrency', true);
 // The fulfilment queue: one status, soonest ready date first.
 medicineJobSchema.index({ status: 1, readyByDate: 1, createdAt: -1 });
 
+// Plain reads of medicine jobs take the record from memory when the database says it has not changed (utils/recordCache).
+medicineJobSchema.plugin(require('../utils/recordCache').plugin);
+
 module.exports = mongoose.model('MedicineJob', medicineJobSchema);

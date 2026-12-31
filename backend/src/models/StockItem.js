@@ -74,6 +74,10 @@ const stockItemSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+// Plain reads of stock items take the record from memory when the database says it has not changed (utils/recordCache).
+// Stock is always moved on a record read from the database itself (moveStock saves a loaded document).
+stockItemSchema.plugin(require('../utils/recordCache').plugin);
+
 module.exports = mongoose.model('StockItem', stockItemSchema);
 module.exports.STOCK_UNITS = STOCK_UNITS;
 module.exports.COMPONENT_UNITS = COMPONENT_UNITS;

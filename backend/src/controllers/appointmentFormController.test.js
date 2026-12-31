@@ -409,6 +409,46 @@ test('management list summarizes linked sales and direct reception payments sepa
   assert.equal(directEntry.consultationPayments.pending, 0);
 });
 
+test('management list adds a row only for an accepted appointment that has none; rows already there are not written to', async () => {
+  const withRow = '507f1f77bcf86cd799439021';
+  const withoutRow = '507f1f77bcf86cd799439022';
+  const accepted = [withRow, withoutRow].map((_id, n) => ({ _id, appointmentDate: '2026-10-02', appointmentCode: `APT-20${n}`, acceptedAt: new Date('2026-10-01T05:00:00Z'), acceptedByName: 'Reception', createdAt: new Date('2026-09-30T05:00:00Z'), createdBy: id, createdByName: 'Sales member', values: {} }));
+  let state = { accepted, have: [withRow] };
+  const asked = [];
+  const written = [];
+  mock.method(Sales, 'find', (filter) => (filter._id ? { select: () => ({ lean: async () => [] }) } : { lean: async () => state.accepted }));
+  mock.method(Management, 'find', (filter) => {
+    if (!filter.sourceAppointment) return { select: () => ({ populate: () => ({ sort: async () => [] }) }) };
+    asked.push(filter.sourceAppointment.$in.map(String));
+    return { select: (fields) => { assert.equal(fields, 'sourceAppointment'); return { lean: async () => state.have.map((sourceAppointment) => ({ _id: columnId, sourceAppointment })) }; } };
+  });
+  mock.method(Management, 'bulkWrite', async (ops) => { written.push(ops); });
+  mock.method(Receipt, 'find', () => ({ select: () => ({ lean: async () => [] }) }));
+  const open = () => invoke(listManagedAppointments, { query: { date: '2026-10-02' }, user: { ...user, role: ROLES.RECEPTIONIST } });
+
+  assert.equal((await open()).error, undefined);
+  assert.deepEqual(asked, [[withRow, withoutRow]]);
+  assert.equal(written.length, 1);
+  assert.equal(written[0].length, 1, 'only the appointment without a row');
+  const { filter, update, upsert } = written[0][0].updateOne;
+  assert.equal(String(filter.sourceAppointment), withoutRow);
+  assert.equal(upsert, true);
+  assert.deepEqual(Object.keys(update), ['$setOnInsert']);
+  assert.equal(update.$setOnInsert.appointmentCode, 'APT-201');
+  assert.equal(update.$setOnInsert.appointmentDate, '2026-10-02');
+
+  // Every accepted appointment has its row: the list is opened without a single write.
+  state = { accepted, have: [withRow, withoutRow] };
+  assert.equal((await open()).error, undefined);
+  assert.equal(written.length, 1);
+
+  // Nothing accepted on that day: the rows are not even asked for.
+  state = { accepted: [], have: [] };
+  assert.equal((await open()).error, undefined);
+  assert.equal(asked.length, 2);
+  assert.equal(written.length, 1);
+});
+
 test('reception edits a payment through /forms/management/:id/receipts/:receiptId (no :sheet in the route); a verified one goes back for verification', async () => {
   const receiptId = '507f1f77bcf86cd799439015';
   const payment = { amount: '700', date: '2026-10-02', paymentMode: 'cash', cashReceivedByName: 'Front desk', files: [], bank: '', notes: '' };

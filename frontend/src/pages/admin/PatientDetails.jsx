@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useStaleState from '../../hooks/useStaleState.js';
+import useLastCopyGuard from '../../hooks/useLastCopyGuard.js';
+import useLiveEvent from '../../api/useLiveEvent.js';
+import { touches, joiner } from '../../api/recordsChanged.js';
 import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { Clapperboard } from 'lucide-react';
 import { ArrowLeft, AlertTriangle, Check, X, Plus, IndianRupee, History, Paperclip, Inbox, ChevronDown, FileText, CalendarClock, HeartHandshake, Pencil, PackageCheck, PhoneCall, PhoneIncoming, PhoneOutgoing, Play, MessageSquarePlus, MessageSquareText, Send, CheckCircle2, Clock, Trash2, UserX, RotateCcw, UserRound, ClipboardList, Layers } from 'lucide-react';
@@ -2247,10 +2250,10 @@ const PatientDetails = () => {
   const [outcomeTarget, setOutcomeTarget] = useState(null);
   const [loading, setLoading] = useState(!patient);
   const [loadError, setLoadError] = useState('');
-  const [callLogs, setCallLogs] = useState([]);
+  const [callLogs, setCallLogs] = useStaleState(`patient-calls:${id}`, []);
   // "Call" in the header: the time it was pressed - the Calls tab looks for the calls of the 10 minutes before.
   const [callSearchAt, setCallSearchAt] = useState(0);
-  const [adviceRows, setAdviceRows] = useState([]);
+  const [adviceRows, setAdviceRows] = useStaleState(`patient-advice:${id}`, []);
   const [doctorOptions, setDoctorOptions] = useState([]);
   const [postCounselorOptions, setPostCounselorOptions] = useState([]);
 
@@ -2280,65 +2283,87 @@ const PatientDetails = () => {
   const [refundFiles, setRefundFiles] = useState([]);
   const [refundMode, setRefundMode] = useState('full');
   const [deletingPaymentId, setDeletingPaymentId] = useState(null);
-  const [recordRoomFiles, setRecordRoomFiles] = useState([]);
+  const [recordRoomFiles, setRecordRoomFiles] = useStaleState(`patient-record-room:${id}`, []);
   const [deletingPatient, setDeletingPatient] = useState(false);
   const [deletePatientError, setDeletePatientError] = useState('');
 
+  // The page opens at once on the last copy seen in this browser (kept in memory only). Until the fresh record has
+  // arrived nothing on it can be pressed or typed in, and if the fresh record differs the page is made again from it,
+  // so a form is never filled from an old copy (hooks/useLastCopyGuard).
+  const guard = useLastCopyGuard(`patient:${id}`);
+  const onScreen = useRef({ id, fresh: false, copy: null });
+  onScreen.current = { id, fresh: guard.fresh, copy: patient ? { patient, callLogs, adviceRows, recordRoomFiles } : null };
+
+  // force: asked of the server even when this browser read the same thing less than a minute ago.
   const loadPatientData = useCallback(
-    async ({ silent = false } = {}) => {
+    async ({ silent = false, force = false } = {}) => {
       if (!silent) {
         setLoading(true);
         setLoadError('');
       }
+      const config = force ? { forceRefresh: true } : undefined;
       try {
         const [patientRes, callsRes, adviceRes, roomRes] = await Promise.all([
-          api.get(`/patients/${id}`),
-          isLimitedViewer ? Promise.resolve({ data: { callLogs: [] } }) : api.get(`/patients/${id}/calls`),
-          isLimitedViewer ? Promise.resolve({ data: { rows: [] } }) : api.get(`/advice/patients/${id}`),
+          api.get(`/patients/${id}`, config),
+          isLimitedViewer ? Promise.resolve({ data: { callLogs: [] } }) : api.get(`/patients/${id}/calls`, config),
+          isLimitedViewer ? Promise.resolve({ data: { rows: [] } }) : api.get(`/advice/patients/${id}`, config),
           // Records Room PDFs are a bonus on this page: if they fail to load, the rest of the patient still opens.
-          api.get(`/patients/${id}/record-room`).catch(() => ({ data: { records: [] } })),
+          api.get(`/patients/${id}/record-room`, config).catch(() => ({ data: { records: [] } })),
         ]);
-        setPatient(patientRes.data.patient);
-        setCallLogs(callsRes.data.callLogs || []);
-        setAdviceRows(adviceRes.data.rows || []);
-        setRecordRoomFiles(roomRes.data.records || []);
-        if (!silent) setLoadError('');
+        // Another patient was opened while this answer was on its way: it is not this page's any more.
+        if (onScreen.current.id !== id) return;
+        const next = { patient: patientRes.data.patient, callLogs: callsRes.data.callLogs || [], adviceRows: adviceRes.data.rows || [], recordRoomFiles: roomRes.data.records || [] };
+        guard.arrived(onScreen.current.copy, next);
+        setPatient(next.patient);
+        setCallLogs(next.callLogs);
+        setAdviceRows(next.adviceRows);
+        setRecordRoomFiles(next.recordRoomFiles);
+        setLoadError('');
       } catch (err) {
-        if (!silent) setLoadError(err.response?.data?.message || 'Could not load this patient.');
+        // The fresh record could not be read: an old copy is not left on the screen as if it were the current one.
+        if (onScreen.current.id === id && (!silent || !onScreen.current.fresh)) setLoadError(err.response?.data?.message || 'Could not load this patient.');
       } finally {
-        if (!silent) setLoading(false);
+        if (!silent && onScreen.current.id === id) setLoading(false);
       }
     },
-    [id, isLimitedViewer]
+    [id, isLimitedViewer, guard.arrived]
   );
 
   useEffect(() => {
-    loadPatientData();
+    // With a last copy on the screen the fresh record is read behind it; without one the page shows "Loading".
+    loadPatientData({ silent: Boolean(onScreen.current.copy), force: true });
   }, [loadPatientData]);
 
   // A phase can have several POs: their payments are shown apart (GET /patients/:id/purchase-orders).
-  const [poSplit, setPoSplit] = useState({});
+  const [poSplit, setPoSplit] = useStaleState(`patient-po-split:${id}`, {});
   useEffect(() => {
-    if (!patient) return;
+    // Asked once the fresh patient is here (the last copy of the split shows until then).
+    if (!patient || !guard.fresh) return;
     api.get(`/patients/${id}/purchase-orders`, { skipCache: true }).then(({ data }) => setPoSplit(data.phases || {})).catch(() => setPoSplit({}));
-  }, [id, patient]);
+  }, [id, patient, guard.fresh]);
 
+  // The page asks for the patient again: when the database reports that this patient changed (the live signal,
+  // whoever changed it), after a save made from this browser, when the window comes back, and once a minute in case a
+  // signal was missed. (It used to wake every 5 seconds.) A run of changes is one request.
+  const loadRef = useRef(loadPatientData);
+  loadRef.current = loadPatientData;
+  const refreshSoon = useMemo(() => joiner(() => { if (document.visibilityState === 'visible') loadRef.current({ silent: true, force: true }); }, { waitMs: 500, everyMs: 2500 }), []);
+  useLiveEvent('records:changed', (payload) => { if (touches(payload, [['patient', id]])) refreshSoon(); });
   useEffect(() => {
-    const refresh = () => {
-      if (document.visibilityState === 'visible') {
-        loadPatientData({ silent: true });
-      }
-    };
-    const intervalId = window.setInterval(refresh, 5000);
-    window.addEventListener('focus', refresh);
-    document.addEventListener('visibilitychange', refresh);
+    const back = () => { if (document.visibilityState === 'visible') loadRef.current({ silent: true }); };
+    const intervalId = window.setInterval(refreshSoon, 60000);
+    window.addEventListener('crm:data-changed', refreshSoon);
+    window.addEventListener('focus', back);
+    document.addEventListener('visibilitychange', back);
 
     return () => {
+      refreshSoon.cancel();
       window.clearInterval(intervalId);
-      window.removeEventListener('focus', refresh);
-      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('crm:data-changed', refreshSoon);
+      window.removeEventListener('focus', back);
+      document.removeEventListener('visibilitychange', back);
     };
-  }, [loadPatientData]);
+  }, [refreshSoon]);
 
   // Only roles that can assign a doctor need the dropdown options
   useEffect(() => {
@@ -2825,9 +2850,10 @@ const PatientDetails = () => {
       >
         <ArrowLeft size={15} /> Back
       </button>
+      {patient && !guard.fresh && !loadError && <span className="ml-3 text-xs text-charcoal/55" role="status">Showing the last copy. Checking for changes...</span>}
       <PaymentCancelAlerts patientId={id} className="mb-4" />
 
-      {loading && !patient ? (
+      {!patient && !loadError ? (
         <Card className="text-center text-sm text-charcoal/55 py-10">Loading patient…</Card>
       ) : loadError ? (
         <Card className="flex flex-col items-center text-center gap-2 py-10">
@@ -2837,7 +2863,10 @@ const PatientDetails = () => {
             Try again
           </Button>
         </Card>
-      ) : (
+      ) : null}
+      {/* The patient's own part: shut (nothing can be pressed) while it still shows the last copy. */}
+      <div ref={guard.ref} key={guard.version} className={guard.className} aria-busy={!guard.fresh}>
+      {!patient || loadError ? null : (
         <>
         <Card padded={false} className="overflow-hidden">
           <div className="flex flex-wrap items-start gap-4 p-4 sm:p-5">
@@ -3551,6 +3580,7 @@ const PatientDetails = () => {
 
       {!isLimitedViewer && !loading && !loadError && patient && activeTab === 'calls' && <PatientPhoneCalls patientId={id} patientName={patient.patientName} searchAt={callSearchAt} />}
       {!isLimitedViewer && !loading && !loadError && patient && activeTab === 'activity' && <ActivityTimeline entries={patient.activityLog || []} callLogs={callLogs} />}
+      </div>
 
       <Drawer
         open={timelineOpen}

@@ -136,7 +136,8 @@ const moveStock = async (item, { type, quantity, delta, user, refType = '', job 
 // @route GET /api/stocks
 const listStocks = asyncHandler(async (req, res) => {
   // Every item that is not deleted: a formula may name a component that is switched off.
-  const all = await StockItem.find({ deletedAt: null }).sort({ kind: 1, name: 1 });
+  // A plain read: the list only shows the items, it changes none (every stock change loads its own item to save).
+  const all = await StockItem.find({ deletedAt: null }).sort({ kind: 1, name: 1 }).lean();
   const items = req.query.all === 'true' ? all : all.filter((i) => i.isActive !== false);
   const byId = byIdOf(all);
   // Which formulations each component is part of.
@@ -145,7 +146,8 @@ const listStocks = asyncHandler(async (req, res) => {
   all.filter((m) => m.isActive !== false).forEach((m) => { if (hasRecipe(m)) note(m, m.recipe.ingredients); else if (hasFormula(m)) note(m, m.formula.ingredients); });
   // Bottles: how many each bottled medicine has used (prepared jobs) and how many its stock fills.
   const MedicineJob = require('../models/MedicineJob');
-  const jobs = await MedicineJob.find({ 'stages.key': 'prepare' }).select('stages.key stages.doneAt formulation.lines').lean();
+  // Only what the count reads from each sheet line (not the whole sheet of every job).
+  const jobs = await MedicineJob.find({ 'stages.key': 'prepare' }).select('stages.key stages.doneAt formulation.lines.packed formulation.lines.stockCode formulation.lines.bottles formulation.lines.name').lean();
   res.json({ success: true, items: withBottles(items.map((i) => ({ ...formatItem(i, byId), usedIn: usedIn.get(String(i._id)) || [] })), bottleUsageFrom(jobs)), canCreateFormulation: FORMULATION_CREATE_ROLES.includes(req.user.role), canMakeFormulation: FORMULATION_MAKE_ROLES.includes(req.user.role), units: { medicine: StockItem.unitsFor('medicine'), component: StockItem.unitsFor('component'), packing: StockItem.unitsFor('packing'), formulation: StockItem.unitsFor('formulation') } });
 });
 

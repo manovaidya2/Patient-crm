@@ -3,6 +3,7 @@ const Management = require('../models/AppointmentManagementEntry');
 const { fillReceptionPackage } = require('../utils/receptionPackage');
 const PackageNotBoughtPatient = require('../models/PackageNotBoughtPatient');
 const SalesSheetAudit = require('../models/SalesSheetAudit');
+const { shown } = require('../utils/recordCache');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { ROLES, isAdminLike } = require('../constants/roles');
 const { emptyRecord, cleanRecord, normalizeRecord, definitions, COMPONENTS } = require('../utils/postCounselingRecord');
@@ -459,7 +460,8 @@ const listDone = asyncHandler(async (req, res) => {
   if (Object.keys(range).length) filter['registration.consultationDate'] = range;
   if (req.user.role === ROLES.POST_COUNSELOR) filter['registration.postCounselor'] = req.user._id;
   else if (req.query.counselor && mongoose.Types.ObjectId.isValid(String(req.query.counselor))) filter['registration.postCounselor'] = req.query.counselor;
-  const rows = await Management.find(filter).sort({ 'registration.consultationDate': -1, 'postCounseling.savedAt': -1 }).limit(1000);
+  // Shown only (never saved): the records come through the record cache.
+  const rows = await shown(Management.find(filter).sort({ 'registration.consultationDate': -1, 'postCounseling.savedAt': -1, _id: 1 }).limit(1000));
   const query = String(req.query.q || '').trim().toLowerCase();
   const names = new Map(COMPONENTS.map((component) => [component.key, component.label]));
   const patients = rows.map((entry) => {

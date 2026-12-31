@@ -4,6 +4,7 @@ const PatientIdCounter = require('../models/PatientIdCounter');
 const Patient = require('../models/Patient');
 const User = require('../models/User');
 const SalesSheetAudit = require('../models/SalesSheetAudit');
+const { shown } = require('../utils/recordCache');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { ROLES, isAdminLike } = require('../constants/roles');
 const { dateRoom, postCounselingUserRoom, POST_COUNSELING_ALL_ROOM } = require('../realtime/salesSheetSocket');
@@ -323,7 +324,8 @@ const listSentPatients = (notGiven) => asyncHandler(async (req, res) => {
   filter['postCounseling.notGiven.active'] = notGiven ? true : { $ne: true };
   if (req.user.role === ROLES.POST_COUNSELOR) filter['registration.postCounselor'] = req.user._id;
   else if (validId(req.query.counselor)) filter['registration.postCounselor'] = req.query.counselor;
-  const rows = await Management.find(filter).sort({ 'registration.sentAt': -1 }).limit(500);
+  // Shown only (never saved): the records come through the record cache.
+  const rows = await shown(Management.find(filter).sort({ 'registration.sentAt': -1, _id: 1 }).limit(500));
   const query = String(req.query.q || '').trim().toLowerCase();
   const patients = rows.map((entry) => {
     const view = registrationView(entry);

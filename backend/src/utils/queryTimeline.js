@@ -73,7 +73,7 @@ const followUpsOfQueries = async (ids) => {
   if (!ids.length || require('mongoose').connection.readyState !== 1) return map;
   const CareSession = require('../models/CareSession');
   const rows = await CareSession.find({ kind: 'query', 'query.advice': { $in: ids } })
-    .select('code targetDate callAt status confirmation closed assigneeName completedAt missedAt cancelledAt query.advice query.note').sort({ targetDate: 1 }).lean();
+    .select('code targetDate callAt status confirmation closed assigneeName completedAt missedAt cancelledAt query.advice query.note').sort({ targetDate: 1, _id: 1 }).lean();
   for (const s of rows) {
     const key = String(s.query.advice);
     map.set(key, [...(map.get(key) || []), {
