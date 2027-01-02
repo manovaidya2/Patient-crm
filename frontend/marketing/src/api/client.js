@@ -1,5 +1,5 @@
 // The Marketing API is mounted on the main backend.
-const BASE = import.meta.env.VITE_API_URL || '/marketing/api'
+const BASE = new URL('/marketing/api', import.meta.env.VITE_CRM_ORIGIN || window.location.origin).href
 const TOKEN_KEY = 'mv_token'
 export const embedded = window.parent !== window && new URLSearchParams(window.location.search).get('embedded') === '1'
 let frameToken = null

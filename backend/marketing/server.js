@@ -31,8 +31,8 @@ if (!process.env.JWT_SECRET || process.env.JWT_SECRET === "change_this_secret") 
 
 const app = express();
 const marketingFrontend = fileURLToPath(new URL("../../frontend/marketing/dist/", import.meta.url));
-const parentOrigins = (process.env.MARKETING_PARENT_ORIGINS || "http://localhost:5173,http://localhost:5174,http://localhost:5175,http://127.0.0.1:5173,http://127.0.0.1:5174,http://127.0.0.1:5175")
-  .split(",").map((origin) => origin.trim()).filter(Boolean);
+const parentOrigins = (process.env.MARKETING_PARENT_ORIGINS || process.env.CLIENT_URL || "http://localhost:5173,http://localhost:5174,http://localhost:5175,http://127.0.0.1:5173,http://127.0.0.1:5174,http://127.0.0.1:5175")
+  .split(",").map((origin) => origin.trim().replace(/\/$/, "")).filter(origin => /^https?:\/\/[^/\s*]+$/.test(origin));
 
 const allowedOrigins = process.env.CORS_ORIGIN
   ? process.env.CORS_ORIGIN.split(",").map((origin) => origin.trim()).filter(Boolean)
@@ -78,11 +78,18 @@ app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({ limit: "50mb", extended: true }));
 app.use("/uploads", express.static(fileURLToPath(new URL("./uploads/", import.meta.url))));
 
+let initialized = false;
+const ready = () => initialized && mongoose.connection.readyState === 1;
 app.get("/api/health", (req, res) => {
-  res.json({
-    status: "OK",
+  res.status(ready() ? 200 : 503).json({
+    status: ready() ? "OK" : "Unavailable",
     mongodb: mongoose.connection.readyState === 1 ? "Connected" : "Disconnected",
   });
+});
+
+app.use("/api", (req, res, next) => {
+  if (ready()) return next();
+  res.set("Retry-After", "15").status(503).json({ success: false, message: "Marketing is connecting. Please try again shortly." });
 });
 
 // Marketing module API. Every route below requires a signed-in user; page access is checked per route.
@@ -131,11 +138,24 @@ app.use((err, req, res, next) => {
   res.status(status).json({ success: false, message, ...(err.claims ? { claims: err.claims } : {}) });
 });
 
-export async function startMarketing() {
-  await connectDB();
+// Let the parent mount static files and health checks during a database outage.
+let starting = false;
+export function startMarketing() {
+  if (starting || initialized) return;
+  starting = true;
+  initialize().catch(error => {
+    console.error("Marketing initialization failed; retrying in 15s:", error.name, error.code || "");
+    starting = false;
+    setTimeout(startMarketing, 15000).unref();
+  });
+}
+
+async function initialize() {
+  if (mongoose.connection.readyState !== 1) await connectDB();
   await initializeTracking();
-  console.log("Marketing MongoDB connected");
   startScheduler();
+  initialized = true;
+  console.log("Marketing MongoDB connected");
 }
 
 export default app;
