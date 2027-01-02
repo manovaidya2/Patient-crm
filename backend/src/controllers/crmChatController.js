@@ -10,6 +10,9 @@ const { asyncHandler } = require('../middleware/errorHandler');
 const { ROLES } = require('../constants/roles');
 
 const canUseCrmChat = (user) => [ROLES.ADMIN, ROLES.DOCTOR].includes(user.role);
+// Medicine Inventory is the Admin's alone (its page and API are too): the chat reads it only for the Admin.
+const seesMedicineInventory = (user) => user?.role === ROLES.ADMIN;
+const INVENTORY_FEATURE = 'Medicine inventory with stock, low-stock alerts, add/use/adjust history and value';
 
 const formatConversation = (conversation, { includeMessages = false } = {}) => ({
   id: conversation._id,
@@ -545,13 +548,14 @@ const buildCrmFeatureSummary = () => [
   'Medicine request workflow with prescription uploads, in-process, made images and courier handoff',
   'Phase-wise medicine supply tracking with months given, next connect date, reminder note, connected status and due reminders',
   'Courier workflow with dispatch, delivery, receiver details, proof images, payment and records',
-  'Medicine inventory with stock, low-stock alerts, add/use/adjust history and value',
+  INVENTORY_FEATURE,
   'Payments ledger, income, expenses and reception accounts workflow',
   'Team worksheet with auto-filled CRM work and manual columns/rows',
   'Role-based access for Admin, Doctor, Manager, PCC (Patient Care Coordinator), Psychologist, Medicine, Courier and Receptionist',
 ];
 
-const buildCrmContext = async (message) => {
+const buildCrmContext = async (message, user = null) => {
+  const withInventory = seesMedicineInventory(user);
   const terms = extractSearchTerms(message);
   const patientIntent = hasPatientIntent(message);
   const broadListIntent = hasBroadListIntent(message);
@@ -620,7 +624,7 @@ const buildCrmContext = async (message) => {
       .sort({ adviceGivenAt: -1, updatedAt: -1 })
       .limit(10),
     AccountEntry.find({ date: { $gte: month } }).sort({ date: -1, createdAt: -1 }).limit(30),
-    MedicineInventory.find({ $expr: { $lte: ['$currentStock', '$lowStockAt'] } })
+    !withInventory ? [] : MedicineInventory.find({ $expr: { $lte: ['$currentStock', '$lowStockAt'] } })
       .select('name unit currentStock lowStockAt lastUnitCost updatedAt')
       .sort({ currentStock: 1 })
       .limit(20),
@@ -641,7 +645,7 @@ const buildCrmContext = async (message) => {
       .sort({ createdAt: -1 })
       .limit(5000),
     WorksheetManualRow.find({}).sort({ createdAt: -1 }).limit(1000),
-    MedicineInventory.find({})
+    !withInventory ? [] : MedicineInventory.find({})
       .select('name unit currentStock lowStockAt lastUnitCost updatedAt')
       .sort({ name: 1 })
       .limit(300),
@@ -837,7 +841,9 @@ const buildCrmContext = async (message) => {
 
   return {
     generatedAt: formatDate(new Date()),
-    crmFeatureSummary: buildCrmFeatureSummary(),
+    crmFeatureSummary: buildCrmFeatureSummary().filter((line) => withInventory || line !== INVENTORY_FEATURE),
+    // For anyone but the Admin nothing of the Medicine Inventory is in this context (the keys below are left out).
+    ...(withInventory ? {} : { medicineInventoryAccess: 'Medicine Inventory is open to the Admin only. This user cannot see it: if asked about medicine inventory stock, low stock or its value, say that only the Admin can see the Medicine Inventory, and do not guess any number.' }),
     totals: {
       patients: patientCount,
       activeUsers: activeUsers.length,
@@ -849,7 +855,7 @@ const buildCrmContext = async (message) => {
       lifetimeIncome,
       lifetimeExpense,
       lifetimeBalance: lifetimeIncome - lifetimeExpense,
-      lowStockItems: lowStockItems.length,
+      lowStockItems: withInventory ? lowStockItems.length : undefined,
       courierTotal: courierList.length,
       courierDelivered: courierList.filter((row) => row.status === 'delivered').length,
       courierDispatched: courierList.filter((row) => row.status === 'dispatched').length,
@@ -910,14 +916,14 @@ const buildCrmContext = async (message) => {
       referenceNumber: entry.referenceNumber,
       notes: entry.notes,
     })),
-    lowStock: lowStockItems.map((item) => ({
+    lowStock: !withInventory ? undefined : lowStockItems.map((item) => ({
       name: item.name,
       stock: item.currentStock,
       unit: item.unit,
       lowStockAt: item.lowStockAt,
       lastUnitCost: item.lastUnitCost,
     })),
-    inventory: inventoryItems.map((item) => ({
+    inventory: !withInventory ? undefined : inventoryItems.map((item) => ({
       name: item.name,
       stock: item.currentStock,
       unit: item.unit,
@@ -1217,7 +1223,7 @@ const sendMessage = asyncHandler(async (req, res) => {
     conversation.title = buildTitle(content);
   }
 
-  const crmContext = await buildCrmContext(content);
+  const crmContext = await buildCrmContext(content, req.user);
   const assistantReply = await getOpenAiReply({ crmContext, conversation, userMessage: content });
 
   conversation.messages.push({ role: 'assistant', content: assistantReply });

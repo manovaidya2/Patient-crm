@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import api from '../../api/axios.js';
 import { useNavigate, useParams } from 'react-router-dom';
 import { MARKETING_HOME, marketingModuleUrl } from '../../systems/registry.js';
 import { sendMarketingCommand, setMarketingFrame, updateMarketingNavigation } from '../../systems/marketingBridge.js';
@@ -9,6 +10,7 @@ const marketingOrigin = url.origin;
 
 export default function MarketingCrm() {
   const iframe = useRef(null);
+  const [failed, setFailed] = useState(false);
   const page = useParams()['*']?.split('/')[0];
   const initialUrl = useRef(page ? marketingUrl + '#' + encodeURIComponent(page) : marketingUrl);
   const pendingPage = useRef(page || '');
@@ -19,8 +21,22 @@ export default function MarketingCrm() {
 
   useLayoutEffect(() => {
     setMarketingFrame(iframe.current, marketingOrigin);
+    const frame = iframe.current.contentWindow;
+    let session;
+    const timeout = window.setTimeout(() => setFailed(true), 30000);
     const receive = (event) => {
-      if (event.source !== iframe.current?.contentWindow || event.origin !== marketingOrigin || event.data?.type !== 'marketing:state') return;
+      if (event.source !== frame || event.origin !== marketingOrigin) return;
+      if (event.data?.type === 'marketing:ready') {
+        session ??= api.post('/platform/marketing-session');
+        session.then(({ data }) => {
+          if (iframe.current?.contentWindow === frame) {
+            window.clearTimeout(timeout);
+            frame.postMessage({ type: 'marketing:session', token: data.token }, marketingOrigin);
+          }
+        }).catch(() => setFailed(true));
+        return;
+      }
+      if (event.data?.type !== 'marketing:state') return;
       const next = event.data;
       activePage.current = next.page || '';
       updateMarketingNavigation(next);
@@ -40,6 +56,7 @@ export default function MarketingCrm() {
     };
     window.addEventListener('message', receive);
     return () => {
+      window.clearTimeout(timeout);
       window.removeEventListener('message', receive);
       setMarketingFrame(null, '');
       updateMarketingNavigation({ nav: [], page: '' });
@@ -54,6 +71,11 @@ export default function MarketingCrm() {
     }
   }, [page]);
 
+  if (failed) return (
+    <div className="p-6" role="alert">
+      Marketing could not connect. <button className="font-semibold underline" onClick={() => window.location.reload()}>Retry</button>
+    </div>
+  );
   return (
     <iframe
       ref={iframe}

@@ -13,7 +13,10 @@ import { playChime } from '../utils/chime.js';
 // any is left.
 // The sound never plays alone: with it the reminders show on screen as a stack of cards at the top right (on every
 // bell, so the visible one shows it) - all pending ones on opening, then each new one - and are marked "New" in the list.
-const RING_EVENT = 'reminders:ring';
+// Other parts of the app (the Care Schedule call reminders) put cards on the same stack with RING_EVENT, and take them
+// off with UNRING_EVENT (a list of keys) when their work is done. Such cards carry `keep`: they stay until then.
+export const RING_EVENT = 'reminders:ring';
+export const UNRING_EVENT = 'reminders:unring';
 const REPEAT_MS = 30 * 60 * 1000;
 let seenKeys = null;
 let lastRemindAt = 0;
@@ -85,14 +88,17 @@ export default function ReminderBell({ dark = false }) {
       setFresh(new Set(cards.map((i) => i.key)));
       setStack((prev) => [...cards, ...prev.filter((p) => !cards.some((c) => c.key === p.key))]);
     };
+    const unring = (e) => { const keys = new Set(e.detail || []); setStack((prev) => prev.filter((c) => !keys.has(c.key))); };
     window.addEventListener(RING_EVENT, ring);
-    return () => window.removeEventListener(RING_EVENT, ring);
+    window.addEventListener(UNRING_EVENT, unring);
+    return () => { window.removeEventListener(RING_EVENT, ring); window.removeEventListener(UNRING_EVENT, unring); };
   }, []);
   const load = useCallback(async () => {
     setLoading(true);
     try { const { data: d } = await api.get('/tasks/my-day', { skipCache: true }); setData(d); } catch { /* the bell just shows nothing new */ } finally { setLoading(false); }
   }, []);
-  useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, [load]);
+  // Changes come live (the events below); the timer is only a safety net for a page whose live link dropped.
+  useEffect(() => { load(); const t = setInterval(load, 3 * 60000); return () => clearInterval(t); }, [load]);
   // Any save that changes someone's pending work (the server says so once its lists are fresh): reload at once.
   useLiveEvent('tasks:changed', load);
   useLiveEvent('team-chat:changed', load);
@@ -112,7 +118,7 @@ export default function ReminderBell({ dark = false }) {
   const urgent = items.some((i) => bucketOf(i) === 'overdue');
   useEffect(() => { if (data) soundFor(items); }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
   // Cards whose work is done leave the stack by themselves.
-  useEffect(() => { if (data) setStack((prev) => prev.filter((c) => items.some((i) => i.key === c.key))); }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (data) setStack((prev) => prev.filter((c) => c.keep || items.some((i) => i.key === c.key))); }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
   const dropCard = (key) => setStack((prev) => prev.filter((c) => c.key !== key));
   const seeAll = () => { setStack([]); setOpen(true); load(); };
   return (
@@ -152,7 +158,7 @@ export default function ReminderBell({ dark = false }) {
               </div>
             ))}
           </div>
-          <footer className="border-t border-cardline px-3 py-2 text-right"><Link to="/admin/my-day" onClick={() => setOpen(false)} className="inline-flex items-center gap-1 text-xs font-semibold text-sage hover:underline"><ExternalLink size={12} />Open My day</Link></footer>
+          <footer className="border-t border-cardline px-3 py-2 text-right"><Link to="/admin/my-day" onClick={() => setOpen(false)} className="inline-flex items-center gap-1 text-xs font-semibold text-sage hover:underline"><ExternalLink size={12} />Open my work</Link></footer>
         </section>
       )}
     </div>

@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
+import crmSession from "../../src/controllers/marketingSession.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 
 export const protect = asyncHandler(async (req, res, next) => {
@@ -11,6 +12,11 @@ export const protect = asyncHandler(async (req, res, next) => {
   }
 
   const decoded = jwt.verify(token, process.env.JWT_SECRET);
+  if (decoded.aud) {
+    req.user = await crmSession.marketingOwner(decoded);
+    if (!req.user) return res.status(401).json({ success: false, message: "Super Admin session is no longer active." });
+    return next();
+  }
   const user = await User.findById(decoded.id);
 
   if (!user || !user.isActive) {

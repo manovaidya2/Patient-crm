@@ -100,7 +100,9 @@ const normalizeRecord = (record) => {
 };
 
 // Cleans what the browser sent into a record we are willing to store. Unknown keys are dropped.
-const cleanRecord = (raw = {}) => {
+// feeAboveReference: the Admin's edit of a converted record (utils/postCounselingAdminEdit.js), where the approved fee
+// is the purchase order's value and stays whatever the components come to.
+const cleanRecord = (raw = {}, { feeAboveReference = false } = {}) => {
   const record = emptyRecord();
   for (const question of SECTION_A) {
     const entry = raw?.a?.[question.key] || {};
@@ -131,7 +133,7 @@ const cleanRecord = (raw = {}) => {
   const reference = totals({ selected, ayurvedicPrice, approvedFee: '' }).referenceValue;
   let approved = money(e.approvedProgramFee, 'Approved program fee');
   if (approved === '' && e.approvedProgramFee === undefined && Number(e.concession || 0) > 0) approved = Math.max(reference - Number(money(e.concession, 'Approved concession / adjustment') || 0), 0); // older clients
-  if (approved !== '' && approved > reference) throw fail('The approved program fee cannot be more than the selected components value');
+  if (approved !== '' && approved > reference && !feeAboveReference) throw fail('The approved program fee cannot be more than the selected components value');
   record.e.approvedProgramFee = approved;
   record.totals = totals({ selected, ayurvedicPrice, approvedFee: approved });
   record.e.concession = record.totals.concession;

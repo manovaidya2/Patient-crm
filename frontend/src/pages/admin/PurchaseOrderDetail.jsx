@@ -1,5 +1,7 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import useStaleState from '../../hooks/useStaleState.js';
+import useLastCopyGuard from '../../hooks/useLastCopyGuard.js';
+import useRecordsChanged from '../../api/useRecordsChanged.js';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle, ArrowLeft, Check, CheckCircle2, ClipboardList, Clock3, ExternalLink, FileText, IndianRupee, Layers,
@@ -16,18 +18,21 @@ import { PoPipelineBoxes, PoStepStrip, PoTimeline, medicineTrack, poDateTime } f
 import useLiveEvent from '../../api/useLiveEvent.js';
 import CreatePurchaseOrderModal, { Chip, FieldLabel, poInput } from '../../components/purchaseOrders/CreatePurchaseOrderModal.jsx';
 import SplitRows, { emptySplitRows, splitTotal, splitsPayload, splitHasOnline } from '../../components/payments/SplitRows.jsx';
+import CardChargeField, { CARD_MODE, isOnlineLike, cardAmountOf, cardChargeToSend, cardChargeLabel } from '../../components/payments/CardChargeField.jsx';
 import ProofPicker from '../../components/ui/ProofPicker.jsx';
 import { ActionForm, AssignPccForm, CALL, FORMS, MODE, formKeyFor, sendAction } from '../../components/transit/TransitActions.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { DelayTable, FixedNote } from '../../components/medicine/MedicineDelay.jsx';
 import PatientFile from '../../components/medicine/PatientFile.jsx';
 import MedicineBoxReceipt from '../../components/medicine/MedicineBoxReceipt.jsx';
+import MedicineReleaseFlow from '../../components/medicine/MedicineReleaseFlow.jsx';
 import { DosePapersView } from '../../components/medicine/DosePapers.jsx';
 import ChatQueries from '../../components/teamChat/ChatQueries.jsx';
 import { ROLES, isAdminLike, roleAllowed } from '../../constants/roles.js';
 import { CASE_CATEGORIES } from '../../constants/patientCategories.js';
 import { AGE_BANDS, PO_STATUS, ageBandFor, ageBandLabel, supplyKeyOf } from '../../constants/supplyPlans.js';
 import SupplyChips from '../../components/medicine/SupplyChips.jsx';
+import EditPurchaseOrderModal, { canAdminEditPo } from '../../components/purchaseOrders/EditPurchaseOrderModal.jsx';
 // Loaded only when the PO created step is opened (it pulls in the whole post-counselling form).
 const PoPostCounselling = lazy(() => import('./PoPostCounselling.jsx'));
 
@@ -94,6 +99,7 @@ const STEP_SECTIONS = {
   calls: ['handover'],
   scheduled: ['handover'],
   fullpay: ['payments'],
+  release_request: ['release'],
   released: ['job'],
   handover: ['handover'],
   received: ['handover'],
@@ -133,7 +139,7 @@ function doneItems(step, po) {
   } else if (step.key === 'payment') {
     items = [
       ...ticked(po.paymentChecks, 'payment'),
-      ...po.payments.filter((p) => p.status === 'approved').map((p) => ({ text: `${money(p.amount)} verified`, sub: line(p.mode === 'split' ? p.modeLabel : p.mode === 'cash' ? `Cash${p.receivedBy ? ` - ${p.receivedBy}` : ''}` : `Online${p.utr ? ` - UTR ${p.utr}` : ''}`, p.bank, day(p.date), p.approvedByName && `verified by ${p.approvedByName}`) })),
+      ...po.payments.filter((p) => p.status === 'approved').map((p) => ({ text: `${money(p.amount)} verified`, sub: line(p.mode === 'split' ? p.modeLabel : p.mode === 'cash' ? `Cash${p.receivedBy ? ` - ${p.receivedBy}` : ''}` : `${p.paidByCard ? 'Card' : 'Online'}${p.utr ? ` - ${p.paidByCard ? 'Ref' : 'UTR'} ${p.utr}` : ''}`, cardChargeLabel(p), p.bank, day(p.date), p.approvedByName && `verified by ${p.approvedByName}`) })),
       ...events(['Payment verified']),
     ];
   } else if (step.key === 'requested' && med) {
@@ -203,7 +209,7 @@ function handoverItems(step, po, line) {
       { text: `PO value ${money(po.poPayment.totalAmount)} · verified paid ${money(po.poPayment.amountPaid)} · balance ${money(po.poPayment.remaining)}` },
       h.poPaperSignedAt ? { text: 'PO paper signed by patient', sub: line(h.poPaperSignedByName && `saved by ${h.poPaperSignedByName}`, poDateTime(h.poPaperSignedAt)) } : null,
       h.poPaperSignedNote ? { text: h.poPaperSignedNote } : null,
-      ...h.approvedPayments.map((p) => ({ text: `${money(p.amount)} verified`, sub: line(p.mode === 'split' ? p.modeLabel : p.mode === 'cash' ? `Cash${p.receivedBy ? ` - ${p.receivedBy}` : ''}` : `Online${p.utr ? ` - UTR ${p.utr}` : ''}`, p.bank, day(p.date), p.recordedByName && `added by ${p.recordedByName}`, p.approvedByName && `verified by ${p.approvedByName}`), files: p.files })),
+      ...h.approvedPayments.map((p) => ({ text: `${money(p.amount)} verified`, sub: line(p.mode === 'split' ? p.modeLabel : p.mode === 'cash' ? `Cash${p.receivedBy ? ` - ${p.receivedBy}` : ''}` : `${p.paidByCard ? 'Card' : 'Online'}${p.utr ? ` - ${p.paidByCard ? 'Ref' : 'UTR'} ${p.utr}` : ''}`, cardChargeLabel(p), p.bank, day(p.date), p.recordedByName && `added by ${p.recordedByName}`, p.approvedByName && `verified by ${p.approvedByName}`), files: p.files })),
     ];
     case 'handover': return h.mode === 'pickup' ? [
       field('Collected by', c.receivedByName), field('Phone', c.receiverPhone), field('Collected on', poDateTime(c.deliveredAt)), field('Note', c.notes),
@@ -543,11 +549,15 @@ function EditRejectedForm({ po, onDone }) {
 }
 
 function AddPaymentModal({ po, open, onClose, onDone }) {
-  const [values, setValues] = useState({ paymentAmount: '', paymentMode: 'online', paymentDate: inputDay(new Date()), utr: '', receivedBy: '', paymentNotes: '' });
+  const [values, setValues] = useState({ paymentAmount: '', paymentMode: 'online', paymentDate: inputDay(new Date()), utr: '', receivedBy: '', paymentNotes: '', cardCharge: '' });
   const [utrRows, setUtrRows] = useState([emptyUtrRow()]);
-  const multiUtr = values.paymentMode === 'online' && isMultiUtr(utrRows);
+  // "Card": a payment made fully by card (the server saves it as online + paid by card); its card charge has its own box.
+  const onlineLike = isOnlineLike(values.paymentMode);
+  const multiUtr = onlineLike && isMultiUtr(utrRows);
   const [splitRows, setSplitRows] = useState(emptySplitRows);
   const split = values.paymentMode === 'split';
+  // The part paid by card: its charge is kept apart, so the PO balance goes down by the amount only.
+  const cardAmount = cardAmountOf({ mode: values.paymentMode, amount: multiUtr ? utrTotal(utrRows) : values.paymentAmount, splitRows });
   const [files, setFiles] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -557,7 +567,7 @@ function AddPaymentModal({ po, open, onClose, onDone }) {
     try {
       const body = new FormData();
       const first = utrRows[0] || {};
-      const send = { ...values, ...(values.paymentMode === 'online' ? { utr: first.utr || '', transactionId: first.transactionId || '', utrEntries: utrEntriesPayload(utrRows) } : {}), ...(multiUtr ? { paymentAmount: String(utrTotal(utrRows)) } : {}), ...(split ? { paymentAmount: String(splitTotal(splitRows)), splits: splitsPayload(splitRows) } : {}) };
+      const send = { ...values, cardCharge: cardAmount > 0 ? cardChargeToSend(values.cardCharge, cardAmount) : '', ...(onlineLike ? { utr: first.utr || '', transactionId: first.transactionId || '', utrEntries: utrEntriesPayload(utrRows) } : {}), ...(multiUtr ? { paymentAmount: String(utrTotal(utrRows)) } : {}), ...(split ? { paymentAmount: String(splitTotal(splitRows)), splits: splitsPayload(splitRows) } : {}) };
       Object.entries(send).forEach(([key, value]) => { if (value) body.append(key, value); });
       files.forEach((file) => body.append('screenshot', file));
       const { data } = await api.post(`/purchase-orders/${po.id}/payments`, body);
@@ -569,14 +579,15 @@ function AddPaymentModal({ po, open, onClose, onDone }) {
       <form onSubmit={submit} className="space-y-3">
         <ErrorText>{error}</ErrorText>
         <div className="grid gap-3 sm:grid-cols-2">
-          <FieldLabel label={multiUtr ? 'Amount (total of UTRs)' : split ? 'Amount (total of the parts)' : 'Amount (Rs)'} required><input className={poInput} required={!multiUtr && !split} disabled={multiUtr || split} inputMode="decimal" value={multiUtr ? utrTotal(utrRows) : split ? splitTotal(splitRows) : values.paymentAmount} onChange={(e) => set('paymentAmount', e.target.value)} /></FieldLabel>
-          <div><p className="mb-1 text-sm font-medium text-charcoal">Mode</p><div className="flex flex-wrap gap-1.5"><Chip active={values.paymentMode === 'online'} onClick={() => set('paymentMode', 'online')}>Online</Chip><Chip active={values.paymentMode === 'cash'} onClick={() => set('paymentMode', 'cash')}>Cash</Chip><Chip active={split} onClick={() => set('paymentMode', 'split')}>Split</Chip></div></div>
+          <FieldLabel label={multiUtr ? 'Amount (total of UTRs)' : split ? 'Amount (total of the parts)' : values.paymentMode === CARD_MODE ? 'Amount (Rs, without card charge)' : 'Amount (Rs)'} required><input className={poInput} required={!multiUtr && !split} disabled={multiUtr || split} inputMode="decimal" value={multiUtr ? utrTotal(utrRows) : split ? splitTotal(splitRows) : values.paymentAmount} onChange={(e) => set('paymentAmount', e.target.value)} /></FieldLabel>
+          <div><p className="mb-1 text-sm font-medium text-charcoal">Mode</p><div className="flex flex-wrap gap-1.5"><Chip active={values.paymentMode === 'online'} onClick={() => set('paymentMode', 'online')}>Online</Chip><Chip active={values.paymentMode === 'cash'} onClick={() => set('paymentMode', 'cash')}>Cash</Chip><Chip active={values.paymentMode === CARD_MODE} onClick={() => set('paymentMode', CARD_MODE)}>Card</Chip><Chip active={split} onClick={() => set('paymentMode', 'split')}>Split</Chip></div></div>
           <FieldLabel label="Payment date"><input className={poInput} type="date" value={values.paymentDate} onChange={(e) => set('paymentDate', e.target.value)} /></FieldLabel>
           {split ? <div className="sm:col-span-2"><p className="mb-1 text-xs text-charcoal/60">Paid the same day in parts (online / cash / card): saved as one payment of the total.</p><SplitRows idPrefix="po-split" rows={splitRows} onChange={setSplitRows} /></div>
-            : values.paymentMode === 'online'
+            : onlineLike
             ? <div className="sm:col-span-2"><UtrRows idPrefix="po-utr" utrLabel="UTR / reference" rows={utrRows} onChange={setUtrRows} /></div>
             : <FieldLabel label="Cash received by" required><input className={poInput} required value={values.receivedBy} onChange={(e) => set('receivedBy', e.target.value)} /></FieldLabel>}
-          {(values.paymentMode === 'online' || split) && <ProofPicker className="sm:col-span-2" label={split ? 'Payment screenshot / card slip' : 'Payment screenshot'} required={!split || splitHasOnline(splitRows)} files={files} setFiles={setFiles} />}
+          {(cardAmount > 0 || values.paymentMode === CARD_MODE) && <CardChargeField id="po-card-charge" className="sm:col-span-2" cardAmount={cardAmount} value={values.cardCharge} onChange={(next) => set('cardCharge', next)} inputClass={poInput} labelClass="mb-1 block text-sm font-medium text-charcoal" />}
+          {(onlineLike || split) && <ProofPicker className="sm:col-span-2" label={split || values.paymentMode === CARD_MODE ? 'Payment screenshot / card slip' : 'Payment screenshot'} required={!split || splitHasOnline(splitRows)} files={files} setFiles={setFiles} />}
           <FieldLabel label="Note" className="sm:col-span-2"><input className={poInput} value={values.paymentNotes} onChange={(e) => set('paymentNotes', e.target.value)} /></FieldLabel>
         </div>
         <div className="flex justify-end gap-2"><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? 'Saving...' : 'Save payment'}</Button></div>
@@ -622,7 +633,7 @@ function trackWork(key, item) {
     case 'handover':
       if (!(item.poPaperSigned?.done)) return { wait: 'Tick "PO paper signed by patient" at Verify payment first.' };
       if (!item.mode) return { wait: 'Schedule the delivery first (step "Schedule delivery").' };
-      if (!released && !shipped && !delivered) return { wait: 'Waiting for Medicine Department to release the parcel. Follow it on the Medicine Dept track.' };
+      if (!released && !shipped && !delivered) return { wait: 'Waiting for the medicine release: request it at the step "Request medicine release"; then Medicine Department checks the payment and releases the parcel (Medicine Dept track).' };
       if (!paid) return { wait: 'Verify the payment (none pending) before the handover.' };
       return item.mode === 'pickup' ? (delivered ? {} : { action: 'confirm_received' }) : (shipped ? {} : { action: 'dispatch' });
     case 'received': return !shipped ? { wait: 'Dispatch the medicine first.' } : delivered ? {} : { action: 'confirm_received' };
@@ -747,6 +758,7 @@ export function PurchaseOrderView({ poId, showPatientLink = true }) {
   const [payOpen, setPayOpen] = useState(false);
   const [balancePoOpen, setBalancePoOpen] = useState(false);
   const [planOpen, setPlanOpen] = useState(false);
+  const [adminEditOpen, setAdminEditOpen] = useState(false);
   // Admin undo of a timeline step (and every later one), with a reason.
   const [revert, setRevert] = useState(null);
   const [revertReason, setRevertReason] = useState('');
@@ -771,14 +783,27 @@ export function PurchaseOrderView({ poId, showPatientLink = true }) {
   // The timeline step shown on the right (null: follow the step the PO is on now).
   const [picked, setPicked] = useState(null);
 
+  // The page opens at once on the last copy seen in this browser (memory only). Until the fresh PO has arrived
+  // nothing on it can be pressed or typed in, and if the fresh PO differs the page is made again from it, so a form
+  // is never filled from an old copy (hooks/useLastCopyGuard).
+  const guard = useLastCopyGuard(`purchase-order:${poId}`);
+  const onScreen = useRef({ poId, po });
+  onScreen.current = { poId, po };
   const load = useCallback(async () => {
-    try { const { data } = await api.get(`/purchase-orders/${poId}`, { skipCache: true }); setPo(data.purchaseOrder); setError(''); }
-    catch (err) { setError(err.response?.data?.message || 'Could not load the purchase order'); }
-  }, [poId]);
+    try {
+      const { data } = await api.get(`/purchase-orders/${poId}`, { skipCache: true });
+      // Another PO was opened while this answer was on its way: it is not this page's any more.
+      if (onScreen.current.poId !== poId) return;
+      guard.arrived(onScreen.current.po, data.purchaseOrder);
+      setPo(data.purchaseOrder); setError('');
+    } catch (err) { if (onScreen.current.poId === poId) setError(err.response?.data?.message || 'Could not load the purchase order'); }
+  }, [poId, guard.arrived]);
   useEffect(() => { setPicked(null); load(); }, [load]);
   useEffect(() => { const timer = setInterval(load, 30000); window.addEventListener('focus', load); return () => { clearInterval(timer); window.removeEventListener('focus', load); }; }, [load]);
   useEffect(() => { if (!notice) return undefined; const t = setTimeout(() => setNotice(''), 6000); return () => clearTimeout(t); }, [notice]);
   useLiveEvent('medicine-job:changed', (payload) => { if (!payload || !po?.medicineJob || payload.id === po.medicineJob.id) load(); });
+  // The PO or its patient changed in the database (whoever changed it): the page reads the PO again.
+  useRecordsChanged([['purchase-order', poId], ['patient', po?.patientId]], load, { everyMs: 2500 });
 
   // After an action the right side moves on to the step the PO is on now.
   const done = (next, message) => { setPo(next); setNotice(message); setPayOpen(false); setPicked(null); };
@@ -850,7 +875,7 @@ export function PurchaseOrderView({ poId, showPatientLink = true }) {
   const canRevert = isAdminLike(role) && !['rejected', 'cancelled'].includes(po.status);
 
   return (
-    <div className="po-compact space-y-3">
+    <div ref={guard.ref} key={guard.version} className={`po-compact relative space-y-3 ${guard.className}`} aria-busy={!guard.fresh}>
       <header className="flex flex-wrap items-center gap-3 rounded-[14px] border border-[#E8DFCB] bg-white px-4 py-3.5 sm:px-[18px]">
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E9EFE9] font-display text-[11px] font-extrabold text-sage" aria-hidden="true">PO</span>
         <div className="min-w-0 flex-1 basis-[calc(100%-56px)] sm:basis-auto">
@@ -864,6 +889,7 @@ export function PurchaseOrderView({ poId, showPatientLink = true }) {
           {showPatientLink && <Link to={`/admin/patients/${po.patientId}`}><Button size="sm" variant="outline"><ExternalLink size={14} />Patient</Button></Link>}
           {canVerify && po.status === 'verified' && po.currentStage !== po.phase && <Button size="sm" variant="outline" onClick={activatePhase}><Layers size={14} />Make Phase {po.phase} current</Button>}
           {canCreate && po.status === 'verified' && !po.carriedForward && Number(po.poPayment?.remaining) > 0 && <Button size="sm" variant="outline" onClick={() => setBalancePoOpen(true)} title="A new PO whose value is this PO's unpaid balance (e.g. the next months of medicine)"><Plus size={14} />New PO for the balance</Button>}
+          {canAdminEditPo(user, po) && <Button size="sm" variant="outline" onClick={() => setAdminEditOpen(true)} title="Change anything that was filled when this PO was made, at any step"><Pencil size={14} />Edit PO</Button>}
           {role === ROLES.ADMIN && <Button size="sm" variant="outline" className="border-[#8C3B2E]/40 text-[#8C3B2E] hover:bg-[#8C3B2E]/5" onClick={() => { setDeleteReason(''); setDeleteOpen(true); }}><Trash2 size={14} />Delete PO</Button>}
         </div>
       </header>
@@ -914,7 +940,7 @@ export function PurchaseOrderView({ poId, showPatientLink = true }) {
                 {(po.phasePendingPayments || []).map((p) => (
                   <div key={p.id} className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm">
                     <div className="min-w-0">
-                      <p className="font-semibold text-charcoal">{money(p.amount)} <span className="font-normal text-charcoal/60">{p.mode === 'split' ? p.modeLabel : p.mode === 'cash' ? `Cash${p.receivedBy ? ` - ${p.receivedBy}` : ''}` : `Online${p.utr ? ` - UTR ${p.utr}` : ''}`}</span></p>
+                      <p className="font-semibold text-charcoal">{money(p.amount)}{p.cardCharge > 0 && <span className="ml-1.5 whitespace-nowrap rounded-full bg-[#FBF3DC] px-2 py-0.5 text-[11px] font-semibold text-[#7A5A12]">+ {cardChargeLabel(p)}</span>} <span className="font-normal text-charcoal/60">{p.mode === 'split' ? p.modeLabel : p.mode === 'cash' ? `Cash${p.receivedBy ? ` - ${p.receivedBy}` : ''}` : `${p.paidByCard ? 'Card' : 'Online'}${p.utr ? ` - ${p.paidByCard ? 'Ref' : 'UTR'} ${p.utr}` : ''}`}</span></p>
                       <p className="text-xs text-charcoal/55">{[day(p.date), p.bank, p.recordedByName && `added by ${p.recordedByName}`, p.onThisPo ? 'on this PO' : 'phase payment (not on this PO)'].filter(Boolean).join(' · ')}</p>
                       {p.notes && <p className="text-xs text-charcoal/60">{p.notes}</p>}
                       <CompactAttachments files={p.files} label="Payment proof" />
@@ -937,6 +963,12 @@ export function PurchaseOrderView({ poId, showPatientLink = true }) {
           )}
           {showAction && <div className={`rounded-[14px] p-4 sm:p-[18px] ${myTurn ? 'border-2 border-[#FDBA74] bg-gradient-to-b from-[#FFF7ED] to-white' : 'border border-[#E8DFCB] bg-gradient-to-b from-[#F3F6F2] to-white'}`}>{next || waiting}</div>}
           {show('final') && QC_ROLES.includes(role) && po.medicineJob?.currentKey === 'qc' && po.medicineJob.status === 'open' && !po.medicineJob.hold && (selected === 'all' || selected === 'job:qc' || selected === currentKey) && <QualityCheckPanel key={po.medicineJob.id} po={po} onDone={async (message) => { await load(); setNotice(message); }} />}
+          {/* In Transit's medicine release request, right after "Verify payment" (the fulfilment job's release request). */}
+          {show('release') && po.medicineJob && (selected === 'release_request' || po.medicineJob.releaseRequest) && (
+            <Section title="Request medicine release" icon={Truck} className={selectedStep?.key === 'release_request' && selectedStep.state !== 'done' ? 'border-2 border-[#FDBA74]' : ''} action={<Link to={`/admin/medicine-jobs/${po.medicineJob.id}`} className={smallLink}><ExternalLink size={13} />Open in fulfilment</Link>}>
+              <MedicineReleaseFlow key={po.medicineJob.id} job={po.medicineJob} onSaved={async () => { await load(); }} />
+            </Section>
+          )}
           {show('handover') && showHandover && (selected === 'all' || selectedStep?.state === 'current' || (selectedStep?.key === 'scheduled' && !['dispatched', 'delivered'].includes(po.handover?.courier?.status))) && <HandoverPanel po={po} step={selectedStep} onChanged={load} />}
           {selected === 'created' && po.source === 'conversion' && <Suspense fallback={<p className="py-6 text-center text-sm text-charcoal/55">Loading post-counselling record...</p>}><PoPostCounselling poId={po.id} /></Suspense>}
           {show('patient') && <Section title="Patient" icon={UserRound}>
@@ -949,19 +981,32 @@ export function PurchaseOrderView({ poId, showPatientLink = true }) {
             <Row label="Address" value={po.address} />
             <Row label="Patient approval" value={po.approvalStatus === 'approved' ? 'Approved' : 'Pending'} />
           </Section>}
-          {show('po') && <Section title="Purchase order" icon={FileText} action={roleAllowed([ROLES.ADMIN, ROLES.POST_COUNSELOR], role) && po.status !== 'cancelled' && (!po.medicine || ['requested', 'cancelled'].includes(po.medicine.status)) && <button type="button" className={smallLink} onClick={() => setPlanOpen(true)}><Pencil size={13} />Change plan</button>}>
+          {show('po') && <Section title="Purchase order" icon={FileText} action={<span className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">{roleAllowed([ROLES.ADMIN, ROLES.POST_COUNSELOR], role) && po.status !== 'cancelled' && (!po.medicine || ['requested', 'cancelled'].includes(po.medicine.status)) && <button type="button" className={smallLink} onClick={() => setPlanOpen(true)}><Pencil size={13} />Change plan</button>}</span>}>
             <div className="grid gap-x-6 sm:grid-cols-2">
               <Row label="PO number" value={po.poNumber} />
               <Row label="Phase" value={`Phase ${po.phase}`} />
               <Row label="Medicine supply" value={po.supplyLabel || 'Not selected yet'} />
               <Row label="Age group" value={ageBandLabel(po.ageBand)} />
               <Row label="PO value" value={money(po.amount)} />
+              <Row label="Treatment / package" value={po.packageName} />
               <Row label="Ready expected" value={po.medicineReadyDate ? <span className="inline-flex flex-wrap items-center gap-1.5">{day(po.medicineReadyDate)}{po.fixedPlan?.readyDate && <span className="text-[11px] text-charcoal/55">(fixed by post counselling)</span>}</span> : ''} />
 
               <Row label="Created" value={`${poDateTime(po.createdAt)}${po.createdByName ? ` by ${po.createdByName}` : ''}`} />
               <Row label="Details verified" value={po.detailsVerifiedAt ? `${poDateTime(po.detailsVerifiedAt)} by ${po.detailsVerifiedByName}` : ''} />
               <Row label="Payment verified" value={po.paymentVerifiedAt ? `${poDateTime(po.paymentVerifiedAt)} by ${po.paymentVerifiedByName}` : ''} />
             </div>
+            {po.notes && <Row label="Notes" value={po.notes} />}
+            {(po.adminEdits || []).length > 0 && (
+              <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-amber-900">Changed by the Admin</p>
+                <ul className="mt-1 space-y-1.5">{po.adminEdits.map((e) => (
+                  <li key={`${e.at}-${e.reason}`} className="text-xs text-charcoal/80">
+                    <b className="text-charcoal">{e.changes.map((c) => `${c.label}: ${c.from} → ${c.to}`).join(' · ')}</b>
+                    <span className="block text-charcoal/60">{e.reason} · {e.byName}{e.byRole === 'superadmin' ? ' (Super Admin)' : ''}, {poDateTime(e.at)}</span>
+                  </li>
+                ))}</ul>
+              </div>
+            )}
             {po.delay && <div className="mt-3"><p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-charcoal/45">Delays</p><DelayTable delay={po.delay} /></div>}
             <CompactAttachments files={po.paperImages} label="PO paper" className="mt-2" />
             <div className="mt-4 border-t border-cardline pt-3"><p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-charcoal/45">PO paper as filled</p><PaperDetails po={po} /></div>
@@ -982,7 +1027,7 @@ export function PurchaseOrderView({ poId, showPatientLink = true }) {
                 {po.payments.map((p) => (
                   <li key={p.id} className="flex items-start justify-between gap-2 px-3 py-2 text-sm">
                     <div className="min-w-0">
-                      <p className="font-semibold text-charcoal">{money(p.amount)} <span className="font-normal text-charcoal/55">{p.mode === 'split' ? p.modeLabel : p.mode === 'cash' ? `Cash${p.receivedBy ? ` - ${p.receivedBy}` : ''}` : `Online${p.utr ? ` - UTR ${p.utr}` : ''}${p.transactionId ? ` · Txn ${p.transactionId}` : ''}`}</span></p>
+                      <p className="font-semibold text-charcoal">{money(p.amount)}{p.cardCharge > 0 && <span className="ml-1.5 whitespace-nowrap rounded-full bg-[#FBF3DC] px-2 py-0.5 text-[11px] font-semibold text-[#7A5A12]">+ {cardChargeLabel(p)}</span>} <span className="font-normal text-charcoal/55">{p.mode === 'split' ? p.modeLabel : p.mode === 'cash' ? `Cash${p.receivedBy ? ` - ${p.receivedBy}` : ''}` : `${p.paidByCard ? 'Card' : 'Online'}${p.utr ? ` - ${p.paidByCard ? 'Ref' : 'UTR'} ${p.utr}` : ''}${p.transactionId ? ` · Txn ${p.transactionId}` : ''}`}</span></p>
                       <p className="text-xs text-charcoal/50">{day(p.date)}{p.bank ? ` · ${p.bank}` : ''}{p.recordedByName ? ` · by ${p.recordedByName}` : ''}{p.approvedByName ? ` · verified by ${p.approvedByName}` : ''}</p>
                       {p.notes && <p className="text-xs text-charcoal/55">{p.notes}</p>}
                       <CompactAttachments files={p.files} label="Payment proof" />
@@ -1052,6 +1097,7 @@ export function PurchaseOrderView({ poId, showPatientLink = true }) {
         </div>
       </div>
       {planOpen && <PlanEditModal po={po} onClose={() => setPlanOpen(false)} onDone={done} />}
+      {adminEditOpen && <EditPurchaseOrderModal poId={po.id} onClose={() => setAdminEditOpen(false)} onSaved={(next) => { setAdminEditOpen(false); done(next, 'Purchase order changed. The change is kept in its history.'); }} />}
       {balancePoOpen && <CreatePurchaseOrderModal open patient={{ id: po.patientId, patientName: po.patientName, currentStage: po.phase, isActive: true }} fromPoId={po.id} onClose={() => setBalancePoOpen(false)} onCreated={(created) => { setBalancePoOpen(false); navigate(`/admin/purchase-orders/${created.id}`); }} />}
       {payOpen && <AddPaymentModal po={po} open={payOpen} onClose={() => setPayOpen(false)} onDone={done} />}
       <Modal open={deleteOpen} onClose={() => !deleting && setDeleteOpen(false)} title={`Delete ${po.poNumber}`} className="max-w-lg">
@@ -1082,6 +1128,8 @@ export function PurchaseOrderView({ poId, showPatientLink = true }) {
           );
         })()}
       </Modal>
+      {/* Last child and out of the flow, so nothing on the page moves when it goes. */}
+      {!guard.fresh && !error && <span role="status" className="absolute -top-2 right-3 z-10 !mt-0 rounded-full border border-[#E8DFCB] bg-[#FBF7ED] px-2 py-0.5 text-[11px] text-charcoal/65">Showing the last copy. Checking for changes...</span>}
     </div>
   );
 }

@@ -962,7 +962,7 @@ test('an old ghrit line linked to GH-NM-0 comes right after a revert and a chang
   assert.equal(stocks.filter((s) => /^GH-NM/.test(s.code)).length, 2, 'no new stock item made');
 });
 
-test('step 2: the doctor approves the treatment components as ticked, or unticks / ticks one more; the record and Treatment Delivery follow', async () => {
+test('step 2: the doctor approves the treatment components as ticked, or unticks / ticks one more; the record follows (noted on the patient)', async () => {
   const { patient } = setup();
   const scopeDb = require('../utils/treatmentScope').db;
   mock.method(scopeDb, 'ready', () => true);
@@ -1003,8 +1003,6 @@ test('step 2: the doctor approves the treatment components as ticked, or unticks
   assert.deepEqual([row('regularFollowUps').onPo, row('regularFollowUps').value, row('familyCounselling').onPo], [true, 30000, false]);
   assert.equal(edited.treatmentScope.approval.edited, true);
   assert.ok(edited.events.some((e) => e.action === 'Treatment components updated & approved'));
-  // The phase's Treatment Delivery (no plan yet) waits with the doctor's ticks.
-  assert.deepEqual([[...patient.stages[0].delivery.components], patient.stages[0].delivery.componentsSource], [['ayurvedicFormulations', 'familyCounselling'], 'doctor']);
   assert.ok(patient.activityLog.some((a) => /Treatment components changed by the doctor/.test(a.action)));
   // A second change does not overwrite the Post Counselor's ticks.
   await call(controller.approveScope, { params: { id: job.id }, body: { selected: ['ayurvedicFormulations'] }, user: doctor });
@@ -1012,4 +1010,162 @@ test('step 2: the doctor approves the treatment components as ticked, or unticks
 
   assert.equal((await complete(job.id, 'formula', {}, {}, doctor)).job.currentKey, 'review');
   await assert.rejects(call(controller.approveScope, { params: { id: job.id }, body: {}, user: doctor }), /approved at "Prescription & formulation/);
+});
+
+test('a medicine with a formula in Stocks: its components come on the sheet and are drawn and returned with it', async (t) => {
+  // The old way (retired 2026-12-17), switched on for this test only.
+  const { oldFormulas } = require('../utils/stockFormula');
+  oldFormulas.on = true;
+  t.after(() => { oldFormulas.on = false; });
+  const { patient, stocks, txs, jobs } = setup();
+  mock.method(require('../utils/stockFormula').db, 'ready', () => true);
+  mock.method(StockItem, 'findOne', async (filter) => stocks.find((s) => (filter.$or || [filter]).some((f) => (f.code?.$in || [f.code]).includes(s.code))) || null);
+  const add = (fields) => { const doc = new StockItem(fields); doc.save = async () => doc; stocks.push(doc); return doc; };
+  const ghee = add({ code: 'GO-GHRIT', name: 'Go-Ghrit', kind: 'component', unit: 'ml', currentStock: 5000 });
+  const ry40 = add({ code: 'RY-40', name: 'RY-40', kind: 'component', unit: 'g', currentStock: 500 });
+  const ghrit = stocks.find((s) => s.code === 'MEDHYA-GHRIT');
+  // 100 ml of Medhya Ghrit = 90 ml ghee + 6 g RY-40.
+  ghrit.formula = { per: 100, version: 1, ingredients: [{ item: ghee._id, qty: 90 }, { item: ry40._id, qty: 6 }] };
+  const start = { ghrit: ghrit.currentStock, ghee: ghee.currentStock, ry40: ry40.currentStock };
+  const { job } = await open(patient);
+  const id = job.id;
+  // The sheet (75 ml for this supply) shows the components of 75 ml; the stock needs list the medicine and both.
+  const line = (v) => v.formulation.lines.find((l) => l.key === 'ghrit');
+  assert.deepEqual(line(job).formulaComponents.map((c) => [c.code, c.qty, c.unit]), [['GO-GHRIT', 67.5, 'ml'], ['RY-40', 4.5, 'g']]);
+  assert.deepEqual(['MEDHYA-GHRIT', 'GO-GHRIT', 'RY-40'].map((code) => job.consumption.find((c) => c.code === code).planned), [75, 67.5, 4.5]);
+  assert.equal(job.stockTable.find((r) => r.code === 'RY-40').formulaOf, 'MEDHYA-GHRIT');
+  await complete(id, 'accept', { readyByDate: '2026-11-20' });
+  // The doctor gives this patient 70 ml of ghee and 6 g of RY-40: the medicine is 2.5 ml more (grams are not millilitres).
+  let v = (await call(controller.editFormulation, { params: { id }, body: { lines: [{ key: 'ghrit', formulaComponents: [{ code: 'GO-GHRIT', qty: 70 }, { code: 'RY-40', qty: 6 }] }] }, user: doctor })).job;
+  assert.equal(line(v).qty, 77.5);
+  assert.deepEqual(['MEDHYA-GHRIT', 'GO-GHRIT', 'RY-40'].map((code) => v.consumption.find((c) => c.code === code).planned), [77.5, 70, 6]);
+  await complete(id, 'formula', { remarks: 'Checked' }, {}, doctor);
+  await complete(id, 'review');
+  await complete(id, 'stock', {});
+  v = (await complete(id, 'prepare', {}, { consumption: JSON.stringify([{ code: 'SHIVA-LEH', actual: 60 }, { code: 'BUDDHI-GHRIT', actual: 3 }]) })).job;
+  // The medicine goes down and so does every component.
+  assert.deepEqual([ghrit.currentStock, ghee.currentStock, ry40.currentStock], [start.ghrit - 77.5, start.ghee - 70, start.ry40 - 6]);
+  const row = (code) => txs.find((t) => t.code === code && t.type === 'consume');
+  assert.equal(row('RY-40').via, 'मेध्य घृत (formula of MEDHYA-GHRIT)');
+  assert.equal(row('MEDHYA-GHRIT').via, '');
+  // Reverting the preparation returns exactly what was drawn.
+  await call(controller.revertJob, { params: { id }, body: { stage: 'prepare', reason: 'Wrong bottle' }, user: manager });
+  assert.deepEqual([ghrit.currentStock, ghee.currentStock, ry40.currentStock], [start.ghrit, start.ghee, start.ry40]);
+  assert.equal(txs.find((t) => t.code === 'RY-40' && t.type === 'return').via, 'मेध्य घृत (formula of MEDHYA-GHRIT)');
+  assert.equal(jobs[0].events.some((e) => e.action === 'Formula from Stocks put on the sheet'), false, 'the doctor only changed a component');
+});
+
+test('step 3 (2026-12-17): the doctor picks a Combined Formulation or a component on the sheet; preparation draws that item\'s own stock', async () => {
+  const { patient, stage, stocks, txs } = setup();
+  stage.medicineRequests[0].ageBand = '0-3';
+  const add = (fields) => { const doc = new StockItem(fields); doc.save = async () => doc; stocks.push(doc); return doc; };
+  const ghee = add({ code: 'GO-GHRIT', name: 'Go-Ghrit', kind: 'component', unit: 'ml', currentStock: 5000 });
+  const mix = add({ code: 'MEDHYA-MIX', name: 'Medhya Mix', kind: 'formulation', unit: 'ml', currentStock: 1000, recipe: { made: 1000, ingredients: [{ item: ghee._id, qty: 1000 }] } });
+  const ash = add({ code: 'ASH-KG', name: 'Ashwagandha', kind: 'component', unit: 'kg', currentStock: 2 });
+  const vati = add({ code: 'BRAHMI-VATI', name: 'Brahmi Vati', kind: 'medicine', unit: 'capsule', currentStock: 300 });
+  const { job } = await open(patient);
+  const id = job.id;
+  // The sheet offers the formulations and the components to pick from.
+  assert.deepEqual(['MEDHYA-MIX', 'ASH-KG', 'BRAHMI-VATI'].map((code) => job.stockOptions.find((o) => o.code === code)?.kind), ['formulation', 'component', 'medicine']);
+  await complete(id, 'accept', { readyByDate: '2026-11-02' });
+  const edit = (lines) => call(controller.editFormulation, { params: { id }, body: { lines }, user: doctor });
+  // A formulation in ml, a kg component written in g (converts by itself), a medicine in capsules (a unit of its own).
+  const v = (await edit([
+    { add: true, name: 'Medhya Mix', unit: 'ml', qty: 150, stockCode: 'MEDHYA-MIX', dose: '5 ml' },
+    { add: true, name: 'Ashwagandha', unit: 'g', qty: 250, stockCode: 'ASH-KG', dose: '1 चुटकी' },
+    { add: true, name: 'Brahmi Vati', unit: 'capsule', qty: 60, stockCode: 'BRAHMI-VATI', dose: '1 capsule' },
+  ])).job;
+  assert.deepEqual(v.formulation.lines.map((l) => [l.stockCode, l.unit]), [['MEDHYA-MIX', 'ml'], ['ASH-KG', 'g'], ['BRAHMI-VATI', 'capsule']]);
+  assert.deepEqual(v.stockTable.map((r) => [r.code, r.needInStock, r.status]), [['MEDHYA-MIX', 150, 'ok'], ['ASH-KG', 0.25, 'ok'], ['BRAHMI-VATI', 60, 'ok']]);
+  await complete(id, 'formula', {}, {}, doctor);
+  await complete(id, 'review');
+  await complete(id, 'stock', {});
+  await complete(id, 'prepare', {});
+  // The formulation's own stock goes down (not its components); the components go down directly.
+  assert.deepEqual([mix.currentStock, ghee.currentStock, ash.currentStock, vati.currentStock], [850, 5000, 1.75, 240]);
+  assert.deepEqual(txs.filter((t) => t.refType === 'job').map((t) => [t.code, t.delta]), [['MEDHYA-MIX', -150], ['ASH-KG', -0.25], ['BRAHMI-VATI', -60]]);
+});
+
+test('the Admin changes the sheet after preparation: the stock difference is drawn / given back, done steps stay done (user, 2026-12-18)', async () => {
+  const { patient, stage, stocks, txs, jobs } = setup();
+  stage.medicineRequests[0].ageBand = '0-3';
+  const admin = { _id: new mongoose.Types.ObjectId(), name: 'Owner', role: 'admin' };
+  const { job } = await open(patient);
+  const id = job.id;
+  await complete(id, 'accept', { readyByDate: '2026-11-02' });
+  const edit = (lines, user = admin) => call(controller.editFormulation, { params: { id }, body: { lines, note: 'Doctor called' }, user });
+  let v = (await edit([
+    { add: true, name: 'Medhya ghrit', when: 'सुबह', unit: 'ml', qty: 20, stockCode: 'MEDHYA-GHRIT', dose: '1 ml' },
+    { add: true, name: 'Medhya oil', when: 'रात', unit: 'ml', qty: 50, stockCode: 'MEDHYA-OIL', dose: 'massage' },
+  ], doctor)).job;
+  await complete(id, 'formula', {}, {}, doctor);
+  await complete(id, 'review');
+  await complete(id, 'stock', {});
+  v = (await complete(id, 'prepare', {})).job;
+  const item = (code) => stocks.find((s) => s.code === code);
+  assert.deepEqual([item('MEDHYA-GHRIT').currentStock, item('MEDHYA-OIL').currentStock], [4980, 3950]);
+  const ghrit = v.formulation.lines.find((l) => l.stockCode === 'MEDHYA-GHRIT');
+  const oil = v.formulation.lines.find((l) => l.stockCode === 'MEDHYA-OIL');
+  // A chit already confirmed (packing) keeps its confirmation when its medicine's chit does not change.
+  const doc = jobs.find((j) => String(j._id) === String(id));
+  doc.chits.forEach((c) => { c.confirmed = true; c.confirmedByName = 'Meena'; c.confirmedAt = new Date(); });
+  // After preparation only the Admin changes it (the doctor and the Medicine Department are refused).
+  await assert.rejects(edit([{ key: ghrit.key, qty: 30 }], doctor), /the Admin can still change it/);
+  await assert.rejects(edit([{ key: ghrit.key, qty: 30 }], { ...admin, role: 'manager' }), /the Admin can still change it/);
+  // Ghrit 20 -> 30 ml, oil removed, syrup 10 ml added.
+  const before = txs.length;
+  v = (await edit([{ key: ghrit.key, qty: 30 }, { key: oil.key, removed: true }, { add: true, name: 'Medhya syrup', when: 'रात', unit: 'ml', qty: 10, stockCode: 'MEDHYA-SIRUP', dose: '2 ml' }])).job;
+  assert.deepEqual([item('MEDHYA-GHRIT').currentStock, item('MEDHYA-OIL').currentStock, item('MEDHYA-SIRUP').currentStock], [4970, 4000, 4990]);
+  const moved = txs.slice(before);
+  assert.deepEqual(moved.map((t) => [t.code, t.type, t.delta]).sort(), [['MEDHYA-GHRIT', 'consume', -10], ['MEDHYA-OIL', 'return', 50], ['MEDHYA-SIRUP', 'consume', -10]].sort());
+  assert.ok(moved.every((t) => /^Admin correction: formulation sheet changed after preparation/.test(t.note) && t.refType === 'job'));
+  // What is drawn now (a later revert gives back exactly this).
+  assert.deepEqual(v.consumption.filter((c) => c.txId).map((c) => [c.code, c.actual]).sort(), [['MEDHYA-GHRIT', 30], ['MEDHYA-SIRUP', 10]]);
+  // The job stays where it was; the change is on record for the steps done before it.
+  assert.equal(v.currentKey, 'fill');
+  assert.equal(v.sheetChanges.length, 1);
+  assert.deepEqual([v.sheetChanges[0].byName, v.sheetChanges[0].stageKey], ['Owner', 'fill']);
+  assert.ok(v.sheetChanges[0].stock.includes('MEDHYA-OIL −50 ml (returned)'));
+  assert.ok(v.sheetChanges[0].changes.some((c) => /Medhya oil: removed/.test(c)));
+  // Ghrit's chit did not change: still confirmed. The new syrup's chit waits for packing.
+  assert.equal(v.chits.find((c) => c.itemKey === ghrit.key).confirmed, true);
+  assert.equal(v.chits.find((c) => c.name === 'Medhya syrup').confirmed, false);
+  assert.equal(v.chits.some((c) => c.itemKey === oil.key), false);
+  // More than is in stock: nothing moves.
+  const left = txs.length;
+  await assert.rejects(edit([{ key: ghrit.key, qty: 99999 }]), /Not enough stock for the changed sheet: .*MEDHYA-GHRIT.*Nothing was changed/);
+  assert.deepEqual([txs.length, item('MEDHYA-GHRIT').currentStock], [left, 4970]);
+});
+
+test('the Medicine Department corrects a chit at packing: the old text stays beside it, and it is ticked again', async () => {
+  const { patient, jobs } = setup();
+  const { job } = await open(patient);
+  const fill = STAGES.findIndex((s) => s.key === 'fill');
+  const first = job.chits[0];
+  const packs = job.chits.filter((c) => c.itemKey === first.itemKey).length;
+  const edit = (body, user = med, key = first.key) => call(controller.editChit, { params: { id: job.id, key }, body, user });
+  await assert.rejects(edit({ when: 'रात', dose: first.dose }), /corrected at "Primary packing & chits"/, 'not before the chits step');
+  jobs[0].currentStage = fill;
+  jobs[0].chits.forEach((c) => { c.confirmed = true; c.confirmedByName = 'Prachi'; });
+  await assert.rejects(edit({ when: 'रात', dose: first.dose }, transit), /Only the Medicine Department/);
+  await assert.rejects(edit({ when: '', dose: first.dose }), /when the medicine is taken/);
+  await assert.rejects(edit({ when: first.when, dose: '' }), /Write the dose/);
+  await assert.rejects(edit({ when: first.when, dose: first.dose, note: first.note }), /Nothing was changed/);
+  await assert.rejects(edit({ when: 'रात', dose: first.dose }, med, 'no-such-chit'), /not on the job/);
+  let v = (await edit({ when: 'रात को सोने से पहले', dose: first.dose, note: first.note })).job;
+  const same = v.chits.filter((c) => c.itemKey === first.itemKey);
+  assert.equal(same.length, packs);
+  same.forEach((c) => { assert.equal(c.when, 'रात को सोने से पहले'); assert.equal(c.confirmed, false, 'a corrected chit is ticked again'); assert.deepEqual([c.edited.byName, c.edited.was.when], ['Meena', first.when]); });
+  assert.ok(v.chits.filter((c) => c.itemKey !== first.itemKey).every((c) => c.confirmed && !c.edited), 'the other chits are not touched');
+  assert.match(v.events.find((e) => e.action === 'Chit corrected by the Medicine Department').details, /timing ".*" -> "रात को सोने से पहले"/);
+  assert.equal(v.formulation.lines.find((l) => l.key === first.itemKey).when, first.when, 'the sheet stays as the doctor sent it');
+  // One pack only, by the Manager (who covers the Medicine Department); then the text of the sheet is put back.
+  v = (await edit({ when: 'रात को सोने से पहले', dose: 'आधा चम्मच', note: '', allPacks: false }, manager)).job;
+  const one = v.chits.find((c) => c.key === first.key);
+  assert.deepEqual([one.dose, one.edited.byName, one.edited.was.dose], ['आधा चम्मच', 'Manager', first.dose]);
+  if (packs > 1) assert.equal(v.chits.find((c) => c.itemKey === first.itemKey && c.key !== first.key).dose, first.dose);
+  v = (await edit({ when: first.when, dose: first.dose, note: first.note })).job;
+  assert.ok(v.chits.filter((c) => c.itemKey === first.itemKey).every((c) => !c.edited && c.when === first.when), 'back to the sheet text: no correction left');
+  // The stage is completed only when every chit is ticked again.
+  await assert.rejects(complete(job.id, 'fill', {}, { chits: JSON.stringify([]) }), /Confirm every chit on its pack/);
 });

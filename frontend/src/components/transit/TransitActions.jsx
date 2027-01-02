@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react';
 import { Bike, Check, Stethoscope, Store, Truck } from 'lucide-react';
 import api from '../../api/axios.js';
 import SplitRows, { emptySplitRows, splitTotal, splitsPayload, splitHasOnline } from '../payments/SplitRows.jsx';
+import CardChargeField, { CARD_MODE, isOnlineLike, cardAmountOf, cardChargeToSend } from '../payments/CardChargeField.jsx';
 import ProofPicker from '../ui/ProofPicker.jsx';
 import PccCalendar, { pccSlotProblem } from './PccCalendar.jsx';
 import UtrRows, { emptyUtrRow, isMultiUtr, utrTotal, utrEntriesPayload } from '../payments/UtrRows.jsx';
 import Button from '../ui/Button.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { isAdminLike } from '../../constants/roles.js';
+import { PCC_PICK_ROLES, isAdminLike } from '../../constants/roles.js';
 import { FixedNote } from '../medicine/MedicineDelay.jsx';
 
 // The In Transit handover / treatment-start actions (calls, delivery mode, pickup or dispatch, receipt, explanation).
@@ -51,7 +52,9 @@ export const FORMS = {
   },
   add_payment: {
     title: 'Record a payment', note: 'Saved in Patient Details as pending. In Transit verifies it before it counts toward the balance.', button: 'Save payment', files: { label: 'Payment proof (optional)' },
-    fields: [['amount', 'Amount (Rs)', 'number', true, null, (v) => v.paymentMode !== 'split'], ['paymentMode', 'Mode', 'pills', true, [['online', 'Online'], ['cash', 'Cash'], ['split', 'Split']]], ['splitRows', 'Parts', 'splits', true, null, (v) => v.paymentMode === 'split'], ['utrRows', 'UTR / reference', 'utrs', true, null, (v) => v.paymentMode === 'online'], ['receivedBy', 'Cash received by', 'text', true, null, (v) => v.paymentMode === 'cash'], ['date', 'Payment date', 'date', true], ['notes', 'Note', 'text']],
+    // "Card": a payment made fully by card (the server saves it as online + paid by card). The card charge has its own
+    // box and is never typed into the amount, so the balance goes down by the amount only.
+    fields: [['amount', 'Amount (Rs)', 'number', true, null, (v) => v.paymentMode !== 'split'], ['paymentMode', 'Mode', 'pills', true, [['online', 'Online'], ['cash', 'Cash'], [CARD_MODE, 'Card'], ['split', 'Split']]], ['splitRows', 'Parts', 'splits', true, null, (v) => v.paymentMode === 'split'], ['utrRows', 'UTR / reference', 'utrs', true, null, (v) => isOnlineLike(v.paymentMode)], ['cardCharge', 'Card charge (Rs)', 'cardCharge', false, null, (v) => v.paymentMode === CARD_MODE || paymentCardAmount(v) > 0], ['receivedBy', 'Cash received by', 'text', true, null, (v) => v.paymentMode === 'cash'], ['date', 'Payment date', 'date', true], ['notes', 'Note', 'text']],
   },
   schedule_visit: { title: 'Schedule the patient visit', note: 'When the patient will come to the clinic to collect the medicine.', button: 'Schedule visit', fields: [['visitAt', 'Visit date & time', 'datetime-local', true], ['note', 'Note', 'text']] },
   schedule_dispatch: { title: 'Schedule dispatch', button: 'Save schedule', fields: [['dispatchAt', 'Dispatch date & time', 'datetime-local', true], ['courierPartner', 'Courier / porter', 'text', true], ['address', 'Delivery address', 'textarea', true], ['note', 'Note', 'text']] },
@@ -62,6 +65,8 @@ export const FORMS = {
   confirm_received_shipped: { title: 'Medicine received by patient', button: 'Confirm received', files: { label: 'Delivery proof (optional)' }, fields: [['receivedByName', 'Received by', 'text', true], ['receivedAt', 'Received on', 'datetime-local', true], ['notes', 'Note', 'text']] },
   confirm_received_pickup: { title: 'Medicine collected at clinic', button: 'Confirm collected', files: { label: 'Photo / signature (optional)' }, fields: [['receivedByName', 'Collected by', 'text', true], ['receiverPhone', 'Phone', 'text'], ['receivedAt', 'Collected on', 'datetime-local', true], ['notes', 'Note', 'text']] },
 };
+// The part of the payment being typed that is paid by card (all of a "Card" payment, the card parts of a split).
+function paymentCardAmount(values) { return cardAmountOf({ mode: values.paymentMode, amount: values.amount, splitRows: values.splitRows }); }
 export const formKeyFor = (action, item) => {
   if (action === 'dispatch') return item.mode === 'courier' ? 'dispatch_courier' : item.mode === 'porter' ? 'dispatch_porter' : 'dispatch_shipped';
   if (action === 'confirm_received') return item.mode === 'pickup' ? 'confirm_received_pickup' : 'confirm_received_shipped';
@@ -95,7 +100,7 @@ export async function sendAction(item, action, values = {}, files = []) {
   files.forEach((file) => body.append('files', file));
   const { data } = await api.patch(`/transit/${item.patientId}/${item.stage}`, body);
   // The patient received a next supply: the screen tells once that the PCC now fills its medicine start date.
-  return data.delivery?.notice ? { ...data.item, planNotice: data.delivery.notice, planNoticeWarn: data.delivery.status !== 'extended' } : data.item;
+  return data.care?.notice ? { ...data.item, planNotice: data.care.notice, planNoticeWarn: true } : data.item;
 }
 
 function Field({ field, value, onChange, locked = false, staff = [] }) {
@@ -138,11 +143,17 @@ export function ActionForm({ formKey, item, onDone, onCancel, compact }) {
     event.preventDefault();
     const missingPill = visible.find((f) => ['pills', 'staff'].includes(f[2]) && f[3] && !values[f[0]]);
     if (missingPill) { setError(`Select ${missingPill[1].toLowerCase()}`); return; }
-    if ((form.files?.req || (formKey === 'add_payment' && (values.paymentMode === 'online' || (values.paymentMode === 'split' && splitHasOnline(values.splitRows || emptySplitRows()))))) && !files.length) { setError('Upload the required document / payment proof'); return; }
+    if ((form.files?.req || (formKey === 'add_payment' && (isOnlineLike(values.paymentMode) || (values.paymentMode === 'split' && splitHasOnline(values.splitRows || emptySplitRows()))))) && !files.length) { setError('Upload the required document / payment proof'); return; }
     setSaving(true); setError('');
     try {
       const payload = {};
       visible.forEach(([key, , type]) => {
+        if (type === 'cardCharge') {
+          // The charge typed, or 3% of the card amount when the box is empty.
+          const cardAmount = paymentCardAmount(values);
+          if (cardAmount > 0) payload.cardCharge = cardChargeToSend(values.cardCharge, cardAmount);
+          return;
+        }
         if (type === 'splits') {
           // Paid in parts the same day: one payment of the total.
           const rows = values[key] || emptySplitRows();
@@ -170,7 +181,7 @@ export function ActionForm({ formKey, item, onDone, onCancel, compact }) {
       {form.note && <p className="text-xs leading-5 text-charcoal/60">{form.note}</p>}
       {error && <p className="rounded-lg bg-[#8C3B2E]/8 px-3 py-2 text-sm text-[#8C3B2E]">{error}</p>}
       <div className="grid gap-3 sm:grid-cols-2">
-        {visible.map((field) => <div key={field[0]} className={['textarea', 'pills', 'utrs', 'splits'].includes(field[2]) ? 'sm:col-span-2' : ''}><Field field={field} staff={staff} locked={dateLocked && field[0] === 'readyByDate'} value={values[field[0]]} onChange={(k, v) => setValues((old) => ({ ...old, [k]: v, ...(k === 'utrRows' && isMultiUtr(v) ? { amount: String(utrTotal(v)) } : {}) }))} /></div>)}
+        {visible.map((field) => field[2] === 'cardCharge' ? <CardChargeField key={field[0]} id="transit-card-charge" className="sm:col-span-2" cardAmount={paymentCardAmount(values)} value={values.cardCharge ?? ''} onChange={(next) => setValues((old) => ({ ...old, cardCharge: next }))} inputClass={inputClass} labelClass="mb-1 block text-sm font-medium text-charcoal" /> : <div key={field[0]} className={['textarea', 'pills', 'utrs', 'splits'].includes(field[2]) ? 'sm:col-span-2' : ''}><Field field={field} staff={staff} locked={dateLocked && field[0] === 'readyByDate'} value={values[field[0]]} onChange={(k, v) => setValues((old) => ({ ...old, [k]: v, ...(k === 'utrRows' && isMultiUtr(v) ? { amount: String(utrTotal(v)) } : {}) }))} /></div>)}
       </div>
       {form.files && <ProofPicker label={form.files.label} required={form.files.req} files={files} setFiles={setFiles} />}
       <div className="flex flex-wrap gap-2 pt-1">
@@ -183,17 +194,50 @@ export function ActionForm({ formKey, item, onDone, onCancel, compact }) {
 
 // After handover: In Transit assigns the PCC (Patient Care Coordinator, role assistant_doctor) who explains the medicine. A doctor already on the
 // patient record is pre-selected so they can be kept or changed; the explanation date fixed earlier can be adjusted.
+// The PCC is picked automatically for a patient who has none yet: the one with the fewest active patients now (an
+// equal count in turn — GET /transit/pcc-workload). A patient who already has a PCC keeps them (the same person for
+// the whole treatment). Only the Admin gets the dropdown (filled with that choice) to change it (user, 2026-12-17);
+// In Transit and anyone else see the PCC without a dropdown (the server makes the same choice for them).
 export function AssignPccForm({ item, onDone }) {
+  const { user } = useAuth();
+  const canChoose = PCC_PICK_ROLES.includes(user?.role);
   const [staff, setStaff] = useState([]);
-  const existing = item.assignments.assistantDoctor;
-  const [values, setValues] = useState({ explanationAt: item.explanation.at ? localInput(item.explanation.at) : '', explanationMode: item.explanation.mode || 'phone', assistantDoctorId: existing?.id || '', postCounselorId: item.assignments.postCounselor?.id || ''});
+  const [workload, setWorkload] = useState(null);
+  const recorded = item.assignments.assistantDoctor;
+  // The PCC list and the workload hold active accounts only. A recorded PCC whose account was made inactive is not
+  // kept: the PCC with the fewest patients is filled in instead.
+  const recordedInactive = Boolean(recorded && workload?.pccs) && !workload.pccs.some((p) => p.id === String(recorded.id));
+  const existing = recordedInactive ? null : recorded;
+  const [values, setValues] = useState({ explanationAt: item.explanation.at ? localInput(item.explanation.at) : '', explanationMode: item.explanation.mode || 'phone', assistantDoctorId: recorded?.id || '', postCounselorId: item.assignments.postCounselor?.id || ''});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => { api.get('/transit/staff', { skipCache: true }).then(({ data }) => setStaff(data.staff)).catch(() => setError('Could not load the staff list')); }, []);
+  useEffect(() => {
+    api.get('/transit/pcc-workload', { skipCache: true }).then(({ data }) => {
+      setWorkload(data);
+      // No PCC yet, or the one filled in is not an active PCC: the one with the fewest patients is filled in.
+      const active = new Set((data.pccs || []).map((p) => p.id));
+      if (data.suggestedId) setValues((old) => (old.assistantDoctorId && active.has(String(old.assistantDoctorId)) ? old : { ...old, assistantDoctorId: data.suggestedId }));
+    }).catch(() => setWorkload(null));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const loadOf = (id) => (workload?.pccs || []).find((p) => p.id === id);
+  const suggested = loadOf(workload?.suggestedId);
+  const autoPicked = Boolean(suggested) && !existing && values.assistantDoctorId === suggested.id;
+  const loadText = (p) => `${p.patients} patient${p.patients === 1 ? '' : 's'}`;
   const set = (key, value) => setValues((old) => ({ ...old, [key]: value }));
   const select = (key, label, role, req) => (
     <label className="block space-y-1 text-sm font-medium text-charcoal"><span>{label}{req && <span className="text-red-700"> *</span>}</span>
       <select className={inputClass} required={req} value={values[key]} onChange={(e) => set(key, e.target.value)}><option value="">Select</option>{staff.filter((s) => s.role === role).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+    </label>
+  );
+  const pccName = existing?.name || suggested?.name || '';
+  // The Admin's dropdown: no empty "Select" line (the PCC is always filled in), each PCC with their count.
+  const pccSelect = (
+    <label className="block space-y-1 text-sm font-medium text-charcoal"><span>PCC (Patient Care Coordinator)<span className="text-red-700"> *</span></span>
+      <select className={inputClass} required value={values.assistantDoctorId} onChange={(e) => set('assistantDoctorId', e.target.value)}>
+        {!values.assistantDoctorId && <option value="">{workload ? 'No active PCC found' : 'Picking the PCC...'}</option>}
+        {staff.filter((s) => s.role === 'assistant_doctor').map((s) => { const w = loadOf(s.id); return <option key={s.id} value={s.id}>{s.name}{w ? ` — ${loadText(w)}${w.id === workload?.suggestedId ? ' (fewest)' : ''}${w.onLeave ? ' · on leave today' : ''}` : ''}</option>; })}
+      </select>
     </label>
   );
   const slotProblem = pccSlotProblem(values.explanationAt);
@@ -203,17 +247,31 @@ export function AssignPccForm({ item, onDone }) {
     event.preventDefault();
     if (slotProblem) { setError(slotProblem); return; }
     setSaving(true); setError('');
-    try { onDone(await sendAction(item, 'assign_pcc', { ...values, explanationAt: values.explanationAt ? new Date(values.explanationAt).toISOString() : '' })); }
+    try { onDone(await sendAction(item, 'assign_pcc', { ...values, autoPicked, explanationAt: values.explanationAt ? new Date(values.explanationAt).toISOString() : '' })); }
     catch (err) { setError(err.response?.data?.message || 'Could not assign the PCC'); } finally { setSaving(false); }
   };
   return (
     <form onSubmit={submit} className="space-y-3">
       <h3 className="text-base font-bold text-charcoal">Medicine explanation date & PCC (Patient Care Coordinator)</h3>
-      {existing && !item.pcc?.assigned && <p className="rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-900"><b>{existing.name}</b> is already the PCC on this patient's record. Keep them or pick another; saving confirms the PCC for Phase {item.stage}.</p>}
-      {item.pcc?.assigned && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900">PCC for this phase: <b>{item.pcc.name || existing?.name}</b> (assigned by {item.pcc.byName}). Save to change.</p>}
+      {existing && !item.pcc?.assigned && <p className="rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-900"><b>{existing.name}</b> is already the PCC on this patient's record — the explanation goes to them. {canChoose ? 'Pick another below only if needed.' : 'Only the Admin can change the PCC.'}</p>}
+      {item.pcc?.assigned && !recordedInactive && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900">PCC for this phase: <b>{item.pcc.name || existing?.name}</b> (assigned by {item.pcc.byName}).</p>}
+      {recordedInactive && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900"><b>{recorded.name || 'The recorded PCC'}</b>'s account is inactive, so a new PCC is filled in below. Saving gives this patient to the new PCC.</p>}
+      {autoPicked && <p className="rounded-lg bg-[#EEF3F0] px-3 py-2 text-sm text-[#1F4F3D]">Picked automatically: <b>{suggested.name}</b> — fewest patients now ({loadText(suggested)}). An equal count goes to each PCC in turn. {canChoose ? 'Change it below if needed.' : 'Only the Admin can change the PCC.'}</p>}
+      {workload?.pccs?.length > 0 && (
+        <details className="rounded-lg border border-cardline bg-white px-3 py-2 text-xs text-charcoal/75">
+          <summary className="cursor-pointer font-semibold text-charcoal">Patients of every PCC (workload)</summary>
+          <ul className="mt-2 grid gap-1 sm:grid-cols-2">
+            {workload.pccs.map((p) => <li key={p.id} className={`flex items-center justify-between gap-2 rounded-md px-2 py-1 ${p.id === workload.suggestedId ? 'bg-[#EEF3F0] font-semibold text-[#1F4F3D]' : 'bg-offwhite-200'}`}><span>{p.name}{p.onLeave ? ' · on leave today' : ''}</span><b>{loadText(p)}</b></li>)}
+          </ul>
+        </details>
+      )}
       {error && <p className="rounded-lg bg-[#8C3B2E]/8 px-3 py-2 text-sm text-[#8C3B2E]">{error}</p>}
       <div className="grid gap-3 sm:grid-cols-2">
-        {select('assistantDoctorId', 'PCC (Patient Care Coordinator)', 'assistant_doctor', true)}
+        {canChoose ? pccSelect : (
+          <div className="space-y-1 text-sm font-medium text-charcoal"><span>PCC (Patient Care Coordinator) · automatic</span>
+            <p className="rounded-lg border border-cardline bg-offwhite-200 px-3 py-2 font-semibold">{pccName || (workload ? 'No active PCC found' : 'Picking the PCC...')}</p>
+          </div>
+        )}
         <label className="block space-y-1 text-sm font-medium text-charcoal"><span>Medicine explanation date & time<span className="text-red-700"> *</span></span><input className={inputClass} type="datetime-local" required value={values.explanationAt} onChange={(e) => set('explanationAt', e.target.value)} />{slotProblem && <span className="block text-xs font-semibold text-[#8C3B2E]">{slotProblem}</span>}</label>
         <Field field={['explanationMode', 'Explanation mode', 'pills', true, [['phone', 'Phone'], ['video', 'Video'], ['clinic', 'Clinic']]]} value={values.explanationMode} onChange={set} />
         {select('postCounselorId', `Post counselor (Phase ${item.stage}, optional)`, 'post_counselor', false)}

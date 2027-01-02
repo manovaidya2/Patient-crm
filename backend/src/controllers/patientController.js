@@ -32,7 +32,7 @@ const {
   STAGE_STATUS_LABELS,
 } = require('../constants/treatmentStages');
 const { PAYMENT_MODES, ALL_PAYMENT_MODES, PAYMENT_MODE_LABELS } = require('../constants/paymentModes');
-const { ROLES, ASSIGN_DOCTOR_ROLES, isAdminLike } = require('../constants/roles');
+const { ROLES, PATIENT_PCC_CHANGE_ROLES, isAdminLike } = require('../constants/roles');
 const { ALL_SCHEDULE_STATUSES, DISPLAY_STATUS_LABELS, getDisplayStatus } = require('../constants/scheduleStatuses');
 
 const MEDICINE_STATUSES = {
@@ -143,18 +143,24 @@ const canAccessPatient = (user, patient) => {
   return String(assignedId) === String(user._id);
 };
 
+// Every PCC may read any approved patient (e.g. to cover one follow-up of a colleague's patient); only the assigned PCC
+// changes anything (canAccessPatient). Other roles: the same as canAccessPatient.
+const canViewPatient = (user, patient) => {
+  if (user.role === ROLES.ASSISTANT_DOCTOR) return (patient.approvalStatus || 'approved') === 'approved';
+  return canAccessPatient(user, patient);
+};
+const readOnlyFor = (user, patient) => user?.role === ROLES.ASSISTANT_DOCTOR && !canAccessPatient(user, patient);
+
 const canReviewPatientApproval = (user) => [ROLES.ADMIN, ROLES.MANAGER, ROLES.DOCTOR, ROLES.IN_TRANSIT].includes(user?.role);
 const { paymentSummary: transitPaymentSummary, isInTransit, beginSupplyRound, ensureSupplyRound } = require('../utils/transitFlow');
-// The next supply of a phase reached the patient: the treatment plan goes on with it. Never blocks the save itself.
-const continueDeliveryPlan = async (patient, stageEntry, user) => {
+// The next supply of a phase on the Care Schedule reached the patient: the screen is told that the PCC now fills its
+// medicine start date (nothing is dated here). Never blocks the save itself.
+const continueDeliveryPlan = async (patient, stageEntry) => {
   try {
-    const result = await require('./deliveryController').supplyReceived(patient, stageEntry, user);
-    return result?.notice ? { status: result.status, notice: result.notice } : null;
-  } catch (error) { console.error(`Treatment plan not continued: ${error.message}`); return null; }
-};
-// ...told to the open Treatment Delivery pages once the patient is saved.
-const tellDeliveryChanged = (req, patient, stageEntry, delivery) => {
-  if (delivery) req.app?.get?.('io')?.to(require('../realtime/salesSheetSocket').MEDICINE_JOBS_ROOM).emit('delivery:changed', { patientId: String(patient._id), phase: Number(stageEntry.number) });
+    if (!stageEntry.carePlan?.parts?.length) return null;
+    const due = require('../utils/transitFlow').pendingStart(stageEntry);
+    return due ? { status: 'start_needed', notice: `Medicine received${due.poNumber ? ` (${due.poNumber})` : ''}: the PCC now fills its medicine start date on Medicine Explanations, and the follow-ups go on from that day.` } : null;
+  } catch (error) { console.error(`Next supply notice not made: ${error.message}`); return null; }
 };
 const { paymentForRequest, paymentsOfPo, poPaymentSummary, linkPaymentToPo } = require('../utils/poPayment');
 const canTogglePatientActive = (user) => [ROLES.ADMIN, ROLES.MANAGER, ROLES.DOCTOR, ROLES.POST_COUNSELOR].includes(user?.role);
@@ -206,6 +212,7 @@ const withLegacyFile = (files = [], url, fileName) => {
 const sameValue = (left, right) => String(left ?? '') === String(right ?? '');
 
 const { resolveSplit, splitText, bankAmountOf, modeLabelOf } = require('../utils/splitPayment');
+const { readCardMode, resolveCardCharge, chargeText } = require('../utils/cardCharge');
 // A split payment's online / card parts go to the bank chosen for it.
 const resolvePayToBank = async (paymentMode, bankId) => {
   if (![PAYMENT_MODES.ONLINE, PAYMENT_MODES.SPLIT].includes(paymentMode)) return { payToBank: null, payToBankName: '' };
@@ -265,6 +272,8 @@ const formatScheduleEntry = (e) => {
     completionPdfUrl: e.completionPdfUrl || null,
     completionPdfName: e.completionPdfName || '',
     cancelReason: e.cancelReason || '',
+    // Moved to the Care Schedule (utils/careConvert.js): closed here, the new session is on the Care Schedule.
+    convertedAt: e.convertedAt || null,
     cancelledAt: e.cancelledAt || null,
     cancelledByName: e.cancelledByName || '',
     outcome: e.outcome || '',
@@ -539,6 +548,8 @@ const normalizeStages = (existing = []) => {
       familySessions: found?.familySessions || [],
       // Treatment Delivery plan of the phase (see models/Patient.js deliverySchema): kept as it is.
       delivery: found?.delivery?.toObject?.() || found?.delivery || undefined,
+      // Care Schedule of the phase (supplies and their start dates): kept as it is.
+      carePlan: found?.carePlan?.toObject?.() || found?.carePlan || undefined,
     };
   });
 };
@@ -557,6 +568,8 @@ const cannotUpdateScheduleType = (user, fieldKey) =>
 
 const formatPatient = (p, user = null, { includeActivity = false } = {}) => ({
   id: p._id,
+  // A PCC reading a patient who is not theirs: the page shows everything, read only.
+  readOnly: user ? readOnlyFor(user, p) : false,
   patientCode: p.patientCode || `PT-${String(p._id).slice(-6).toUpperCase()}`,
   patientName: p.patientName,
   category: p.category,
@@ -585,9 +598,9 @@ const formatPatient = (p, user = null, { includeActivity = false } = {}) => ({
   canToggleActive: canTogglePatientActive(user),
   tags: p.tags || [],
   tagMeta: p.tagMeta || {},
-  canEditTags: TAG_EDIT_ROLES.includes(user?.role),
+  canEditTags: TAG_EDIT_ROLES.includes(user?.role) && !(user && readOnlyFor(user, p)),
   // The "Known person" tag (payment waived) is the Doctor's / Admin's.
-  canTagKnown: canEditTag(KNOWN_PERSON_TAG, user?.role),
+  canTagKnown: canEditTag(KNOWN_PERSON_TAG, user?.role) && !(user && readOnlyFor(user, p)),
   assignedDoctor: formatAssignedUser(p.assignedDoctor),
   assignedPsychologist: formatAssignedUser(p.assignedPsychologist),
   hasDueMedicineConnect: normalizeStages(p.stages).some(isMedicineConnectDue),
@@ -631,6 +644,8 @@ const formatPatient = (p, user = null, { includeActivity = false } = {}) => ({
       medicineRequests: stageMedicineRequests(s)
         .map(formatMedicineRequest)
         .sort((a, b) => new Date(b.requestedAt || 0) - new Date(a.requestedAt || 0)),
+      // The phase is on the Care Schedule (its follow-ups / family sessions are CareSessions, not the lists below).
+      hasCareSchedule: Boolean(s.carePlan?.parts?.length),
       followUps: shouldShowFollowUps(user)
         ? (s.followUps || []).map(formatScheduleEntry).sort((a, b) => new Date(a.dateTime) - new Date(b.dateTime))
         : [],
@@ -646,6 +661,8 @@ const formatPatient = (p, user = null, { includeActivity = false } = {}) => ({
           updatedAt: pay.updatedAt || pay.createdAt || pay.date,
           paymentMode: pay.paymentMode || PAYMENT_MODES.ONLINE,
           paymentModeLabel: modeLabelOf(pay),
+          paidByCard: Boolean(pay.paidByCard),
+          cardCharge: Number(pay.cardCharge || 0),
           splits: pay.splits || [],
           payToBank: pay.payToBank || null,
           payToBankName: pay.payToBankName || '',
@@ -864,11 +881,41 @@ const getPatients = asyncHandler(async (req, res) => {
   // and only once accounts has approved the patient (see approvalStatus on the model).
   // Post Counselor has full All Patients access, same as Admin/Doctor/Manager.
   if (req.user.role === ROLES.ASSISTANT_DOCTOR) {
-    filter.assignedDoctor = req.user._id;
+    // Their own patients; every approved patient with ?scope=all (read only for the ones not theirs).
+    if (req.query.scope !== 'all') filter.assignedDoctor = req.user._id;
     filter.approvalStatus = { $ne: 'pending' }; // treat missing (pre-existing patients) as approved
   } else if (req.user.role === ROLES.PSYCHOLOGIST) {
     filter.assignedPsychologist = req.user._id;
     filter.approvalStatus = { $ne: 'pending' }; // treat missing (pre-existing patients) as approved
+  }
+
+  // Admin (the Super Admin works as one): which PCC each patient is assigned to, how many each has (with the other
+  // filters on), and ?pcc=<user id> / ?pcc=none (not assigned) for one PCC's patients (user, 2026-12-17).
+  const pccView = req.user.role === ROLES.ADMIN;
+  let pccInfo = null;
+  if (pccView) {
+    const pcc = String(req.query.pcc || '');
+    if (pcc && pcc !== 'none' && !mongoose.Types.ObjectId.isValid(pcc)) return res.status(400).json({ success: false, message: 'Invalid PCC filter' });
+    if (!res.locals?.patientExport) {
+      const [assigned, pccUsers] = await Promise.all([
+        Patient.find(filter).select('assignedDoctor').lean(),
+        User.find({ role: ROLES.ASSISTANT_DOCTOR }).select('name isActive').lean(),
+      ]);
+      const counts = new Map();
+      assigned.forEach((p) => { const key = p.assignedDoctor ? String(p.assignedDoctor) : 'none'; counts.set(key, (counts.get(key) || 0) + 1); });
+      pccInfo = {
+        names: new Map(pccUsers.map((u) => [String(u._id), u.name])),
+        counts: {
+          all: assigned.length,
+          none: counts.get('none') || 0,
+          // Every active PCC (also with 0), and an inactive one only while patients are still assigned to them.
+          pccs: pccUsers.filter((u) => u.isActive !== false || counts.get(String(u._id)))
+            .map((u) => ({ id: String(u._id), name: u.name, active: u.isActive !== false, count: counts.get(String(u._id)) || 0 }))
+            .sort((a, b) => String(a.name).localeCompare(String(b.name))),
+        },
+      };
+    }
+    if (pcc) filter.assignedDoctor = pcc === 'none' ? null : pcc;
   }
 
   // Download CSV (exportPatients below): the same filters, every page.
@@ -882,7 +929,7 @@ const getPatients = asyncHandler(async (req, res) => {
     'patientCode patientName centerName centerId category age number guardianName alternateNumber relativeName currentStage',
     'approvalStatus isActive inactiveReason inactivatedByName inactivatedAt createdAt',
     'stages.number stages.age stages.totalAmount stages.consultationDate stages.medicineNextConnectDate stages.medicineConnectDone',
-    'stages.followUps.status stages.familySessions.status',
+    'stages.followUps.status stages.familySessions.status assignedDoctor',
   ].join(' ');
   const [patients, total] = await Promise.all([
     Patient.find(filter)
@@ -899,7 +946,11 @@ const getPatients = asyncHandler(async (req, res) => {
     total,
     page: pageNum,
     pages: Math.max(Math.ceil(total / limitNum), 1),
-    patients: patients.map((patient) => formatPatientListItem(patient, req.user)),
+    patients: patients.map((patient) => ({
+      ...formatPatientListItem(patient, req.user),
+      ...(pccInfo ? { pccName: patient.assignedDoctor ? pccInfo.names.get(String(patient.assignedDoctor)) || 'PCC not found' : '' } : {}),
+    })),
+    ...(pccInfo ? { pccCounts: pccInfo.counts } : {}),
   });
 });
 
@@ -1394,6 +1445,8 @@ const getPaymentsLedger = asyncHandler(async (req, res) => {
           updatedAt,
           paymentMode: payment.paymentMode,
           paymentModeLabel: modeLabelOf(payment),
+          paidByCard: Boolean(payment.paidByCard),
+          cardCharge: Number(payment.cardCharge || 0),
           splits: payment.splits || [],
           bankAmount: bankAmountOf(payment),
           payToBank: payment.payToBank || null,
@@ -1617,7 +1670,7 @@ const getPatientById = asyncHandler(async (req, res) => {
     return res.status(404).json({ success: false, message: 'Patient not found' });
   }
 
-  if (!canAccessPatient(req.user, patient)) {
+  if (!canViewPatient(req.user, patient)) {
     return res.status(403).json({ success: false, message: 'This patient is not assigned to you' });
   }
 
@@ -1640,7 +1693,7 @@ const getPatientCallLogs = asyncHandler(async (req, res) => {
     return res.status(404).json({ success: false, message: 'Patient not found' });
   }
 
-  if (!canAccessPatient(req.user, patient)) {
+  if (!canViewPatient(req.user, patient)) {
     return res.status(403).json({ success: false, message: 'You can only view calls for assigned patients' });
   }
 
@@ -1651,12 +1704,63 @@ const getPatientCallLogs = asyncHandler(async (req, res) => {
   res.status(200).json({ success: true, callLogs: callLogs.map(formatCallLog) });
 });
 
+// Calls from the staff phones (phoneCallController): this patient's calls - matched to the patient when they came in,
+// or on one of the patient's numbers now - with their recordings. Anyone who can view the patient (not Sales).
+const phoneTailOf = (value) => { const d = String(value || '').replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : ''; };
+const patientPhoneQuery = (patient) => {
+  const tails = [...new Set([patient.number, patient.alternateNumber, patient.whatsappNumber].map(phoneTailOf).filter(Boolean))];
+  return { $or: [{ patients: patient._id }, ...(tails.length ? [{ phoneTail: { $in: tails } }] : [])] };
+};
+const viewablePatient = async (req) => {
+  const patient = await Patient.findById(req.params.id).select('assignedDoctor assignedPsychologist approvalStatus number alternateNumber whatsappNumber').lean();
+  if (!patient) throw Object.assign(new Error('Patient not found'), { statusCode: 404 });
+  if (!canViewPatient(req.user, patient)) throw Object.assign(new Error('You can only view calls for assigned patients'), { statusCode: 403 });
+  return patient;
+};
+const PHONE_CALL_DIRECTION = { incoming: 'Incoming', outgoing: 'Outgoing', missed: 'Missed', rejected: 'Rejected', unknown: 'Call' };
+
+// @desc    The patient's calls from the staff phones, newest first (?minutes=10: only the last minutes)
+// @route   GET /api/patients/:id/phone-calls
+const getPatientPhoneCalls = asyncHandler(async (req, res) => {
+  const patient = await viewablePatient(req);
+  const query = patientPhoneQuery(patient);
+  const minutes = Number(req.query.minutes);
+  const now = new Date();
+  const since = minutes > 0 && minutes <= 1440 ? now.getTime() - minutes * 60000 : 0;
+  // A call that was going on in those minutes (a long one started earlier): looked up 6 hours back, then by its end.
+  if (since) query.startedAt = { $gte: new Date(since - 6 * 3600000) };
+  const found = await require('../models/PhoneCall').find(query)
+    .select('startedAt direction durationSec userName phoneNumber matches recording.file recording.size').sort({ startedAt: -1 }).limit(200).lean();
+  const rows = since ? found.filter((call) => new Date(call.startedAt).getTime() + (call.durationSec || 0) * 1000 >= since) : found;
+  res.json({
+    success: true, now,
+    calls: rows.map((call) => {
+      const match = (call.matches || []).find((m) => String(m.patient) === String(patient._id)) || (call.matches || [])[0] || {};
+      return {
+        id: String(call._id), startedAt: call.startedAt, direction: call.direction, directionLabel: PHONE_CALL_DIRECTION[call.direction] || 'Call',
+        durationSec: call.durationSec || 0, userName: call.userName || '', phoneNumber: call.phoneNumber || '', whose: match.label || '',
+        recording: Boolean(call.recording?.file), size: call.recording?.size || 0,
+      };
+    }),
+  });
+});
+
+// @desc    A call's recording - only a call of this patient
+// @route   GET /api/patients/:id/phone-calls/:callId/recording
+const getPatientCallRecording = asyncHandler(async (req, res) => {
+  const patient = await viewablePatient(req);
+  if (!mongoose.isValidObjectId(req.params.callId)) return res.status(404).json({ success: false, message: 'Call not found' });
+  const call = await require('../models/PhoneCall').findOne({ _id: req.params.callId, ...patientPhoneQuery(patient) }).select('_id').lean();
+  if (!call) return res.status(404).json({ success: false, message: 'This call is not of this patient' });
+  await require('./phoneCallController').sendRecording(req, res, call._id);
+});
+
 // @desc    PDFs built in the Records Room for this patient (matched by the linked patient or by patient ID)
 // @route   GET /api/patients/:id/record-room
 const getPatientRecordRoom = asyncHandler(async (req, res) => {
   const patient = await Patient.findById(req.params.id).select('patientCode assignedDoctor assignedPsychologist approvalStatus').lean();
   if (!patient) return res.status(404).json({ success: false, message: 'Patient not found' });
-  if (!canAccessPatient(req.user, patient)) return res.status(403).json({ success: false, message: 'You can only view records of assigned patients' });
+  if (!canViewPatient(req.user, patient)) return res.status(403).json({ success: false, message: 'You can only view records of assigned patients' });
   const code = String(patient.patientCode || '').trim();
   // Also follow the Patient ID to the appointment(s) that carry it: the Records Room may be filed under the appointment code.
   const source = looseSource(code);
@@ -1806,6 +1910,8 @@ const pendingPaymentsOf = (patient) => {
         date: payment.date,
         paymentMode: payment.paymentMode,
         paymentModeLabel: modeLabelOf(payment),
+        paidByCard: Boolean(payment.paidByCard),
+        cardCharge: Number(payment.cardCharge || 0),
         splits: payment.splits || [],
         payToBankName: payment.payToBankName || '',
         utr: payment.utr || '',
@@ -2018,7 +2124,10 @@ const updatePatient = asyncHandler(async (req, res) => {
     return res.status(404).json({ success: false, message: 'Patient not found' });
   }
 
-  if (!canAccessPatient(req.user, patient)) {
+  // A PCC may give any approved patient to another PCC (only the PCC is sent then), not only their own.
+  const pccHandover = req.user.role === ROLES.ASSISTANT_DOCTOR && Object.keys(req.body || {}).length === 1 && req.body.assignedDoctor !== undefined
+    && (patient.approvalStatus || 'approved') !== 'pending';
+  if (!pccHandover && !canAccessPatient(req.user, patient)) {
     return res.status(403).json({ success: false, message: 'This patient is not assigned to you' });
   }
   const nameBefore = patient.patientName;
@@ -2120,8 +2229,11 @@ const updatePatient = asyncHandler(async (req, res) => {
   }
 
   if (assignedDoctor !== undefined) {
-    if (!ASSIGN_DOCTOR_ROLES.includes(req.user.role)) {
-      return res.status(403).json({ success: false, message: 'You do not have permission to assign patients' });
+    if (!PATIENT_PCC_CHANGE_ROLES.includes(req.user.role)) {
+      return res.status(403).json({ success: false, message: 'Only the Admin, Manager, Doctor, In Transit or a PCC can change the PCC' });
+    }
+    if (!assignedDoctor && req.user.role === ROLES.ASSISTANT_DOCTOR) {
+      return res.status(400).json({ success: false, message: 'Choose the PCC to give this patient to' });
     }
     if (!assignedDoctor) {
       if (patient.assignedDoctor) {
@@ -2134,7 +2246,12 @@ const updatePatient = asyncHandler(async (req, res) => {
         return res.status(400).json({ success: false, message: 'Select a valid, active PCC (Patient Care Coordinator)' });
       }
       if (!sameValue(patient.assignedDoctor, doctor._id)) {
-        addActivity(patient, req.user, 'PCC assigned', doctor.name);
+        // Everything still to be done for the patient goes to the new PCC; what was done keeps who did it.
+        const from = patient.assignedDoctor ? await User.findById(patient.assignedDoctor).select('name').lean() : null;
+        patient.assignedDoctor = doctor._id;
+        const moved = await require('../utils/pccHandover').handOverPatient({ patient, from, to: doctor, user: req.user });
+        const parts = [moved.sessions ? `${moved.sessions} open Care Schedule session${moved.sessions === 1 ? '' : 's'}` : '', moved.explanations ? `${moved.explanations} medicine explanation${moved.explanations === 1 ? '' : 's'}` : ''].filter(Boolean);
+        addActivity(patient, req.user, 'PCC assigned', `${from?.name ? `From ${from.name} to ` : ''}${doctor.name}${parts.length ? ` · moved to them: ${parts.join(', ')}` : ''}`);
       }
       patient.assignedDoctor = doctor._id;
     }
@@ -2383,6 +2500,9 @@ const addStagePayment = asyncHandler(async (req, res) => {
     return res.status(400).json({ success: false, message: 'Invalid phase number' });
   }
 
+  // "Card" on the form: saved as online + paid by card, with its card charge in its own field (utils/cardCharge).
+  const cardMode = readCardMode(req.body.paymentMode, req.body.paidByCard);
+  req.body.paymentMode = cardMode.paymentMode;
   const isOnline = (req.body.paymentMode || PAYMENT_MODES.ONLINE) === PAYMENT_MODES.ONLINE;
   const split = req.body.paymentMode === PAYMENT_MODES.SPLIT ? resolveSplit(req.body.splits) : null;
   const utrs = resolveUtrs({ entries: isOnline ? parseUtrEntries(req.body.utrEntries) : [], amount: Number(req.body.amount), utr: req.body.utr, transactionId: req.body.transactionId });
@@ -2421,10 +2541,14 @@ const addStagePayment = asyncHandler(async (req, res) => {
     forPo = mongoose.Types.ObjectId.isValid(String(req.body.purchaseOrderId)) ? await PurchaseOrder.findOne({ _id: req.body.purchaseOrderId, patient: patient._id, phase: stageNum }).select('poNumber').lean() : null;
     if (!forPo) return res.status(400).json({ success: false, message: 'That purchase order is not in this phase' });
   }
+  // The card charge never goes into the amount: the balance goes down by the amount only.
+  const card = resolveCardCharge({ paymentMode, paidByCard: cardMode.paidByCard, amount: amountNum, splits: split?.splits, cardCharge: req.body.cardCharge });
   const screenshotFiles = toFileItems(filesFromRequest(req), 'payments');
   const bank = await resolvePayToBank(paymentMode, req.body.payToBank);
   stageEntry.payments.push({
     amount: amountNum,
+    paidByCard: card.paidByCard,
+    cardCharge: card.cardCharge,
     date: req.body.date || new Date(),
     paymentMode,
     payToBank: bank.payToBank,
@@ -2445,7 +2569,7 @@ const addStagePayment = asyncHandler(async (req, res) => {
     patient,
     req.user,
     `Payment added for Phase ${stageNum}${forPo ? ` (${forPo.poNumber})` : ''}`,
-    `${amountNum} via ${split ? `split: ${splitText(split)}` : PAYMENT_MODE_LABELS[paymentMode]}${utrs.utrEntries.length ? ` (${utrs.utrEntries.length} transfers: ${utrs.utr})` : ''} — pending accounts approval${req.body.notes ? ` | Note: ${String(req.body.notes).trim()}` : ''}`
+    `${amountNum} via ${split ? `split: ${splitText(split)}` : card.paidByCard ? 'Card' : PAYMENT_MODE_LABELS[paymentMode]}${chargeText(card.cardCharge)}${utrs.utrEntries.length ? ` (${utrs.utrEntries.length} transfers: ${utrs.utr})` : ''} — pending accounts approval${req.body.notes ? ` | Note: ${String(req.body.notes).trim()}` : ''}`
   );
 
   await patient.save();
@@ -2483,6 +2607,8 @@ const updateStagePayment = asyncHandler(async (req, res) => {
     return res.status(409).json({ success: false, message: 'Approved or cancelled payments cannot be edited. Use cancellation or refund.' });
   }
 
+  const editCardMode = readCardMode(req.body.paymentMode, req.body.paidByCard);
+  req.body.paymentMode = editCardMode.paymentMode;
   const editOnline = (req.body.paymentMode || PAYMENT_MODES.ONLINE) === PAYMENT_MODES.ONLINE;
   const editSplit = req.body.paymentMode === PAYMENT_MODES.SPLIT ? resolveSplit(req.body.splits) : null;
   const editUtrs = resolveUtrs({ entries: editOnline ? parseUtrEntries(req.body.utrEntries) : [], amount: Number(req.body.amount), utr: req.body.utr, transactionId: req.body.transactionId });
@@ -2496,8 +2622,11 @@ const updateStagePayment = asyncHandler(async (req, res) => {
     return res.status(400).json({ success: false, message: `Payment mode must be one of: ${ALL_PAYMENT_MODES.join(', ')}` });
   }
 
-  const previousSummary = `${payment.amount || 0} via ${modeLabelOf(payment)}${payment.notes ? ` | Note: ${payment.notes}` : ''}`;
+  const editCard = resolveCardCharge({ paymentMode, paidByCard: editCardMode.paidByCard, amount: amountNum, splits: editSplit?.splits, cardCharge: req.body.cardCharge });
+  const previousSummary = `${payment.amount || 0} via ${modeLabelOf(payment)}${chargeText(payment.cardCharge)}${payment.notes ? ` | Note: ${payment.notes}` : ''}`;
   payment.amount = amountNum;
+  payment.paidByCard = editCard.paidByCard;
+  payment.cardCharge = editCard.cardCharge;
   payment.date = req.body.date || payment.date || new Date();
   payment.paymentMode = paymentMode;
   const bank = await resolvePayToBank(paymentMode, req.body.payToBank);
@@ -2521,7 +2650,7 @@ const updateStagePayment = asyncHandler(async (req, res) => {
     patient,
     req.user,
     `Payment edited for Phase ${stageNum}`,
-    `From ${previousSummary} to ${amountNum} via ${editSplit ? `split: ${splitText(editSplit)}` : PAYMENT_MODE_LABELS[paymentMode]}${payment.notes ? ` | Note: ${payment.notes}` : ''}`
+    `From ${previousSummary} to ${amountNum} via ${editSplit ? `split: ${splitText(editSplit)}` : editCard.paidByCard ? 'Card' : PAYMENT_MODE_LABELS[paymentMode]}${chargeText(editCard.cardCharge)}${payment.notes ? ` | Note: ${payment.notes}` : ''}`
   );
 
   await patient.save();
@@ -3332,9 +3461,8 @@ const updateMedicineRequestStatus = asyncHandler(async (req, res) => {
     if (req.body.requestId && req.body.requestId !== 'legacy') Object.assign(requestDoc, nextRequest);
     else stageEntry.medicineRequest = nextRequest;
     addActivity(patient, req.user, `Medicine ${isPickup ? 'self pickup' : 'packaging details'} updated for Phase ${stageNum}`, `${detail} | Request: ${currentRequest.requestId || 'legacy'}`);
-    const delivery = isPickup ? await continueDeliveryPlan(patient, stageEntry, req.user) : null;
+    const delivery = isPickup ? await continueDeliveryPlan(patient, stageEntry) : null;
     await patient.save();
-    tellDeliveryChanged(req, patient, stageEntry, delivery);
     await populateAssignments(patient);
     return res.status(200).json({ success: true, patient: formatPatient(patient, req.user, { includeActivity: true }), item: formatMedicineListItem(patient, stageEntry, findStageMedicineRequest(stageEntry, req.body.requestId)), ...(delivery ? { delivery } : {}) });
   }
@@ -3652,9 +3780,8 @@ const updateCourierRequest = asyncHandler(async (req, res) => {
         : `${nextCourier.trackingNumber} | Request: ${currentRequest.requestId || 'legacy'}`
   );
 
-  const delivery = status === COURIER_STATUSES.DELIVERED ? await continueDeliveryPlan(patient, stageEntry, req.user) : null;
+  const delivery = status === COURIER_STATUSES.DELIVERED ? await continueDeliveryPlan(patient, stageEntry) : null;
   await patient.save();
-  tellDeliveryChanged(req, patient, stageEntry, delivery);
   await populateAssignments(patient);
 
   res.status(200).json({
@@ -3674,6 +3801,11 @@ const updateCourierRequest = asyncHandler(async (req, res) => {
 // @access  Private/Admin, Manager, Post Counselor, Psychologist, Assistant Doctor (scoped)
 const addScheduleEntry = (fieldKey) =>
   asyncHandler(async (req, res) => {
+    // From 2026-11-21 follow-ups, family sessions and trackers are made only by the Care Schedule (from the medicine
+    // start date); the old ones are kept and closed there.
+    if (!req.allowOldSchedule) {
+      return res.status(410).json({ success: false, message: 'Follow-ups and family sessions are on the Care Schedule now (made from the medicine start date). Open "Follow-ups & Family Sessions".' });
+    }
     if (fieldKey === 'followUps' && req.user.role === ROLES.PSYCHOLOGIST) {
       return res.status(403).json({ success: false, message: 'Follow-ups are only visible to the assigned Assistant Doctor' });
     }
@@ -3764,15 +3896,6 @@ const updateScheduleEntry = (fieldKey) =>
     const entry = stageEntry[fieldKey].id(req.params.entryId);
     if (!entry) {
       return res.status(404).json({ success: false, message: 'Entry not found' });
-    }
-
-    // Sessions of the Treatment Delivery plan are confirmed, rescheduled and closed (with their checklist) on the
-    // Treatment Delivery page, so the plan and its promise tracker stay right. Notes can still be edited here.
-    if (entry.delivery?.key && (status !== undefined || dateTime !== undefined || cancelReason !== undefined)) {
-      const moved = dateTime !== undefined && new Date(entry.dateTime).getTime() !== new Date(dateTime).getTime();
-      if (moved || (status !== undefined && status !== entry.status)) {
-        return res.status(400).json({ success: false, message: `"${entry.delivery.title || 'This session'}" belongs to the Treatment Delivery plan. Confirm, reschedule or complete it on the Treatment Delivery page.` });
-      }
     }
 
     const isShortFollowUp = entry.followUpType === 'sfs';
@@ -4024,9 +4147,6 @@ const deleteScheduleEntry = (fieldKey) =>
       return res.status(404).json({ success: false, message: 'Entry not found' });
     }
 
-    if (entry.delivery?.key) {
-      return res.status(400).json({ success: false, message: 'This session belongs to the Treatment Delivery plan and is kept on record. Mark it not needed on the Treatment Delivery page instead.' });
-    }
     const fileUrls = [entry.completionPdfUrl, entry.videoUrl, ...(entry.completionFiles || []).map((file) => file.url)].filter(Boolean);
     const entryType = fieldKey === 'followUps' ? 'Follow-up' : 'Family session';
     const details = `Scheduled ${entry.dateTime.toISOString()} | status: ${entry.status} | entry ID: ${entry._id}`;
@@ -4278,6 +4398,8 @@ module.exports = {
   deletePatient,
   deletePatientAttachment,
   getPatientCallLogs,
+  getPatientPhoneCalls,
+  getPatientCallRecording,
   getPatientRecordRoom,
   createPatient,
   createPatientRecord,

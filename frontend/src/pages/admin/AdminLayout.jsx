@@ -12,14 +12,18 @@ import AdviceAlarm from '../../components/advice/AdviceAlarm.jsx';
 import TransitAlarm from '../../components/medicine/TransitAlarm.jsx';
 import { ChatAlarmSiren } from '../../components/teamChat/ChatAlarm.jsx';
 import PaperAlarm from '../../components/medicine/PaperAlarm.jsx';
+import CareCallReminders from '../../components/care/CareCallReminders.jsx';
 import PageBack from '../../components/PageBack.jsx';
 import VoiceTyping from '../../components/VoiceTyping.jsx';
 import { TeamPendingButton } from '../../components/TeamPending.jsx';
 import BrandLogo from '../../components/BrandLogo.jsx';
+// Start day / End day (the HR system's; hidden for the Super Admin and when HR is switched off).
+import DayClock from '../../hr/components/DayClock.jsx';
+import BreakLock from '../../hr/components/BreakLock.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { prefetchGet } from '../../api/axios.js';
 import { markNavigation } from '../../api/scheduler.js';
-import { ROLES, getDefaultRoute, isAdminLike } from '../../constants/roles.js';
+import { ROLES, getDefaultRoute, isAdminLike, myWorkPage } from '../../constants/roles.js';
 import { MARKETING_HOME } from '../../systems/registry.js';
 
 const todayRange = () => {
@@ -111,8 +115,8 @@ const AdminLayout = () => {
   const location = useLocation();
   useEffect(() => { markNavigation(); }, [location.pathname]);
   // The role's home page (dashboard, or the page it lands on) starts with its pending work.
-  const onHome = user?.role && location.pathname.replace(/\/$/, '') === getDefaultRoute(user.role) && location.pathname !== '/admin/my-day';
-  const onMarketing = user?.isSuperAdmin && location.pathname.startsWith(MARKETING_HOME);
+  const onHome = user?.role && location.pathname.replace(/\/$/, '') === getDefaultRoute(user.role) && location.pathname.replace(/\/$/, '') !== myWorkPage(user.role);
+  const onMarketing = user?.isSuperAdmin && (location.pathname === MARKETING_HOME || location.pathname.startsWith(MARKETING_HOME + '/'));
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   return (
@@ -137,7 +141,7 @@ const AdminLayout = () => {
             <span className="font-display text-[11px] font-bold leading-4">Manovaidya<span className="block font-medium">Operation System</span></span>
           </span>
           {!onMarketing && isAdminLike(user) && <TeamPendingButton dark />}
-          {!onMarketing && user?.role !== ROLES.HR && <ReminderBell dark />}
+          {!onMarketing && <ReminderBell dark />}
           <button onClick={logout} aria-label="Log out" className="shrink-0 -mr-1 p-2 text-teal-100/80 hover:text-offwhite-100">
             <LogOut size={18} />
           </button>
@@ -152,9 +156,17 @@ const AdminLayout = () => {
         {user?.role === ROLES.MANAGER && <TransitAlarm user={user} />}
         {/* The PCC who makes treatment papers: the Medicine Department rings it while a kit waits (step 9). */}
         {user?.role === ROLES.ASSISTANT_DOCTOR && <>{/* <PaperAlarm user={user} /> */}<PaperAlarm user={user} kind="final" /></>}
+        {/* Care Schedule: the call time reminder (from 10 min before the call) and own reminders of the PCC's sessions. */}
+        {user?.role === ROLES.ASSISTANT_DOCTOR && <CareCallReminders />}
         {/* Team Chat alarm: a member rang this person for something important. */}
-        {!onMarketing && user && user.role !== ROLES.HR && <ChatAlarmSiren user={user} />}
-        {!onMarketing && user?.role !== ROLES.HR && <div className="hidden md:flex justify-end gap-2 px-8 pt-3 -mb-5">{isAdminLike(user) && <TeamPendingButton />}<ReminderBell /></div>}
+        {!onMarketing && <>
+          {user && <ChatAlarmSiren user={user} />}
+          <div className="hidden md:flex justify-end gap-2 px-8 pt-3 -mb-5"><DayClock />{isAdminLike(user) && <TeamPendingButton />}<ReminderBell /></div>
+          {/* Phone: the day button under the top bar. */}
+          <div className="flex justify-center px-3 pt-2 md:hidden"><DayClock /></div>
+        </>}
+        {/* Lunch or tea break: the whole screen stays locked until the person ends the break. */}
+        <BreakLock />
         <main className={onMarketing ? 'app-content min-w-0 w-full flex-1 overflow-hidden p-0' : 'app-content min-w-0 w-full flex-1 p-3 pb-28 sm:p-8 sm:pb-28 md:pb-8'} style={onMarketing ? { zoom: 1 } : undefined}>
           {onHome && <PendingWork />}
           {/* Control Room (home of the Admin, Manager and Doctor), below "Your pending work": everything waiting on the

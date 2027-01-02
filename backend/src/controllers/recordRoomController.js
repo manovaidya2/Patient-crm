@@ -8,6 +8,7 @@ const AppointmentManagementEntry = require('../models/AppointmentManagementEntry
 const { asyncHandler } = require('../middleware/errorHandler');
 const { writeRecordDocumentsPdf } = require('../utils/recordDocumentsPdf');
 const { uploadTiming, overdueRecords, overdueCount } = require('../utils/recordRoomOverdue');
+const { childImagesFor, childImageFor } = require('../utils/recordRoomChildImage');
 
 const uploadsRoot = path.resolve(__dirname, '../../uploads');
 const treatmentStatus = (value = 'bought') => {
@@ -33,6 +34,8 @@ const serialize = (record) => ({
   issueHistory: (record.issueHistory || []).map((item) => ({ id: String(item._id), paperName: item.paperName || 'Patient file', issuedAt: item.issuedAt, issuedByName: item.issuedByName, givenTo: item.givenTo, reason: item.reason, returnedAt: item.returnedAt, returnedByName: item.returnedByName, returnNotes: item.returnNotes, returnCondition: item.returnCondition || '', problemDetails: item.problemDetails || '' })),
   createdAt: record.createdAt, createdByName: record.createdByName,
 });
+// One entry with the child's photo, read from Appointment Management by the entry's Patient ID / Appointment ID.
+const withChildImage = async (record) => ({ ...serialize(record), childImage: await childImageFor(record) });
 
 const overdue = asyncHandler(async (req, res) => {
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
@@ -50,13 +53,14 @@ const list = asyncHandler(async (req, res) => {
     RecordRoom.find(filter).select('-documents').sort({ updatedAt: -1, _id: -1 }).skip((page - 1) * 25).limit(25).lean(),
     RecordRoom.countDocuments(filter),
   ]);
-  res.json({ success: true, records: records.map(serialize), total, page });
+  const childImages = await childImagesFor(records);
+  res.json({ success: true, records: records.map((record) => ({ ...serialize(record), childImage: childImages.get(String(record._id)) || null })), total, page });
 });
 
 const detail = asyncHandler(async (req, res) => {
   const record = await RecordRoom.findById(req.params.id).lean();
   if (!record) return res.status(404).json({ message: 'Record not found' });
-  res.json({ success: true, record: serialize(record) });
+  res.json({ success: true, record: await withChildImage(record) });
 });
 
 const summary = asyncHandler(async (req, res) => {
@@ -139,7 +143,7 @@ const create = asyncHandler(async (req, res) => {
     treatmentStatus: status,
     firstReceivedAt,
   });
-  res.status(201).json({ success: true, record: serialize(record) });
+  res.status(201).json({ success: true, record: await withChildImage(record) });
 });
 
 const update = asyncHandler(async (req, res) => {
@@ -163,7 +167,7 @@ const update = asyncHandler(async (req, res) => {
   if (req.body.firstReceivedAt !== undefined) record.firstReceivedAt = firstReceivedAt;
   if (record.pdfUrl) record.pdfName = `${record.patientName} record room (${record.pdfPageCount} pages).pdf`;
   await record.save();
-  res.json({ success: true, record: serialize(record) });
+  res.json({ success: true, record: await withChildImage(record) });
 });
 
 const remove = asyncHandler(async (req, res) => {
@@ -212,7 +216,7 @@ const uploadDocuments = asyncHandler(async (req, res) => {
     await Promise.all(files.map((file) => fs.promises.unlink(file.path).catch(() => {})));
     throw error;
   }
-  res.json({ success: true, record: serialize(record) });
+  res.json({ success: true, record: await withChildImage(record) });
 });
 
 const replaceRecordDocuments = async (req, res, all = false) => {
@@ -249,7 +253,7 @@ const replaceRecordDocuments = async (req, res, all = false) => {
   }
   await Promise.all(removedUrls.map(removeFile));
   if (previousPdf.pdfUrl && previousPdf.pdfUrl !== generatedPdf) await removeFile(previousPdf.pdfUrl);
-  res.json({ success: true, record: serialize(record) });
+  res.json({ success: true, record: await withChildImage(record) });
 };
 const replaceDocument = asyncHandler((req, res) => replaceRecordDocuments(req, res));
 const replaceAllDocuments = asyncHandler((req, res) => replaceRecordDocuments(req, res, true));
@@ -281,7 +285,7 @@ const deleteRecordDocuments = async (req, res, all = false) => {
   }
   await Promise.all(removed.map((document) => removeFile(document.url)));
   if (previousPdf.pdfUrl && previousPdf.pdfUrl !== record.pdfUrl) await removeFile(previousPdf.pdfUrl);
-  res.json({ success: true, record: serialize(record) });
+  res.json({ success: true, record: await withChildImage(record) });
 };
 const deleteDocument = asyncHandler((req, res) => deleteRecordDocuments(req, res));
 const deleteAllDocuments = asyncHandler((req, res) => deleteRecordDocuments(req, res, true));
@@ -295,7 +299,7 @@ const issue = asyncHandler(async (req, res) => {
   const active = record.issueHistory.find((item) => !item.returnedAt);
   if (active) return res.status(409).json({ success: false, message: 'This paper has not been returned yet. Collect it before issuing it again.' });
   record.issueHistory.push({ givenTo, reason, issuedByName: req.user.name, issuedAt: new Date() });
-  await record.save(); res.json({ success: true, record: serialize(record) });
+  await record.save(); res.json({ success: true, record: await withChildImage(record) });
 });
 
 const collect = asyncHandler(async (req, res) => {
@@ -311,7 +315,7 @@ const collect = asyncHandler(async (req, res) => {
   issueEntry.returnCondition = condition;
   issueEntry.problemDetails = condition === 'problem' ? problemDetails : '';
   issueEntry.returnedAt = new Date(); issueEntry.returnedByName = req.user.name; issueEntry.returnNotes = String(req.body.notes || '').trim();
-  await record.save(); res.json({ success: true, record: serialize(record) });
+  await record.save(); res.json({ success: true, record: await withChildImage(record) });
 });
 
-module.exports = { overdue, list, detail, summary, movements, lookup, create, update, remove, uploadDocuments, replaceDocument, replaceAllDocuments, deleteDocument, deleteAllDocuments, issue, collect };
+module.exports = { rebuildPdf, removeFile, overdue, list, detail, summary, movements, lookup, create, update, remove, uploadDocuments, replaceDocument, replaceAllDocuments, deleteDocument, deleteAllDocuments, issue, collect };

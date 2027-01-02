@@ -18,30 +18,36 @@ const SMALL_BYTES = 200 * 1024;
 const HEAVY_JPEG_BYTES = 1200 * 1024;
 const IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
 
+// One kind of upload can ask for tighter limits (createUpload's `image` option: maxSide, quality, smallBytes,
+// heavyJpegBytes); whatever it leaves out is the common limit above.
+const imageLimits = (o = {}) => ({ maxSide: o?.maxSide || MAX_SIDE, quality: o?.quality || QUALITY, smallBytes: o?.smallBytes ?? SMALL_BYTES, heavyJpegBytes: o?.heavyJpegBytes ?? HEAVY_JPEG_BYTES });
+
 // Same rule as the browser (frontend/src/utils/compressImage.js).
-const needsCompression = ({ type, size, width, height }) => {
-  if (size < SMALL_BYTES) return false;
+const needsCompression = ({ type, size, width, height }, limits = undefined) => {
+  const { maxSide, smallBytes, heavyJpegBytes } = imageLimits(limits);
+  if (size < smallBytes) return false;
   if (!/jpe?g$/.test(type)) return true;
-  return Math.max(width || 0, height || 0) > MAX_SIDE || size > HEAVY_JPEG_BYTES;
+  return Math.max(width || 0, height || 0) > maxSide || size > heavyJpegBytes;
 };
 
-const toJpeg = (input, { rotate = true, gray = false, raw } = {}) => {
+const toJpeg = (input, { rotate = true, gray = false, raw, maxSide = MAX_SIDE, quality = QUALITY } = {}) => {
   let image = sharp(input, raw ? { raw } : { failOn: 'none' });
   if (rotate) image = image.rotate();
-  image = image.resize({ width: MAX_SIDE, height: MAX_SIDE, fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' });
+  image = image.resize({ width: maxSide, height: maxSide, fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' });
   if (gray) image = image.toColourspace('b-w');
-  return image.jpeg({ quality: QUALITY, mozjpeg: true, chromaSubsampling: '4:2:0' }).toBuffer({ resolveWithObject: true });
+  return image.jpeg({ quality, mozjpeg: true, chromaSubsampling: '4:2:0' }).toBuffer({ resolveWithObject: true });
 };
 
-// Buffer in, { buffer, mimetype } out - or null to keep the original.
-const compressImageBuffer = async (input, mimetype) => {
+// Buffer in, { buffer, mimetype } out - or null to keep the original. `limits`: this upload's own limits, if any.
+const compressImageBuffer = async (input, mimetype, limits = undefined) => {
   const meta = await sharp(input, { failOn: 'none' }).metadata();
   if ((meta.pages || 1) > 1) return null; // animated WebP: keep it
   // EXIF orientation 5-8 swaps the sides; the size check uses the shown size.
   const swapped = (meta.orientation || 1) >= 5;
   const shown = { width: swapped ? meta.height : meta.width, height: swapped ? meta.width : meta.height };
-  if (!needsCompression({ type: mimetype, size: input.length, ...shown })) return null;
-  const { data } = await toJpeg(input);
+  if (!needsCompression({ type: mimetype, size: input.length, ...shown }, limits)) return null;
+  const { maxSide, quality } = imageLimits(limits);
+  const { data } = await toJpeg(input, { maxSide, quality });
   return data.length < input.length ? { buffer: data, mimetype: 'image/jpeg' } : null;
 };
 
@@ -215,8 +221,8 @@ const jpgName = (original) => renamed(original || 'image', '.jpg');
 // A multer file (disk or memory storage), changed in place to the compressed copy. Never throws. `checked`: the
 // file was looked at (compressed, or already small enough); `compressed`: it was replaced by a smaller copy.
 // `media: false` leaves audio / video alone (for uploads that compress them their own way); `media: 'audio'` treats
-// every audio / video / unknown-type file as sound (call recordings).
-const compressUploadedFile = async (file, { media = true } = {}) => {
+// every audio / video / unknown-type file as sound (call recordings). `image`: tighter image limits for this upload.
+const compressUploadedFile = async (file, { media = true, image = undefined } = {}) => {
   if (!file) return file;
   const audioOnly = media === 'audio';
   const mediaFile = Boolean(media) && !file.buffer && (isAudio(file) || isVideo(file) || (audioOnly && ['video/webm', 'application/octet-stream'].includes(typeOf(file))));
@@ -224,7 +230,7 @@ const compressUploadedFile = async (file, { media = true } = {}) => {
   try {
     if (mediaFile) return await compressMediaFile(file, { audioOnly });
     const input = file.buffer || await fs.promises.readFile(file.path);
-    const result = isPdf(file) ? await compressPdfBuffer(input).then((buffer) => buffer && { buffer, mimetype: 'application/pdf' }) : await compressImageBuffer(input, typeOf(file));
+    const result = isPdf(file) ? await compressPdfBuffer(input).then((buffer) => buffer && { buffer, mimetype: 'application/pdf' }) : await compressImageBuffer(input, typeOf(file), image);
     if (!result) { file.checked = true; return file; }
     const toJpg = result.mimetype !== typeOf(file);
     if (file.buffer) {

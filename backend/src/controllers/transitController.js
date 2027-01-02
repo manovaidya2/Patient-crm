@@ -4,7 +4,7 @@ const mongoose = require('mongoose');
 const Patient = require('../models/Patient');
 const PurchaseOrder = require('../models/PurchaseOrder');
 const User = require('../models/User');
-const { ROLES, isAdminLike } = require('../constants/roles');
+const { ROLES, isAdminLike, PCC_PICK_ROLES } = require('../constants/roles');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { buildTransitCase, isInTransit, pickRequest, paymentSummary, SHIPPED_MODES, MODE_LABEL, refillOpen, roundTransit, beginSupplyRound, ensureSupplyRound, startRequestOf, pendingStart, requestKey } = require('../utils/transitFlow');
 const { parseUtrEntries, resolveUtrs } = require('../utils/utrEntries');
@@ -48,8 +48,8 @@ const day = (value) => value.toISOString().slice(0, 10);
 const LIST_FIELDS = 'patientName patientCode number guardianName relativeName age category address centerName centerId approvalStatus createdAt assignedDoctor assignedPsychologist updatedAt isActive '
   + 'stages.number stages.age stages.purchaseOrder stages.totalAmount stages.payments stages.postCounselor stages.medicineExplainDate '
   + 'stages.transit stages.poPaper stages.packageName stages.medicineRequest stages.medicineRequests '
-  // The Treatment Delivery plan decides whether a later supply still waits for its medicine start date.
-  + 'stages.delivery.parts stages.delivery.phaseDays stages.delivery.planMonths stages.delivery.supplyClosedAt';
+  // The Care Schedule of the phase decides whether a later supply still waits for its medicine start date.
+  + 'stages.carePlan';
 const TRANSIT_FILTER = {
   isActive: { $ne: false },
   stages: { $elemMatch: { purchaseOrder: { $exists: true, $ne: '' } } },
@@ -136,6 +136,13 @@ const listStaff = asyncHandler(async (req, res) => {
   const users = await User.find({ role: { $in: [ROLES.ASSISTANT_DOCTOR, ROLES.POST_COUNSELOR] }, isActive: { $ne: false } })
     .select('name role').sort({ name: 1 }).lean();
   res.json({ success: true, staff: users.map((u) => ({ id: String(u._id), name: u.name, role: u.role })) });
+});
+
+// @route GET /api/transit/pcc-workload   Every PCC's active patient count, ranked: the first is the automatic choice
+// for a new patient's medicine explanation (fewest patients; an equal count in turn; on leave today last).
+const pccWorkload = asyncHandler(async (req, res) => {
+  const pccs = await require('../utils/pccWorkload').loadPccWorkload();
+  res.json({ success: true, pccs, suggestedId: pccs[0]?.id || '' });
 });
 
 const logActivity = (patient, user, stageNumber, details) => patient.activityLog.push({ action: `In transit - Phase ${stageNumber}`, details, actorName: user.name, actorRole: user.role });
@@ -256,7 +263,9 @@ const ACTIONS = {
     return `Patient confirmed: ${MODE_LABEL[mode]}${body.note ? ` - ${clean(body.note, 300)}` : ''}`;
   },
   async add_payment({ patient, stage, request, body, req }) {
-    const paymentMode = body.paymentMode;
+    // "Card" on the form: saved as online + paid by card, with its card charge in its own field (utils/cardCharge).
+    const cardMode = require('../utils/cardCharge').readCardMode(body.paymentMode, body.paidByCard);
+    const paymentMode = cardMode.paymentMode;
     if (!['cash', 'online', 'split'].includes(paymentMode)) fail('Select cash, online or split');
     // Paid partly online / cash / card the same day: one payment of the total.
     const split = paymentMode === 'split' ? require('../utils/splitPayment').resolveSplit(body.splits) : null;
@@ -265,11 +274,14 @@ const ACTIONS = {
     const amount = split ? split.amount : Number(utrs.amount);
     if (!Number.isFinite(amount) || amount <= 0) fail('Enter a valid payment amount');
     const files = fileItems(req);
-    if ((paymentMode === 'online' || split?.needsProof) && !files.length) fail('Payment proof is required for an online payment');
+    if ((paymentMode === 'online' || split?.needsProof) && !files.length) fail(cardMode.paidByCard ? 'Payment proof (the card slip) is required for a card payment' : 'Payment proof is required for an online payment');
     const utr = paymentMode === 'online' ? required(utrs.utr, 'UTR / reference', 1000) : split ? split.utr : '';
     const receivedBy = paymentMode === 'cash' ? required(body.receivedBy, 'Cash received by', 120) : split ? split.receivedBy : '';
+    // The card charge never goes into the amount: the balance goes down by the amount only.
+    const card = require('../utils/cardCharge').resolveCardCharge({ paymentMode, paidByCard: cardMode.paidByCard, amount, splits: split?.splits, cardCharge: body.cardCharge });
     stage.payments.push({
       amount, date: body.date ? parseDate(body.date, 'payment date') : new Date(), paymentMode, utr, receivedBy,
+      paidByCard: card.paidByCard, cardCharge: card.cardCharge,
       transactionId: paymentMode === 'online' ? clean(utrs.transactionId, 1000) : '', utrEntries: paymentMode === 'online' ? utrs.utrEntries : [], splits: split ? split.splits : [],
       notes: clean(body.notes, 2000), screenshotUrl: files[0]?.url || null, screenshotFiles: files,
       recordedByName: req.user.name, recordedBy: req.user._id, approvalStatus: 'pending',
@@ -277,7 +289,7 @@ const ACTIONS = {
     // It pays for the medicine In Transit is handling: goes on that request's PO.
     const po = poOfRequest(await phasePurchaseOrders(patient._id, stage.number), request);
     if (po) await linkPaymentToPo(po._id, stage.payments[stage.payments.length - 1]._id);
-    return `Payment added: Rs ${amount} via ${split ? `split (${require('../utils/splitPayment').splitText(split)})` : paymentMode}${utrs.utrEntries.length ? ` (${utrs.utrEntries.length} transfers)` : ''} - pending accounts approval`;
+    return `Payment added: Rs ${amount} via ${split ? `split (${require('../utils/splitPayment').splitText(split)})` : card.paidByCard ? 'card' : paymentMode}${require('../utils/cardCharge').chargeText(card.cardCharge)}${utrs.utrEntries.length ? ` (${utrs.utrEntries.length} transfers)` : ''} - pending accounts approval`;
   },
   // Step 2: only the estimated date - self pickup (the day the patient comes) or porter / courier (the day it goes).
   // Porter or courier, its name and the address are filled at dispatch.
@@ -403,9 +415,23 @@ const ACTIONS = {
     // A newly picked date may not fall on the PCCs' day off (Wednesday).
     if (body.explanationAt) assertWorkingDay(explanationAt);
     if (!explanationAt) fail('Set the medicine explanation date and time');
-    const doctor = await staffMember(body.assistantDoctorId, ROLES.ASSISTANT_DOCTOR, 'PCC');
+    // The PCC (asked 2026-11-27): the patient's own PCC stays; a patient without one (or whose PCC left) gets the PCC
+    // with the fewest patients (an equal count in turn). Only the Admin may pick another (user, 2026-12-17: not In
+    // Transit; the dropdown comes filled with that choice); for anyone else a PCC sent is ignored.
+    const canChoose = PCC_PICK_ROLES.includes(req.user.role);
+    let doctor = canChoose && body.assistantDoctorId ? await staffMember(body.assistantDoctorId, ROLES.ASSISTANT_DOCTOR, 'PCC') : null;
+    let autoPicked = Boolean(doctor) && (body.autoPicked === true || body.autoPicked === 'true');
+    if (!doctor) {
+      const current = patient.assignedDoctor?._id || patient.assignedDoctor || stage.transit.explanationDoctor;
+      doctor = current ? await User.findOne({ _id: current, role: ROLES.ASSISTANT_DOCTOR, isActive: { $ne: false } }).select('name').lean() : null;
+      if (!doctor) {
+        const first = (await require('../utils/pccWorkload').loadPccWorkload({ now }))[0];
+        if (first) { doctor = await staffMember(first.id, ROLES.ASSISTANT_DOCTOR, 'PCC'); autoPicked = true; }
+      }
+    }
+    body.autoPicked = autoPicked;
     const counselor = await staffMember(body.postCounselorId, ROLES.POST_COUNSELOR, 'post counselor');
-    if (!doctor) fail('Select the PCC (Patient Care Coordinator)');
+    if (!doctor) fail('No active PCC (Patient Care Coordinator) found to assign');
     setPcc({ patient, stage, doctor, explanationAt, req, now });
     if (counselor) stage.postCounselor = counselor._id;
     stage.medicineExplainDate = explanationAt;
@@ -413,7 +439,7 @@ const ACTIONS = {
       explanationScheduledAt: stage.transit.explanationScheduledAt || now, explanationScheduledByName: stage.transit.explanationScheduledByName || req.user.name,
       explanationMode: ['phone', 'video', 'clinic'].includes(body.explanationMode) ? body.explanationMode : (stage.transit.explanationMode || 'phone'),
     });
-    return `PCC assigned: ${doctor.name} | medicine explanation ${new Date(explanationAt).toISOString()}${counselor ? ` | post counselor ${counselor.name}` : ''}`;
+    return `PCC assigned: ${doctor.name}${body.autoPicked === true || body.autoPicked === 'true' ? ' (picked automatically: fewest patients)' : ''} | medicine explanation ${new Date(explanationAt).toISOString()}${counselor ? ` | post counselor ${counselor.name}` : ''}`;
   },
   // Older name of assign_pcc (kept for existing clients).
   start_treatment(context) { return ACTIONS.assign_pcc(context); },
@@ -462,15 +488,11 @@ const runAction = asyncHandler(async (req, res) => {
   logActivity(patient, req.user, stage.number, summary);
   // The next supply reached the patient: the screen is told that the PCC now fills its medicine start date (nothing
   // is dated or scheduled here, and it never blocks the step itself).
-  let delivery = null;
-  try {
-    const result = await require('./deliveryController').supplyReceived(patient, stage, req.user, now);
-    if (result.notice) delivery = { status: result.status, notice: result.notice };
-  } catch (error) { console.error(`Next supply notice not made: ${error.message}`); }
-  await respondWithCase(res, patient, stage.number, delivery ? { delivery } : {});
+  const due = stage.carePlan?.parts?.length ? pendingStart(stage) : null;
+  const care = due ? { status: 'start_needed', notice: `Medicine received${due.poNumber ? ` (${due.poNumber})` : ''}: the PCC now fills its medicine start date on Medicine Explanations, and the follow-ups go on from that day.` } : null;
+  await respondWithCase(res, patient, stage.number, care ? { care } : {});
   await notePoEvent(stage, req.user, summary);
   require('../realtime/salesSheetSocket').emitTransitChanged(req.app, patient._id, stage.number);
-  if (delivery) req.app?.get?.('io')?.to(require('../realtime/salesSheetSocket').MEDICINE_JOBS_ROOM).emit('delivery:changed', { patientId: String(patient._id), phase: Number(stage.number) });
 });
 
 // Every In Transit action is also noted on the purchase order of the phase's current medicine request, so the PO
@@ -524,10 +546,11 @@ const listExplanations = asyncHandler(async (req, res) => {
     if (!stage.transit?.explanationScheduledAt || stage.transit.removedAt) continue;
     if (!isAdminLike(req.user) && explanationOwner(patient, stage) !== String(req.user._id)) continue;
     const item = await caseOf(patient, stage);
-    items.push(item);
+    // The PCC who owns this explanation (the one assigned to it, else the patient's PCC); the name is added below.
+    items.push({ ...item, explanationPcc: { id: explanationOwner(patient, stage) || null, name: '' } });
   }
   const MedicineJob = require('../models/MedicineJob');
-  const jobs = items.length && mongoose.connection.readyState === 1 ? await MedicineJob.find({ patient: { $in: items.map((i) => i.patientId) } }).select('patient phase requestId photos').lean() : [];
+  const jobs = items.length && mongoose.connection.readyState === 1 ? await MedicineJob.find({ patient: { $in: items.map((i) => i.patientId) } }).select('patient phase requestId photos formulation').lean() : [];
   const docsOf = new Map(await Promise.all([...new Set(items.map((i) => i.patientId))].map(async (id) => [id, await patientDocuments(patients.find((p) => String(p._id) === id))])));
   // The PO of each medicine, so the PCC can open the post-counselling record behind it.
   const poNumbers = [...new Set(items.map((i) => i.medicine?.poNumber).filter(Boolean))];
@@ -536,7 +559,8 @@ const listExplanations = asyncHandler(async (req, res) => {
     const po = pos.find((p) => p.poNumber === item.medicine?.poNumber);
     item = { ...item, poId: po ? String(po._id) : null, poFromConversion: po?.source === 'conversion' };
     const job = jobs.find((j) => String(j.patient) === item.patientId && j.phase === item.stage && j.requestId === item.medicine?.requestId);
-    return { ...item, treatmentPapers: { overview: job?.photos?.overview || [], paperSets: job?.photos?.paperSets || [], papers: job?.photos?.papers || [] }, patientDocuments: docsOf.get(item.patientId) || [] };
+    // The doctor's formulation sheet of this medicine (what the PCC explains the doses from).
+    return { ...item, treatmentPapers: { overview: job?.photos?.overview || [], paperSets: job?.photos?.paperSets || [], papers: job?.photos?.papers || [] }, formulation: job?.formulation || null, patientDocuments: docsOf.get(item.patientId) || [] };
   });
   // A later supply of a started phase that the patient has: its medicine start date is pending work of the PCC (no
   // new explanation), listed on the day the patient received it.
@@ -546,6 +570,11 @@ const listExplanations = asyncHandler(async (req, res) => {
   if (req.query.status === 'done') items = items.filter(item => item.activated && !startDue(item));
   else if (req.query.status !== 'all') items = items.filter(item => !item.activated || startDue(item));
   items.sort((a, b) => new Date(dayOfItem(a) || 0) - new Date(dayOfItem(b) || 0));
+  // The patients are read without their PCC filled in, so the card showed "PCC not assigned": look the names up once.
+  const pccIds = [...new Set(items.map((item) => item.explanationPcc.id).filter((id) => mongoose.isValidObjectId(id)))];
+  const pccs = pccIds.length && mongoose.connection.readyState === 1 ? await User.find({ _id: { $in: pccIds } }).select('name').lean() : [];
+  const pccName = new Map(pccs.map((u) => [String(u._id), u.name || '']));
+  items = items.map((item) => ({ ...item, explanationPcc: { ...item.explanationPcc, name: pccName.get(item.explanationPcc.id) || '' } }));
   res.json({ success: true, items });
 });
 
@@ -571,6 +600,32 @@ const rescheduleExplanation = asyncHandler(async (req, res) => {
   t.explanationReschedules.push({ from, to, reason, note, at: new Date(), byName: req.user.name });
   stage.medicineExplainDate = to;
   const summary = `Medicine explanation rescheduled (${RESCHEDULE_REASONS[reason]}): ${clinicDay(from)} -> ${new Date(to).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}${note ? ` | ${note}` : ''}`;
+  logActivity(patient, req.user, stage.number, summary);
+  await respondWithCase(res, patient, stage.number);
+  await notePoEvent(stage, req.user, summary);
+  require('../realtime/salesSheetSocket').emitTransitChanged(req.app, patient._id, stage.number);
+});
+
+// @route POST /api/transit/:patientId/:number/assign-explanation  { pccId, reason }  Admin / Manager (user, 2026-12-18)
+// The medicine explanation of this phase is given to another PCC (they acknowledge it again). Only the explanation
+// moves: the patient's own PCC stays (a handover of the patient is done on the patient's page).
+const assignExplanation = asyncHandler(async (req, res) => {
+  if (!isAdminLike(req.user)) fail('Only the Admin or Manager gives the medicine explanation to another PCC', 403);
+  const { patient, stage } = await loadStage(req);
+  const t = stage.transit;
+  if (t.holdActive || t.removedAt) fail('This case is on hold or removed');
+  if (!t.explanationScheduledAt) fail('The explanation is not scheduled yet');
+  if (t.explanationCompletedAt || t.activatedAt) fail('The explanation is already completed', 409);
+  const reason = String(req.body?.reason || '').trim();
+  if (reason.length < 3) fail('Write why it goes to another PCC');
+  if (reason.length > 500) fail('Keep the reason under 500 characters');
+  const pcc = await staffMember(req.body?.pccId, ROLES.ASSISTANT_DOCTOR, 'PCC');
+  if (!pcc) fail('Choose the PCC');
+  const from = explanationOwner(patient, stage);
+  if (from === String(pcc._id)) fail(`${pcc.name} already has this explanation`);
+  const fromName = from ? (await User.findById(from).select('name').lean())?.name || '' : '';
+  Object.assign(t, { explanationDoctor: pcc._id, explanationAckAt: null, explanationAckByName: '' });
+  const summary = `Medicine explanation given to ${pcc.name}${fromName ? ` (was ${fromName})` : ''}: ${reason}`;
   logActivity(patient, req.user, stage.number, summary);
   await respondWithCase(res, patient, stage.number);
   await notePoEvent(stage, req.user, summary);
@@ -649,20 +704,21 @@ const listFollowUps = asyncHandler(async (req, res) => {
 
 // A later supply of a started phase (its own purchase order, any months of the phase): the medicine is not explained
 // again. The PCC closes its explanation as "already explained" or "skipped" and fills the day the patient starts this
-// medicine; the rest of the Treatment Delivery plan is laid out from that day. The treatment start of the phase
+// medicine; the rest of the phase's Care Schedule (follow-ups, family sessions, trackers) is laid out from that day.
+// The treatment start of the phase
 // (stage.transit, stage.date) is not touched. The date can be corrected later by the same PCC or the admin.
 // body: { requestId, startDate, note, explanation: 'already_explained' | 'skipped', explanationNote, months, days }
 // (months / days: only when the length of the supply is not on its purchase order).
 const SKIP_TEXT = { already_explained: 'already explained with the first supply', skipped: 'explanation skipped' };
 const setSupplyStart = async (req, res, patient, stage, key) => {
   const S = require('../utils/deliverySupply');
-  const D = require('../utils/treatmentDelivery');
+  const D = require('../utils/careSchedule');
   const request = S.aliveRequests(stage).find((item) => requestKey(item) === key);
   if (!request) fail('This supply is not found on the phase', 404);
   const courier = courierOf(request);
   if (courier.status !== 'delivered') fail('Confirm that the patient received this medicine first');
-  const d = stage.delivery;
-  if (!d?.parts?.length || !d.phaseDays) fail('This phase has no Treatment Delivery plan yet. Set it up on the Treatment Delivery page first.');
+  const d = stage.carePlan;
+  if (!d?.parts?.length) fail('This phase has no Care Schedule (its treatment started before the new follow-up schedule)');
   const day = String(req.body?.startDate || '');
   if (!D.validDay(day)) fail('Choose the medicine start date of this supply');
   if (courier.deliveredAt && day < clinicDay(courier.deliveredAt)) fail(`The start date cannot be before the medicine was received (${clinicDay(courier.deliveredAt)})`);
@@ -677,10 +733,9 @@ const setSupplyStart = async (req, res, patient, stage, key) => {
     if (index > 0 && day <= d.parts[index - 1].startDate) fail(`This supply cannot start on or before the earlier one (${d.parts[index - 1].startDate})`);
     if (d.parts[index + 1] && day >= d.parts[index + 1].startDate) fail(`This supply cannot start on or after the next one (${d.parts[index + 1].startDate})`);
   } else {
-    if (d.supplyClosedAt) fail('This phase is closed as "no further supply". Reopen it on the Treatment Delivery page first.');
-    if (D.supplyDone(d)) fail(`The ${D.lengthText(d.phaseDays)} of this plan already have their medicine`);
+    if (D.supplyDone(d)) fail('All 6 months of this phase already have their medicine');
     const due = pendingStart(stage);
-    if (!S.openSupplies(stage).some((item) => requestKey(item) === key)) fail('This supply is not awaited by the Treatment Delivery plan');
+    if (!S.openSupplies(stage).some((item) => requestKey(item) === key)) fail('This supply is not awaited by the Care Schedule of this phase');
     if (due && requestKey(due) !== key) fail(`Fill the medicine start date of the earlier supply${due.poNumber ? ` (${due.poNumber})` : ''} first`);
     const last = d.parts[d.parts.length - 1];
     if (day <= last.startDate) fail(`This supply cannot start on or before the earlier one (${last.startDate})`);
@@ -689,25 +744,23 @@ const setSupplyStart = async (req, res, patient, stage, key) => {
   // The explanation of this supply is closed without a new one, once; a later save only changes the mark when asked.
   const asked = ['already_explained', 'skipped'].includes(req.body?.explanation) ? req.body.explanation : '';
   const reason = asked || request.explanationSkipReason || 'already_explained';
-  const { stampStart, startDelivery } = require('./deliveryController');
+  const { stampStart, continueCarePlan } = require('../utils/careService');
   stampStart(stage, key, day, req.user, now, note);
   [...(stage.medicineRequests || []), stage.medicineRequest].filter((item) => item && requestKey(item) === key && item.medicineStartDate).forEach((item) => {
     const first = !item.explanationSkippedAt;
     if (first || asked) Object.assign(item, { explanationSkipReason: reason, explanationSkipNote: asked || first ? skipNote : item.explanationSkipNote || '' });
     if (first) Object.assign(item, { explanationSkippedAt: now, explanationSkippedByName: req.user.name });
   });
-  // The plan goes on from this day. A supply whose length is not on record stops here and nothing is saved.
-  const delivery = await startDelivery(patient, stage, req.user, now, { request, months: req.body?.months, days: req.body?.days });
+  // The Care Schedule goes on from this day. A supply whose length is not on record stops here and nothing is saved.
+  const care = await continueCarePlan({ patient, stage, request, day, user: req.user, now, asked: { months: req.body?.months, days: req.body?.days } });
   const po = request.poNumber ? ` (${request.poNumber})` : '';
   const summary = before && before !== day
     ? `Medicine start date of the next supply${po} changed: ${before} -> ${day}${note ? ` | ${note}` : ''}`
     : `Medicine start date of the next supply${po}: ${day} (${SKIP_TEXT[reason]}${skipNote ? `: ${skipNote}` : ''})${note ? ` | ${note}` : ''}`;
   logActivity(patient, req.user, stage.number, summary);
-  await respondWithCase(res, patient, stage.number, { delivery });
+  await respondWithCase(res, patient, stage.number, { care });
   await notePoEvent(stage, req.user, summary, request);
-  const sockets = require('../realtime/salesSheetSocket');
-  sockets.emitTransitChanged(req.app, patient._id, stage.number);
-  req.app?.get?.('io')?.to(sockets.MEDICINE_JOBS_ROOM).emit('delivery:changed', { patientId: String(patient._id), phase: Number(stage.number) });
+  require('../realtime/salesSheetSocket').emitTransitChanged(req.app, patient._id, stage.number);
 };
 
 // @route POST /api/transit/:patientId/:number/medicine-start  { startDate (YYYY-MM-DD), note }
@@ -738,16 +791,17 @@ const setMedicineStart = asyncHandler(async (req, res) => {
   stage.date = start;
   const summary = before && before !== day ? `Medicine start date changed: ${before} -> ${day}${note ? ` | ${note}` : ''}` : `Medicine start date: ${day}; treatment started${note ? ` | ${note}` : ''}`;
   logActivity(patient, req.user, stage.number, summary);
-  // Treatment Delivery: the sessions and follow-ups of the ticked components are laid out from this date (a corrected
-  // date moves the ones nobody has touched yet). The start date is saved even if the plan cannot be made.
-  let delivery = null;
+  // Care Schedule: the follow-ups, family sessions and trackers are laid out from this date (a corrected date moves the
+  // open ones). Only a phase whose start date is filled for the first time from now on; older phases keep their old
+  // follow-ups. The start date is saved even if the schedule cannot be made.
+  let care = null;
   try {
-    delivery = await require('./deliveryController').startDelivery(patient, stage, req.user, now);
+    care = await require('../utils/careService').startCarePlan({ patient, stage, user: req.user, now, firstSave: !before });
   } catch (error) {
-    console.error('Treatment Delivery plan could not be made:', error.message);
-    delivery = { status: 'error', notice: 'The start date is saved, but the Treatment Delivery plan could not be made. Open the Treatment Delivery page and set it up there.' };
+    console.error('Care Schedule could not be made:', error.message);
+    care = { status: 'error', notice: 'The start date is saved, but the follow-up schedule could not be made. Please tell the admin.' };
   }
-  await respondWithCase(res, patient, stage.number, { delivery });
+  await respondWithCase(res, patient, stage.number, { care });
   await notePoEvent(stage, req.user, summary);
   require('../realtime/salesSheetSocket').emitTransitChanged(req.app, patient._id, stage.number);
 });
@@ -785,4 +839,4 @@ const getTransitReminders = asyncHandler(async (req, res) => {
   res.json({ success: true, count: reminders.length, reminders });
 });
 
-module.exports = { explanationOwner, listTransit, getTransitCase, listStaff, getPccCalendar, runAction, removeFromTransit, restoreToTransit, ackExplanation, getTransitReminders, listExplanations, completeExplanation, rescheduleExplanation, listFollowUps, setMedicineStart };
+module.exports = { assignExplanation, explanationOwner, listTransit, getTransitCase, listStaff, pccWorkload, getPccCalendar, runAction, removeFromTransit, restoreToTransit, ackExplanation, getTransitReminders, listExplanations, completeExplanation, rescheduleExplanation, listFollowUps, setMedicineStart };

@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import useStaleState from '../../hooks/useStaleState.js';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, Check, CheckCircle2, Clock3, ExternalLink, FileText, Lock, PauseCircle, BellRing, Pill, PlayCircle, Printer, RefreshCw, RotateCcw, ShieldCheck, PackageCheck } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, CheckCircle2, Clock3, ExternalLink, FileText, Lock, PauseCircle, BellRing, Pencil, Pill, PlayCircle, Printer, RefreshCw, RotateCcw, ShieldCheck, PackageCheck } from 'lucide-react';
 import api from '../../api/axios.js';
 import useLiveEvent from '../../api/useLiveEvent.js';
 import Button from '../../components/ui/Button.jsx';
 import Badge from '../../components/ui/Badge.jsx';
+import Drawer from '../../components/ui/Drawer.jsx';
 import { CompactAttachments } from '../../components/ui/Attachments.jsx';
 import FormulationSheet from '../../components/medicine/FormulationSheet.jsx';
 import { Chip, FieldLabel, poInput } from '../../components/purchaseOrders/CreatePurchaseOrderModal.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import BottleEditor from '../../components/medicine/BottleEditor.jsx';
+import { ChitCorrection, ChitEditForm } from '../../components/medicine/ChitEditor.jsx';
 import { ROLES, ROLE_LABELS, isAdminLike, roleAllowed } from '../../constants/roles.js';
 import { AGE_BANDS, supplyKeyOf } from '../../constants/supplyPlans.js';
 import SupplyChips from '../../components/medicine/SupplyChips.jsx';
@@ -38,9 +40,10 @@ const Section = ({ title, icon: Icon, action, children, tone }) => (
   <section className={`rounded-[14px] p-4 sm:p-[18px] ${tone === 'action' ? 'border-2 border-[#FDBA74] bg-gradient-to-b from-[#FFF7ED] to-white' : 'border border-[#E8DFCB] bg-white'}`}><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className={`flex items-center gap-2 font-display font-bold text-charcoal ${tone === 'action' ? 'text-[15px]' : 'text-[13.5px]'}`}>{Icon && <Icon size={16} className={tone === 'action' ? 'text-[#C2410C]' : 'text-sage'} />}{title}</h3>{action}</div>{children}</section>
 );
 
-// ManoVaidya chit card, as the Chit Book prints it.
-function ChitCard({ chit, patientName, checked, onToggle, disabled }) {
+// ManoVaidya chit card, as the Chit Book prints it. Under it: a correction made at packing, and (onEdit) the way to make one.
+function ChitCard({ chit, patientName, checked, onToggle, disabled, onEdit }) {
   return (
+    <div>
     <label className={`block cursor-pointer rounded-2xl border-[3px] bg-white p-3 text-[#1E1A26] transition ${checked ? 'border-emerald-600' : 'border-[#5F4B7E]'}`} style={{ fontFamily: '"Noto Sans Devanagari", system-ui, sans-serif' }}>
       <div className="flex items-center gap-2"><span className="text-xl font-extrabold tracking-tight text-[#5F4B7E]" style={{ fontFamily: 'system-ui, sans-serif' }}>ManoVaidya</span><span className="ml-auto font-bold">श्री</span><span className="flex h-6 w-6 items-center justify-center rounded-full border border-[#1E1A26] text-xs">{chit.chitNo}</span></div>
       <p className="text-center text-[10px] leading-tight">Your Mind and Soul Companion<br />मनोवैद्य आयुर्वेदिक चिकित्सालय</p>
@@ -50,18 +53,39 @@ function ChitCard({ chit, patientName, checked, onToggle, disabled }) {
       {chit.note && <p className="text-center text-[9px]">{chit.note}</p>}
       <p className="mt-1 flex items-center justify-between font-mono text-[10px] text-[#8A8494]"><span>{chit.name} · पैक {chit.n}/{chit.of}</span><span className="flex items-center gap-1 font-sans text-xs font-semibold text-charcoal"><input type="checkbox" className="h-4 w-4 accent-emerald-600" checked={checked} disabled={disabled} onChange={onToggle} />Chit on pack</span></p>
     </label>
+    <ChitCorrection chit={chit} />
+    {onEdit && <button type="button" onClick={onEdit} className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-sage hover:underline print:hidden"><Pencil size={12} />Correct this chit</button>}
+    </div>
   );
 }
 
-const STATUS_TONE = { ok: 'bg-emerald-100 text-emerald-800', short: 'bg-[#8C3B2E]/10 text-[#8C3B2E]', missing: 'bg-[#8C3B2E]/10 text-[#8C3B2E]', manual: 'bg-amber-100 text-amber-900', expires: 'bg-amber-100 text-amber-900' };
-const STATUS_TEXT = { ok: 'OK', short: 'Short', missing: 'Not in Stocks', manual: 'Enter actual', expires: 'Expires early' };
+const STATUS_TONE = { ok: 'bg-emerald-100 text-emerald-800', short: 'bg-[#8C3B2E]/10 text-[#8C3B2E]', missing: 'bg-[#8C3B2E]/10 text-[#8C3B2E]', manual: 'bg-amber-100 text-amber-900' };
+const STATUS_TEXT = { ok: 'OK', short: 'Short', missing: 'Not in Stocks', manual: 'Enter actual' };
 
-function StockTable({ rows, endDate }) {
+// The stock match of a job: the item takes the wider first column, the four after it share the rest equally.
+function StockTable({ rows }) {
+  const head = 'px-4 py-2.5 text-[11px] font-bold uppercase tracking-wide text-charcoal/55';
+  const amount = 'whitespace-nowrap px-4 py-3 text-right font-mono tabular-nums text-charcoal';
   return (
     <div className="overflow-x-auto rounded-lg border border-cardline">
-      <table className="w-full text-sm"><thead className="bg-offwhite-200 text-[11px] uppercase tracking-wide text-charcoal/55"><tr><th className="px-3 py-2 text-left">Item</th><th className="px-3 py-2 text-right">Needed</th><th className="px-3 py-2 text-right">In stock</th><th className="px-3 py-2 text-right">After</th><th className="px-3 py-2 text-left">Batch / expiry</th><th className="px-3 py-2 text-left">Status</th></tr></thead>
-        <tbody>{rows.map((r) => <tr key={r.code} className="border-t border-cardline"><td className="px-3 py-2"><b className="font-mono">{r.code}</b><div className="text-xs text-charcoal/55">{r.for}</div></td><td className="px-3 py-2 text-right font-mono">{num(r.qty)} {r.unit}{r.convertible && r.stockUnit && r.stockUnit !== r.unit ? <div className="text-xs text-charcoal/55">= {num(r.needInStock)} {r.stockUnit}</div> : null}</td><td className="px-3 py-2 text-right font-mono">{r.available == null ? '-' : `${num(r.available)} ${r.stockUnit}`}</td><td className="px-3 py-2 text-right font-mono">{r.balance == null ? '-' : num(r.balance)}</td><td className="px-3 py-2 text-xs">{r.batchNo || '-'}{r.expiryDate ? ` · ${day(r.expiryDate)}` : ''}</td><td className="px-3 py-2"><span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${STATUS_TONE[r.status]}`}>{STATUS_TEXT[r.status]}</span></td></tr>)}</tbody></table>
-      {endDate && <p className="px-3 py-2 text-xs text-charcoal/55">Treatment runs till about {day(endDate)}: do not use a batch that expires before that.</p>}
+      <table className="w-full min-w-[720px] table-fixed text-sm">
+        <colgroup><col className="w-[36%]" /><col className="w-[16%]" /><col className="w-[16%]" /><col className="w-[16%]" /><col className="w-[16%]" /></colgroup>
+        <thead className="bg-offwhite-200"><tr><th className={`${head} text-left`}>Item</th><th className={`${head} text-right`}>Needed</th><th className={`${head} text-right`}>In stock</th><th className={`${head} text-right`}>After</th><th className={`${head} text-center`}>Status</th></tr></thead>
+        <tbody>{rows.map((r) => (
+          <tr key={r.code} className="border-t border-cardline align-top">
+            <td className="px-4 py-3">
+              <b className="break-words font-mono text-charcoal">{r.code}</b>{r.formulaOf && <span className="ml-1.5 inline-block rounded bg-sage/15 px-1.5 py-0.5 text-[10px] font-bold text-sage">component of {r.formulaOf}</span>}
+              <div className="mt-0.5 break-words text-xs text-charcoal/55">{r.for}</div>
+              {r.itemCode && r.itemCode !== r.code && <div className="mt-0.5 break-words text-xs font-semibold text-teal-800">From Stocks: {r.itemCode} · {r.itemName}</div>}
+              {r.status === 'missing' && <div className="mt-0.5 break-words text-xs text-[#8C3B2E]">No item in use in Stocks has this code or name</div>}
+            </td>
+            <td className={amount}>{num(r.qty)} <span className="text-charcoal/60">{r.unit}</span>{r.convertible && r.stockUnit && r.stockUnit !== r.unit ? <div className="text-xs text-charcoal/55">= {num(r.needInStock)} {r.stockUnit}</div> : null}</td>
+            <td className={amount}>{r.available == null ? <span className="text-charcoal/40">-</span> : <>{num(r.available)} <span className="text-charcoal/60">{r.stockUnit}</span></>}</td>
+            <td className={`${amount} ${r.balance != null && r.balance < 0 ? 'font-bold !text-[#8C3B2E]' : ''}`}>{r.balance == null ? <span className="text-charcoal/40">-</span> : <>{num(r.balance)} <span className="text-charcoal/60">{r.stockUnit}</span></>}</td>
+            <td className="px-4 py-3 text-center"><span className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold ${STATUS_TONE[r.status] || STATUS_TONE.ok}`}>{STATUS_TEXT[r.status] || STATUS_TEXT.ok}</span></td>
+          </tr>
+        ))}</tbody>
+      </table>
     </div>
   );
 }
@@ -74,7 +98,7 @@ const InfoRow = ({ label, value, sub }) => (value === '' || value == null ? null
 ));
 // What was done in a completed stage: every ticked checklist line, every value filled and the notes, each with a green tick.
 // Older jobs may still carry the removed formulation-check fields.
-const FIELD_LABEL = { shortageAccepted: 'Shortage request raised (stock was short)', readyByDate: 'Medicine will be ready by', formulaRef: 'Doctor approval / formula reference', exceptions: 'Patient-specific changes', batchRefs: 'Batch / lot references used', batchNo: 'Preparation batch / job reference', preparerName: 'Prepared by (operator)', unitLog: 'Per-unit fill log reference', kitLocation: 'Kit tray / location' };
+const FIELD_LABEL = { shortageAccepted: 'Shortage request raised (stock was short)', readyByDate: 'Medicine will be ready by', formulaRef: 'Doctor approval / formula reference', exceptions: 'Patient-specific changes', batchNo: 'Preparation batch / job reference', preparerName: 'Prepared by (operator)', unitLog: 'Per-unit fill log reference', kitLocation: 'Kit tray / location' };
 const fieldText = (field, value) => {
   if (value === true) return 'Yes';
   if (field?.type === 'datetime') return dateTime(value) || String(value);
@@ -108,11 +132,32 @@ function sheetChanges(f) {
 }
 const CHANGE_TONE = { added: 'border-emerald-300 bg-emerald-100/70 text-emerald-900', removed: 'border-[#8C3B2E]/30 bg-[#8C3B2E]/10 text-[#8C3B2E]', changed: 'border-amber-300 bg-amber-100/70 text-amber-900' };
 
+// The sheet changes the Admin made after this step was done (user, 2026-12-18): the step stays done and says so.
+function SheetChangesAfter({ job, stage }) {
+  const after = (job.sheetChanges || []).filter((c) => stage.doneAt && new Date(c.at) > new Date(stage.doneAt));
+  if (!after.length) return null;
+  return (
+    <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-950">
+      <p className="text-[11px] font-bold uppercase tracking-wide">Sheet changed by Admin after this step</p>
+      <ul className="mt-1 space-y-1.5">
+        {after.map((c, i) => (
+          <li key={`${c.at}-${i}`} className="text-xs">
+            <p className="font-semibold">{c.byName} · {dateTime(c.at)}{c.stageLabel ? ` · at "${c.stageLabel}"` : ''}</p>
+            {(c.changes || []).length > 0 && <p>{c.changes.join(' · ')}</p>}
+            {(c.stock || []).length > 0 && <p className="text-amber-900/80">Stock: {c.stock.join(' · ')}</p>}
+            {c.note && <p className="text-amber-900/70">{c.note}</p>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function DoneList({ stage, job }) {
   if (stage.snapshot?.oldFlow) return <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900">Done before the fulfilment timeline (old request). Nothing was recorded for this step.</p>;
   const items = [
     ...stage.checks.filter((_, i) => stage.checksDone?.[i] !== false).map((text) => ({ text })),
-    ...Object.entries(stage.values || {}).filter(([, v]) => v !== '' && v != null && v !== false).map(([k, v]) => {
+    ...Object.entries(stage.values || {}).filter(([k, v]) => k !== 'batchRefs' && v !== '' && v != null && v !== false).map(([k, v]) => {
       const field = stage.fields.find((f) => f.key === k);
       const fixed = k === 'readyByDate' && job.request?.readyByDate ? (job.request.readyByFixed ? 'Fixed by post counselling on the PO paper' : `Filled by ${job.request.readyBySetByName || job.request.requestedByName || 'In Transit'}`) : '';
       return { text: `${field?.label || FIELD_LABEL[k] || k}: ${fieldText(field, v)}`, sub: fixed };
@@ -282,6 +327,8 @@ function StageWork({ job, stage, canAct, onDone, onError }) {
   // Sheet medicines without a Stocks item: { [line key]: { code, actual } } (no code = made without Stocks).
   const [unlinkedPick, setUnlinkedPick] = useState({});
   const [chits, setChits] = useState({});
+  // The chit being corrected (its key): the Medicine Department fixes what came wrong from the sheet.
+  const [editingChit, setEditingChit] = useState('');
   const [files, setFiles] = useState({});
   // Step 9: papers added on the page (name per paper_<i>) and earlier papers to drop.
   const [paperRows, setPaperRows] = useState([]);
@@ -290,7 +337,7 @@ function StageWork({ job, stage, canAct, onDone, onError }) {
   // The formulation sheet above is open for editing / has unsaved changes: the stage waits until it is saved.
   const [sheetUnsaved, setSheetUnsaved] = useState(false);
   useEffect(() => {
-    setChecks({}); setNotes(''); setConsumption({}); setUnlinkedPick({}); setChits({}); setFiles({}); setPaperRows([]); setRemovedPapers([]);
+    setChecks({}); setNotes(''); setConsumption({}); setUnlinkedPick({}); setChits({}); setEditingChit(''); setFiles({}); setPaperRows([]); setRemovedPapers([]);
     setFields(stage.key === 'accept' ? { readyByDate: inputDay(job.readyByDate) } : {});
   }, [stage.key, job.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const allChecked = stage.checks.every((_, i) => checks[i]);
@@ -334,14 +381,23 @@ function StageWork({ job, stage, canAct, onDone, onError }) {
     const fixed = f.key === 'readyByDate' && Boolean(job.readyByDate) && !isAdminLike(user);
     return <FieldLabel key={f.key} label={f.label} required={f.required}><input className={poInput} type={f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text'} {...(f.type === 'number' ? { min: 0, step: f.step || 'any', inputMode: 'decimal' } : {})} value={v} onChange={(e) => set(e.target.value)} disabled={!canAct || fixed} />{fixed && <FixedNote />}</FieldLabel>;
   };
-  const endDate = job.readyByDate && job.formulation ? new Date(new Date(job.readyByDate).getTime() + job.formulation.days * 86400000) : null;
   const unticked = stage.checks.filter((_, i) => !checks[i]).length;
   const missingFields = stage.fields.filter((f) => f.required && !String(fields[f.key] ?? '').trim()).map((f) => f.label);
   // A photo uploaded earlier (e.g. before a revert) counts.
   const missingFiles = (stage.files || []).filter((f) => f.required && !(files[f.key] || []).length && !(f.key === 'photoA' && (job.photos?.overview || []).length)).map((f) => f.label);
+  const canFixChits = stage.key === 'fill' && canAct && roleAllowed([ROLES.ADMIN, ROLES.MEDICINE_DEPARTMENT], user);
+  // A corrected chit is ticked again: its tick on this page is taken off.
+  const chitSaved = (next, message) => {
+    const text = (c) => [c.when, c.dose, c.note || ''].join('|');
+    const before = new Map((job.chits || []).map((c) => [c.key, text(c)]));
+    setChits((old) => Object.fromEntries(Object.entries(old).filter(([key]) => { const now = (next.chits || []).find((c) => c.key === key); return now && text(now) === before.get(key); })));
+    setEditingChit('');
+    onDone(next, message);
+  };
   const chitsLeft = stage.key === 'fill' ? (job.chits || []).filter((c) => !c.confirmed && !chits[c.key]).length : 0;
   const notDone = [
     sheetUnsaved && 'पहले ऊपर की Formulation sheet save करें (Save) या Cancel करें। उसके बाद ही यह stage पूरा होकर अगले stage पर जाएगा।',
+    Boolean(editingChit) && 'A chit is open for correction: save it or cancel first.',
     scopePending && 'ऊपर के Treatment & support components approve करें (जैसे हैं, या ticks बदलकर), तब formulation भेजी जाएगी।',
     unticked > 0 && `Checklist: ${unticked} point${unticked > 1 ? 's' : ''} पर tick बाकी है (${stage.checks.length - unticked} of ${stage.checks.length} ticked)।`,
     missingFields.length > 0 && `भरें: ${missingFields.join(', ')}`,
@@ -383,7 +439,7 @@ function StageWork({ job, stage, canAct, onDone, onError }) {
         </p>
       )}
       {stage.key === 'stock' && <>
-        <StockTable rows={job.stockTable} endDate={endDate} />
+        <StockTable rows={job.stockTable} />
         {(job.unlinked || []).length > 0 && <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900"><b>Not linked to Stocks:</b> {job.unlinked.map((u) => `${u.name} (${num(u.qty)} ${u.unit})`).join(', ')}. At preparation pick the Stocks item each one is drawn from, or record it as made without Stocks.</p>}
         {job.stockTable.some((r) => r.status === 'short') && <label className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-amber-700" checked={Boolean(fields.shortageAccepted)} onChange={(e) => setFields((o) => ({ ...o, shortageAccepted: e.target.checked }))} disabled={!canAct} />Shortage request raised for the short items; continue (preparation will still need the stock).</label>}
       </>}
@@ -391,7 +447,7 @@ function StageWork({ job, stage, canAct, onDone, onError }) {
       {stage.key === 'prepare' && job.consumption.filter((c) => !c.key).length > 0 && (
         <div className="overflow-x-auto rounded-lg border border-cardline">
           <table className="w-full text-sm"><thead className="bg-offwhite-200 text-[11px] uppercase tracking-wide text-charcoal/55"><tr><th className="px-3 py-2 text-left">Drawn from stock</th><th className="px-3 py-2 text-right">Per sheet</th><th className="px-3 py-2 text-right">Actual used</th></tr></thead>
-            <tbody>{job.consumption.filter((c) => !c.key).map((c) => { const row = job.stockTable.find((r) => r.code === c.code); const needs = row && !row.convertible; return <tr key={c.code} className="border-t border-cardline"><td className="px-3 py-2"><b className="font-mono">{c.code}</b> <span className="text-xs text-charcoal/55">{c.name}</span>{needs && <div className="text-[11px] font-semibold text-amber-800">Enter the actual {row.stockUnit} ({c.unit} to {row.stockUnit} not set in Stocks)</div>}</td><td className="px-3 py-2 text-right font-mono">{num(c.planned)} {c.unit}{row?.convertible && row.stockUnit !== c.unit ? ` = ${num(row.needInStock)} ${row.stockUnit}` : ''}</td><td className="px-3 py-2 text-right"><input className={`${poInput} ml-auto w-32 text-right`} type="number" step="0.001" min="0" placeholder={row?.convertible ? num(row.needInStock) : ''} value={consumption[c.code] ?? ''} onChange={(e) => setConsumption((o) => ({ ...o, [c.code]: e.target.value }))} disabled={!canAct} /><div className="text-[10px] text-charcoal/45">{row?.stockUnit || c.unit}</div></td></tr>; })}</tbody></table>
+            <tbody>{job.consumption.filter((c) => !c.key).map((c) => { const row = job.stockTable.find((r) => r.code === c.code); const needs = row && !row.convertible; return <tr key={c.code} className="border-t border-cardline"><td className="px-3 py-2"><b className="font-mono">{c.code}</b> <span className="text-xs text-charcoal/55">{c.name}</span>{c.formulaOf && <span className="ml-1.5 rounded bg-sage/15 px-1.5 py-0.5 text-[10px] font-bold text-sage">component of {c.formulaOf}</span>}{needs && <div className="text-[11px] font-semibold text-amber-800">Enter the actual {row.stockUnit} ({c.unit} to {row.stockUnit} not set in Stocks)</div>}</td><td className="px-3 py-2 text-right font-mono">{num(c.planned)} {c.unit}{row?.convertible && row.stockUnit !== c.unit ? ` = ${num(row.needInStock)} ${row.stockUnit}` : ''}</td><td className="px-3 py-2 text-right"><input className={`${poInput} ml-auto w-32 text-right`} type="number" step="0.001" min="0" placeholder={row?.convertible ? num(row.needInStock) : ''} value={consumption[c.code] ?? ''} onChange={(e) => setConsumption((o) => ({ ...o, [c.code]: e.target.value }))} disabled={!canAct} /><div className="text-[10px] text-charcoal/45">{row?.stockUnit || c.unit}</div></td></tr>; })}</tbody></table>
           <p className="px-3 py-2 text-xs text-charcoal/55">Leave a box empty to use the sheet quantity. Completing this stage reduces Stocks by the actual quantities and writes the ledger.</p>
         </div>
       )}
@@ -399,7 +455,10 @@ function StageWork({ job, stage, canAct, onDone, onError }) {
       {stage.key === 'fill' && (
         <div>
           <div className="mb-2 flex items-center justify-between"><p className="text-sm font-semibold text-charcoal">{job.chits.length} chits - tick each one once it is on its pack</p><button type="button" className="inline-flex items-center gap-1 text-xs font-semibold text-sage hover:underline" onClick={() => window.print()}><Printer size={13} />Print chits</button></div>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{job.chits.map((c) => <ChitCard key={c.key} chit={c} patientName={job.patientName} checked={c.confirmed || Boolean(chits[c.key])} disabled={!canAct || c.confirmed} onToggle={() => setChits((o) => ({ ...o, [c.key]: !o[c.key] }))} />)}</div>
+          {canFixChits && <p className="mb-2 rounded-lg border border-sage/30 bg-sage/10 px-3 py-2 text-xs text-charcoal/80 print:hidden">The chits are filled by themselves from the formulation sheet. If something came wrong on one (timing, dose or note), use <b>Correct this chit</b> under it. The sheet is not changed.</p>}
+          <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3">{job.chits.map((c) => (editingChit === c.key
+            ? <ChitEditForm key={c.key} job={job} chit={c} onSaved={chitSaved} onError={report} onClose={() => setEditingChit('')} />
+            : <ChitCard key={c.key} chit={c} patientName={job.patientName} checked={c.confirmed || Boolean(chits[c.key])} disabled={!canAct || c.confirmed} onToggle={() => setChits((o) => ({ ...o, [c.key]: !o[c.key] }))} onEdit={canFixChits && !editingChit ? () => setEditingChit(c.key) : undefined} />))}</div>
         </div>
       )}
       {stage.key === 'pack1' && <DosePaperUpload part="overview" job={job} files={files} setFiles={setFiles} disabled={!canAct} />}
@@ -422,7 +481,7 @@ function StageWork({ job, stage, canAct, onDone, onError }) {
           <ul className="mt-1 list-disc space-y-0.5 pl-6">{notDone.map((reason) => <li key={reason}>{reason}</li>)}</ul>
         </div>
       )}
-      {canAct ? <Button disabled={busy || !allChecked || scopePending || sheetUnsaved} onClick={submit}><Check size={15} />{busy ? 'Saving...' : stage.key === 'release' ? 'Release to In Transit' : stage.key === 'final' ? 'Mark medicine ready' : 'Complete stage'}</Button>
+      {canAct ? <Button disabled={busy || !allChecked || scopePending || sheetUnsaved || Boolean(editingChit)} onClick={submit}><Check size={15} />{busy ? 'Saving...' : stage.key === 'release' ? 'Release to In Transit' : stage.key === 'final' ? 'Mark medicine ready' : 'Complete stage'}</Button>
         : <p className="flex items-center gap-2 text-sm text-charcoal/55"><Lock size={14} />This stage is completed by {stage.roles.map((r) => ROLE_LABELS[r]).join(' / ')}.</p>}
     </div>
   );
@@ -457,7 +516,12 @@ export default function MedicineJobPage() {
   const sheetStartOf = (j) => j?.sheetStart || (j?.formulation?.custom ? 'blank' : 'template');
   useEffect(() => { if (job) setSupply({ ageBand: job.ageBand, supplyKey: supplyKeyOf(job.supplyPlan, job.supplyPart), sheet: sheetStartOf(job) }); }, [job?.id, job?.ageBand, job?.supplyPlan, job?.supplyPart, job?.sheetStart]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!notice) return undefined; const t = setTimeout(() => setNotice(''), 5000); return () => clearTimeout(t); }, [notice]);
+  // The request and the activity log open from one header button, in a panel from the right (request on top, activity
+  // below); the stage (and its formulation sheet) has the full width of the page.
+  const [side, setSide] = useState(false);
   const done = (next, message) => { setJob(next); setNotice(message); setView(null); setHoldOpen(false); setHoldText(''); };
+  // The Admin changes the formulation sheet at any step (user, 2026-12-18): stays on the step being looked at.
+  const sheetSaved = (next, message) => { setJob(next); setNotice(message); setError(''); };
   const act = async (path, body) => { setError(''); try { const { data } = await api.post(`/medicine-jobs/${id}/${path}`, body); done(data.job, path === 'hold' ? 'Job put on hold.' : path === 'return' ? 'Sent back to In Transit with your note.' : path === 'ring-transit' ? 'Alarm rung.' : 'Job resumed.'); } catch (err) { setError(err.response?.data?.message || 'Could not save'); } };
   // Admin/Manager revert stages; the Doctor can reopen Prescription & formulation.
   const [revertKey, setRevertKey] = useState('');
@@ -494,6 +558,8 @@ export default function MedicineJobPage() {
   const ringFor = job.status === 'open' && !job.hold && user?.role === ROLES.MEDICINE_DEPARTMENT ? RING_FOR[job.currentKey] : null;
   const waitingForTransit = Boolean(ringFor);
   const lockedStep = (waitingForDoctor && shown?.key === 'formula') || (waitingForTransit && shown?.key === job.currentKey);
+  // The Admin (the Super Admin too; not the Manager) changes the formulation sheet at any step, ready / released too.
+  const canFixSheet = user?.role === ROLES.ADMIN && job.status !== 'cancelled' && Boolean(job.formulation);
   const canChangeSupply = canAct && ['accept', 'formula'].includes(job.currentKey) && job.status === 'open' && roleAllowed(job.stages.find((s) => s.key === 'formula')?.roles || [], user);
 
   return (
@@ -509,6 +575,7 @@ export default function MedicineJobPage() {
           {job.readyByDate && <span className={`rounded-full px-3 py-1.5 text-xs font-bold ${urgTone}`}>{urgLabel} · ready by {day(job.readyByDate)}</span>}
           {job.delay && <DelayChips delay={job.delay} show={['medicine', 'transit', 'dispatch']} />}
           <div className="w-40" title={`${job.progress}% done`}><p className="text-right text-[11px] text-charcoal/60">Stage {Math.min(job.currentStage + 1, job.totalStages)} of {job.totalStages} · <b className="text-charcoal">{job.progress}%</b></p><div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[#EFE3CF]"><div className="h-full rounded-full bg-sage transition-all" style={{ width: `${job.progress}%` }} /></div></div>
+          <Button size="sm" variant="outline" aria-haspopup="dialog" onClick={() => setSide(true)}><FileText size={14} />Request &amp; activity{job.events?.length > 0 && <span className="rounded-full bg-[#E9EFE9] px-1.5 text-[10px] font-bold text-sage">{job.events.length}</span>}</Button>
           {job.purchaseOrderId && <Link to={`/admin/purchase-orders/${job.purchaseOrderId}`}><Button size="sm" variant="outline"><ExternalLink size={14} />PO</Button></Link>}
           {canAct && job.status === 'open' && job.currentStage === 0 && !job.returned && !job.hold && <Button size="sm" variant="outline" onClick={() => { setReturnOpen((v) => !v); setHoldOpen(false); }}><RotateCcw size={14} />Send back to In Transit</Button>}
           {canAct && job.status !== 'released' && !job.hold && <Button size="sm" variant="outline" onClick={() => setHoldOpen((v) => !v)}><PauseCircle size={14} />Hold</Button>}
@@ -532,7 +599,7 @@ export default function MedicineJobPage() {
       {job.hold && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#8C3B2E]/30 bg-[#8C3B2E]/5 p-3 text-sm"><span><b className="text-[#8C3B2E]">On hold:</b> {job.hold.reason} <span className="text-charcoal/50">({job.hold.byName}, {dateTime(job.hold.at)})</span></span>{canAct && <div className="flex gap-2"><input className={`${poInput} w-64`} placeholder="Corrective action taken" value={holdText} onChange={(e) => setHoldText(e.target.value)} /><Button size="sm" disabled={!holdText.trim()} onClick={() => act('resume', { note: holdText })}><PlayCircle size={14} />Resume</Button></div>}</div>}
       {job.formulation?.pending?.length > 0 && <div className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900"><b>Points the doctor still has to confirm:</b> {job.formulation.pending.join(' ')}</div>}
 
-      <div className="grid items-start gap-3.5 lg:grid-cols-[260px_minmax(0,1fr)] 2xl:grid-cols-[270px_minmax(0,1fr)_300px]">
+      <div className="grid items-start gap-3.5 lg:grid-cols-[260px_minmax(0,1fr)] 2xl:grid-cols-[270px_minmax(0,1fr)]">
         <nav className="flex gap-1 overflow-x-auto rounded-[14px] border border-[#E8DFCB] bg-white p-2 lg:sticky lg:top-4 lg:flex-col lg:self-start" aria-label="Stages">
           <button type="button" onClick={() => setView('request')} aria-current={showRequest ? 'step' : undefined} className={`grid shrink-0 grid-cols-[24px_minmax(0,1fr)] items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left text-[12.5px] transition lg:w-full ${showRequest ? 'bg-[#F3F6F2] ring-1 ring-sage/40' : 'hover:bg-[#FBF7ED]'}`}>
             <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#2F8F5B] text-[10px] font-extrabold text-white"><Check size={12} /></span>
@@ -584,6 +651,14 @@ export default function MedicineJobPage() {
           {shown && (
             <Section tone={stageCanAct ? 'action' : undefined} title={`${shown.n} · ${shown.label}`} icon={shown.state === 'done' ? CheckCircle2 : shown.state === 'current' ? ShieldCheck : Clock3} action={<span className="text-xs text-charcoal/50">{shown.hi} · {shown.sop}</span>}>
               <p className="mb-3 text-sm text-charcoal/70">{shown.purpose}</p>
+              {/* The Admin changes the sheet from any later step too; it is the same sheet every step works from. */}
+              {canFixSheet && !['formula', 'review'].includes(shown.key) && job.stages.indexOf(shown) > job.stages.findIndex((st) => st.key === 'formula') && (
+                <details className="mb-3 rounded-lg border border-amber-200 bg-amber-50/50 px-3 py-2">
+                  <summary className="cursor-pointer text-sm font-bold text-charcoal">Formulation sheet · the Admin can change it here</summary>
+                  <p className="mt-1 text-xs text-charcoal/65">{(job.consumption || []).some((c) => c.txId) ? 'Stock is already drawn: saving draws the extra stock or gives back what is no longer needed (ledger: Admin correction).' : 'Stock is not drawn yet: preparation draws from the changed sheet.'} Steps already done stay done and show the change.</p>
+                  <div className="mt-2 overflow-x-auto"><FormulationSheet showSelectedGhrits remarks={doctorRemarksOf(job)} f={job.formulation} patientName={job.patientName} patientCode={job.patientCode} canEdit jobId={job.id} stockOptions={job.stockOptions || []} onSaved={sheetSaved} onError={setError} /></div>
+                </details>
+              )}
               {shown.state === 'done' ? (
                 <div className="space-y-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -593,7 +668,8 @@ export default function MedicineJobPage() {
                       : <button type="button" className="inline-flex items-center gap-1 text-xs font-semibold text-[#8C3B2E] hover:underline" title="Undo this stage and every stage after it" onClick={() => { setRevertKey(shown.key); setRevertReason(''); }}><RotateCcw size={12} />Revert</button>)}
                   </div>
                   <DoneList stage={shown} job={job} />
-                  {['review', 'formula'].includes(shown.key) && <FormulationSheet showSelectedGhrits remarks={doctorRemarksOf(job)} f={job.formulation} patientName={job.patientName} patientCode={job.patientCode} />}
+                  <SheetChangesAfter job={job} stage={shown} />
+                  {['review', 'formula'].includes(shown.key) && <FormulationSheet showSelectedGhrits remarks={doctorRemarksOf(job)} f={job.formulation} patientName={job.patientName} patientCode={job.patientCode} canEdit={canFixSheet} jobId={job.id} stockOptions={job.stockOptions || []} onSaved={sheetSaved} onError={setError} />}
                   {shown.key === 'formula' && <TreatmentScopeCard job={job} done />}
                   {shown.key === 'stock' && (
                     <div className="space-y-1.5">
@@ -602,7 +678,7 @@ export default function MedicineJobPage() {
                     </div>
                   )}
                   {shown.key === 'prepare' && <ul className="font-mono text-xs">{job.consumption.map((c) => <li key={c.key || c.code}>{c.outside ? <>{c.name}: {num(c.actual)} {c.unit} made without Stocks (sheet {num(c.planned)})</> : <>{c.code}{c.key ? ` (${c.name})` : ''}: {num(c.actual)} {c.unit} drawn (sheet {num(c.planned)}{c.sheetUnit && c.sheetUnit !== c.unit ? ` ${c.sheetUnit}` : ''})</>}</li>)}</ul>}
-                  {shown.key === 'fill' && <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{job.chits.map((c) => <ChitCard key={c.key} chit={c} patientName={job.patientName} checked disabled onToggle={() => {}} />)}</div>}
+                  {shown.key === 'fill' && <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3">{job.chits.map((c) => <ChitCard key={c.key} chit={c} patientName={job.patientName} checked disabled onToggle={() => {}} />)}</div>}
                   {shown.key === 'photos' && <DosePapersView job={job} />}
                   {shown.key === 'final' && <VerifySteps job={job} />}
                 </div>
@@ -637,20 +713,25 @@ export default function MedicineJobPage() {
           )}
           </div>
         </main>
-        <aside className="min-w-0 space-y-3.5 lg:col-start-2 2xl:col-start-auto">
-          <Section title="Request" icon={FileText}>
-            <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-2.5 gap-y-1.5 text-[12.5px]">
+      </div>
+      <Drawer slide open={side} onClose={() => setSide(false)} title={`Request & activity · ${job.patientName}`} widthClass="max-w-md">
+        <section aria-label="Request">
+          <h3 className="mb-2 flex items-center gap-2 font-display text-sm font-bold text-charcoal"><FileText size={15} className="text-sage" />Request</h3>
+            <dl className="grid grid-cols-[104px_minmax(0,1fr)] gap-x-2.5 gap-y-2 text-sm">
               <dt className="text-charcoal/60">Category</dt><dd className="min-w-0 break-words font-medium text-charcoal">{job.caseCategory || '-'}</dd>
               {job.medicines && <><dt className="text-charcoal/60">Medicines</dt><dd className="min-w-0 break-words font-medium text-charcoal">{job.medicines}</dd></>}
               <dt className="text-charcoal/60">Notes</dt><dd className="min-w-0 break-words font-medium text-charcoal">{job.requestNotes || '-'}</dd>
               <dt className="text-charcoal/60">Requested</dt><dd className="min-w-0 break-words font-medium text-charcoal">{dateTime(job.requestedAt)} {job.requestedByName && `by ${job.requestedByName}`}</dd>
               <dt className="text-charcoal/60">Ready by</dt><dd className="min-w-0 break-words font-medium text-charcoal">{day(job.readyByDate) || 'not set'}</dd>
             </dl>
-            {job.formulation?.pending?.length > 0 && <p className="mt-2.5 rounded-lg bg-[#FBF0DC] px-2.5 py-1.5 text-[11.5px] text-[#7C5B2E]">{job.formulation.pending.length} point(s) pending with the doctor</p>}
-          </Section>
-          {job.events?.length > 0 && <Section title="Activity" icon={Clock3}><ol className="space-y-2">{job.events.map((e, i) => <li key={i} className="text-[12.5px]"><span className="block text-[11px] text-charcoal/55">{dateTime(e.at)} · {e.byName}</span><b className="font-semibold text-charcoal">{e.action}</b>{e.details ? <span className="text-charcoal/70"> - {e.details}</span> : ''}</li>)}</ol></Section>}
-        </aside>
-      </div>
+            {job.formulation?.pending?.length > 0 && <p className="mt-3 rounded-lg bg-[#FBF0DC] px-2.5 py-1.5 text-xs text-[#7C5B2E]">{job.formulation.pending.length} point(s) pending with the doctor</p>}
+        </section>
+        <section aria-label="Activity" className="mt-5 border-t border-cardline pt-4">
+          <h3 className="mb-2 flex items-center gap-2 font-display text-sm font-bold text-charcoal"><Clock3 size={15} className="text-sage" />Activity{job.events?.length > 0 && <span className="rounded-full bg-[#E9EFE9] px-1.5 text-[10px] font-bold text-sage">{job.events.length}</span>}</h3>
+          {!(job.events?.length > 0) && <p className="text-sm text-charcoal/55">No activity yet.</p>}
+          <ol className="space-y-3">{(job.events || []).map((e, i) => <li key={i} className="border-b border-dashed border-cardline pb-3 text-sm last:border-b-0"><span className="block text-xs text-charcoal/55">{dateTime(e.at)} · {e.byName}</span><b className="font-semibold text-charcoal">{e.action}</b>{e.details ? <span className="break-words text-charcoal/70"> - {e.details}</span> : ''}</li>)}</ol>
+        </section>
+      </Drawer>
       {!canAct && <p className="flex items-center gap-2 text-xs text-charcoal/50"><AlertTriangle size={13} />Read-only view: the Medicine Department and the doctor complete these stages.</p>}
     </div>
   );

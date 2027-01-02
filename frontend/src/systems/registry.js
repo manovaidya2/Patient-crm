@@ -13,11 +13,15 @@ import { Megaphone } from 'lucide-react';
 //          navItems: [{ to: '/admin/marketing', icon: Megaphone, label: 'Marketing Dashboard', end: true }, ...],
 //        },
 // A system without an entry opens its "not built yet" home page.
+import { HR_MODULE } from '../hr/nav.js';
+import { SALES_MODULE } from '../sales/nav.js';
+import { worksInOperation } from '../constants/platform.js';
+
 export const MARKETING_HOME = '/admin/super/system/marketing';
 export const MARKETING_SYSTEM = { key: 'marketing', name: 'Marketing', isActive: true };
 
 export const marketingModuleUrl = ({ embedded = false } = {}) => {
-  const apiUrl = new URL(import.meta.env.VITE_API_URL || 'http://localhost:5019/api', window.location.origin);
+  const apiUrl = new URL(import.meta.env.VITE_API_URL || 'http://localhost:5000/api', window.location.origin);
   const url = new URL(import.meta.env.VITE_MARKETING_URL || '/marketing/', apiUrl.origin);
   if (embedded) url.searchParams.set('embedded', '1');
   else url.searchParams.delete('embedded');
@@ -25,6 +29,8 @@ export const marketingModuleUrl = ({ embedded = false } = {}) => {
 };
 
 export const SYSTEM_MODULES = {
+  hr: HR_MODULE,
+  sales: SALES_MODULE,
   marketing: {
     basePath: MARKETING_HOME,
     home: MARKETING_HOME,
@@ -33,3 +39,7 @@ export const SYSTEM_MODULES = {
 };
 
 export const systemModule = (key) => SYSTEM_MODULES[key] || null;
+
+// Whether Operation's shared tools (enquiry and chat bells, pending counts) run for this login: everyone who works in
+// Operation, and the logins of a system that still uses them (Sales: `usesOperation` on its module).
+export const usesOperation = (user) => worksInOperation(user) || Boolean(systemModule(user?.system)?.usesOperation);

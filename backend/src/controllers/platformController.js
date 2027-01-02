@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
 const BusinessSystem = require('../models/BusinessSystem');
 const { asyncHandler } = require('../middleware/errorHandler');
-const { OPERATION_SYSTEM, RESERVED_SYSTEM_KEYS } = require('../constants/platform');
+const { OPERATION_SYSTEM, RESERVED_SYSTEM_KEYS, BUILT_SYSTEM_KEYS } = require('../constants/platform');
 
 // The Super Admin's business systems: Operation (built in) first, then the ones added in settings, in tab order.
 const fail = (res, status, message) => res.status(status).json({ success: false, message });
@@ -101,6 +101,8 @@ const deleteSystem = asyncHandler(async (req, res) => {
   if (req.params.id === OPERATION_SYSTEM.id) return fail(res, 400, 'Operation is the built-in system and cannot be removed');
   const doc = await findSystem(req.params.id);
   if (!doc) return fail(res, 404, 'System not found');
+  // A system built in code keeps its own logins and records: it is hidden (switched off), never removed.
+  if (BUILT_SYSTEM_KEYS.includes(doc.key)) return fail(res, 400, `${doc.name} has its own pages, logins and records. Hide it instead: that switches it off for its team and keeps everything.`);
   await doc.deleteOne();
   res.json({ success: true, systems: await allSystems() });
 });

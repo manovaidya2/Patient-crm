@@ -47,25 +47,25 @@ const patientSummary = (p) => ({
   city: p.city || '', pcc: p.assignedDoctor?.name || '', createdAt: p.createdAt || null,
 });
 const PATIENT_FIELDS = 'patientName patientCode number alternateNumber guardianName relativeName category age stages.number stages.age currentStage approvalStatus isActive city assignedDoctor createdAt';
-// A PCC / psychologist only finds their own patients (as on the patient pages).
-const ownPatients = (user) => (user.role === ROLES.ASSISTANT_DOCTOR ? { assignedDoctor: user._id } : user.role === ROLES.PSYCHOLOGIST ? { assignedPsychologist: user._id } : {});
 
 // @route GET /api/enquiries/patients?q=   Patients matching a name, patient / appointment ID or phone number.
+// Every patient is found, whoever they are assigned to: a parent's call can reach anyone, and whoever takes it must be
+// able to raise the enquiry (also from Team Chat, which uses this search). A PCC finds other PCCs' patients too.
 const searchPatients = asyncHandler(async (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 80);
   if (q.length < 2) return res.json({ patients: [] });
   const rx = { $regex: q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
   const digits = q.replace(/\D/g, '');
   const or = [{ patientName: rx }, { patientCode: rx }, ...(digits.length >= 4 ? [{ number: { $regex: digits } }, { alternateNumber: { $regex: digits } }] : [])];
-  const rows = await Patient.find({ $or: or, ...ownPatients(req.user) }).select(PATIENT_FIELDS).populate('assignedDoctor', 'name').sort({ updatedAt: -1 }).limit(8).lean();
+  const rows = await Patient.find({ $or: or }).select(PATIENT_FIELDS).populate('assignedDoctor', 'name').sort({ updatedAt: -1 }).limit(8).lean();
   res.json({ patients: rows.map(patientSummary) });
 });
 
-// The linked patient for create / edit: must exist (and be one the user can see).
-async function linkedPatient(id, user) {
+// The linked patient for create / edit: must exist. Any patient can be linked, whoever they are assigned to.
+async function linkedPatient(id) {
   if (!id) return null;
   if (!mongoose.isValidObjectId(id)) fail('Select the patient again');
-  const p = await Patient.findOne({ _id: id, ...ownPatients(user) }).select('patientName patientCode').lean();
+  const p = await Patient.findOne({ _id: id }).select('patientName patientCode').lean();
   if (!p) fail('That patient was not found');
   return p;
 }
@@ -118,7 +118,7 @@ const create = asyncHandler(async (req, res) => {
   const patientReference = String(req.body.patientReference || '').trim();
   if (patientReference.length > 100) fail('Patient reference is too long');
   const assignee = await findAssignee(req.body.assignedTo);
-  const linked = await linkedPatient(req.body.patientId, req.user);
+  const linked = await linkedPatient(req.body.patientId);
   const entry = new Enquiry({ patientName, patientReference: patientReference || linked?.patientCode || '', patient: linked?._id || null, subject, description,
     createdBy: req.user._id, createdByName: req.user.name,
     assignedTo: assignee._id, assignedToName: assignee.name, assignedToRole: assignee.role,
@@ -182,7 +182,7 @@ const edit = asyncHandler(async (req, res) => {
   if (entry.patientReference !== reference) changes.push(`Reference: ${entry.patientReference} -> ${reference}`);
   entry.patientReference = reference;
   if (req.body.patientId !== undefined) {
-    const linked = await linkedPatient(req.body.patientId, req.user);
+    const linked = await linkedPatient(req.body.patientId);
     if (String(entry.patient || '') !== String(linked?._id || '')) changes.push(`Linked patient: ${linked ? `${linked.patientName} (${linked.patientCode})` : 'removed'}`);
     entry.patient = linked?._id || null;
   }

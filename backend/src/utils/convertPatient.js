@@ -58,7 +58,7 @@ const paymentFromPaper = (values, { cardCharge = 0, user }) => {
   const cash = values.mode === 'Cash';
   const split = values.mode === 'Split' && Array.isArray(values.splits) && values.splits.length ? values.splits : null;
   const notes = [
-    `Mode: ${values.mode || 'Not set'}`, values.mode === 'Card (+3%)' ? `3% card charge Rs ${cardCharge || 0}` : '',
+    `Mode: ${values.mode || 'Not set'}`, Number(cardCharge) > 0 ? `Card charge Rs ${cardCharge}` : '',
     values.poNo ? `PO ${values.poNo}` : '', values.paymentTime ? `Time ${values.paymentTime}` : '',
     values.paymentVerifiedBy ? `Verified by ${values.paymentVerifiedBy}` : '', text(values.paymentNotes, 500),
   ].filter(Boolean).join(' | ');
@@ -70,6 +70,8 @@ const paymentFromPaper = (values, { cardCharge = 0, user }) => {
     payToBank: !cash && values.payToBank ? values.payToBank : null, payToBankName: cash ? '' : text(values.payToBankName),
     utr: cash ? '' : text(values.utrReference, 1000), transactionId: cash ? '' : text(values.transactionId, 1000), receivedBy: cash ? text(values.cashReceiver || values.cashHandedTo) : split ? [...new Set(split.map((s) => s.receivedBy).filter(Boolean))].join(', ') : '',
     splits: split || [],
+    // The card charge stays apart from the amount (utils/cardCharge): the balance goes down by `amount` only.
+    paidByCard: values.mode === 'Card (+3%)', cardCharge: cash ? 0 : Number(cardCharge) || 0,
     utrEntries: cash ? [] : (Array.isArray(values.utrEntries) ? values.utrEntries : []),
     screenshotUrl: screenshots[0]?.url || null, screenshotFiles: screenshots,
     notes, recordedByName: user.name, recordedBy: user._id || null, approvalStatus: 'pending',

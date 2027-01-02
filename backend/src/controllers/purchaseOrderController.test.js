@@ -251,6 +251,7 @@ test('the admin deletes a PO with its medicine request and payments; a full copy
   const MedicineJob = require('../models/MedicineJob');
   const DeletedRecord = require('../models/DeletedRecord');
   mock.method(MedicineJob, 'findOne', async () => null);
+  mock.method(MedicineJob, 'find', async () => []);
   mock.method(PurchaseOrder, 'find', () => ({ sort: () => ({ select: () => ({ lean: async () => [] }) }) }));
   const archived = [];
   mock.method(DeletedRecord, 'create', async (doc) => { archived.push(doc); return doc; });
@@ -277,6 +278,7 @@ test('a PO can be made with no first payment: no payment mode needed then; with 
 });
 
 test('the admin also deletes a PO In Transit has not checked yet (nothing done to undo)', async () => {
+  mock.method(require('../models/MedicineJob'), 'find', async () => []);
   const patient = makePatient({ approvalStatus: 'approved' });
   memoryPos();
   const admin = { _id: new mongoose.Types.ObjectId(), name: 'Admin', role: 'admin' };
@@ -289,6 +291,26 @@ test('the admin also deletes a PO In Transit has not checked yet (nothing done t
   assert.equal(res.deleted.payments, 1);
   assert.equal(await PurchaseOrder.findById(created.id), null, 'the PO is gone');
   assert.equal(patient.stages[0].payments.length, 0, 'with the payment it brought');
+});
+
+test('deleting a PO removes its fulfilment jobs even after its request pointer was cleared', async () => {
+  const patient = makePatient({ approvalStatus: 'approved' });
+  memoryPos();
+  const admin = { _id: new mongoose.Types.ObjectId(), name: 'Admin', role: 'admin' };
+  const created = (await call(controller.createPurchaseOrder, { body: paperBody(patient) })).purchaseOrder;
+  const MedicineJob = require('../models/MedicineJob');
+  const DeletedRecord = require('../models/DeletedRecord');
+  const jobs = ['old-request', 'new-request'].map(requestId => ({ _id: new mongoose.Types.ObjectId(), requestId, consumption: [], toObject() { return { _id: this._id, requestId }; } }));
+  mock.method(MedicineJob, 'find', async filter => { assert.equal(String(filter.$or[0].purchaseOrder), created.id); return jobs; });
+  const removed = [];
+  mock.method(MedicineJob, 'deleteOne', async ({ _id }) => removed.push(String(_id)));
+  mock.method(PurchaseOrder, 'find', () => ({ sort: () => ({ select: () => ({ lean: async () => [] }) }) }));
+  let archive;
+  mock.method(DeletedRecord, 'create', async data => { archive = data; });
+  await call(controller.deletePurchaseOrder, { params: { id: created.id }, body: { reason: 'Duplicate PO' }, user: admin });
+  assert.deepEqual(removed, jobs.map(j => String(j._id)));
+  assert.equal(archive.data.medicineJobs.length, 2);
+  assert.equal(await PurchaseOrder.findById(created.id), null);
 });
 
 test('In Transit can make the PO phase the current phase', async () => {
@@ -306,7 +328,7 @@ test('the pipeline follows the medicine request and courier records', () => {
   const stage = patient.stages[0];
   stage.medicineRequests = [{ requestId: 'r1', status: 'sent_to_courier', requestedAt: new Date(), inProcessAt: new Date(), madeAt: new Date(), sentToCourierAt: new Date(), courier: { status: 'delivered', deliveryMode: 'courier', dispatchedAt: new Date(), deliveredAt: new Date() } }];
   const view = buildPoView({ _id: new mongoose.Types.ObjectId(), poNumber: 'PO-1234', phase: 1, status: 'verified', medicineRequestId: 'r1', paymentIds: [], createdAt: new Date() }, patient);
-  assert.deepEqual(view.steps.filter((s) => s.state === 'done').map((s) => s.key), ['created', 'details', 'payment', 'requested', 'accepted', 'ready', 'released', 'calls', 'scheduled', 'fullpay', 'handover', 'received']);
+  assert.deepEqual(view.steps.filter((s) => s.state === 'done').map((s) => s.key), ['created', 'details', 'payment', 'requested', 'accepted', 'ready', 'released', 'calls', 'scheduled', 'fullpay', 'release_request', 'handover', 'received']);
   assert.equal(view.stageKey, 'treatment');
   assert.equal(view.suggestedAgeBand, '4-12');
 });
@@ -321,24 +343,34 @@ test('after the medicine is accepted the timeline runs in two tracks, each with 
   let view = buildPoView(po, patient);
   const now = () => view.steps.filter((s) => s.state === 'current').map((s) => s.key);
   assert.deepEqual(now(), ['ready', 'calls'], 'Medicine Dept prepares while In Transit calls the patient');
-  assert.deepEqual(view.steps.filter((s) => s.branch).map((s) => `${s.branch}:${s.key}`), ['medicine:ready', 'medicine:released', 'transit:calls', 'transit:scheduled', 'transit:fullpay', 'transit:handover', 'transit:pcc', 'transit:received', 'transit:explained', 'transit:started']);
+  assert.deepEqual(view.steps.filter((s) => s.branch).map((s) => `${s.branch}:${s.key}`), ['medicine:ready', 'medicine:released', 'transit:calls', 'transit:scheduled', 'transit:fullpay', 'transit:release_request', 'transit:handover', 'transit:pcc', 'transit:received', 'transit:explained', 'transit:started']);
   assert.ok(view.actionBy.includes('medicine_department') && view.actionBy.includes('in_transit'), 'both teams have work');
   assert.equal(view.openSteps.find((s) => s.actionBy.includes('in_transit')).key, 'calls');
   // A connected call marked done moves In Transit to "Delivery scheduled".
   stage.transit = { calls: [{ at: new Date(), outcome: 'connected', notes: 'ok' }], callsDoneAt: new Date() };
   view = buildPoView(po, patient);
   assert.deepEqual(now(), ['ready', 'scheduled']);
-  // In Transit's handover waits for the release; nobody is asked to act on it yet.
+  // After "Verify payment" In Transit requests the medicine release; it waits for the medicine to be ready (the doctor's
+  // final verification), so nobody is asked to act on it yet. The handover waits for the release.
   stage.transit = { callsDoneAt: new Date(), fulfilmentMode: 'courier', dispatchScheduledAt: new Date(), assignedAt: new Date(), poPaperSignedAt: new Date() };
   stage.medicineExplainDate = new Date();
   stage.payments = [{ amount: 10000, approvalStatus: 'approved' }];
   view = buildPoView(po, patient);
-  assert.deepEqual(now(), ['ready', 'handover']);
+  assert.deepEqual(now(), ['ready', 'release_request']);
   assert.match(view.steps.find((s) => s.key === 'handover').waitText, /release/);
   assert.ok(!view.actionBy.includes('in_transit'));
   // Parcel packed: the final verification check (fulfilment step 11) is for the final-check PCC.
   view = buildPoView(po, patient, { job: { status: 'open', currentStage: MEDICINE_STAGE_INDEX.final } });
-  assert.deepEqual(now(), ['ready', 'handover']);
+  assert.deepEqual(now(), ['ready', 'release_request']);
+  assert.match(view.steps.find((s) => s.key === 'release_request').waitText, /final verification/);
+  // Final verification done (job ready): now it is In Transit's work to request the release.
+  view = buildPoView(po, patient, { job: { status: 'ready', currentStage: MEDICINE_STAGE_INDEX.final, stages: [{ key: 'final', doneAt: new Date() }] } });
+  assert.deepEqual(view.openSteps.find((s) => s.key === 'release_request').actionBy, ['admin', 'in_transit']);
+  // Requested: the step is done and the handover waits for the Medicine Department.
+  view = buildPoView(po, patient, { job: { status: 'ready', stages: [{ key: 'final', doneAt: new Date() }], releaseRequest: { requestedAt: new Date(), requestedByName: 'Transit' } } });
+  assert.equal(view.steps.find((s) => s.key === 'release_request').state, 'done');
+  assert.match(view.steps.find((s) => s.key === 'handover').waitText, /Release requested/);
+  view = buildPoView(po, patient, { job: { status: 'open', currentStage: MEDICINE_STAGE_INDEX.final } });
   assert.ok(view.actionBy.includes('assistant_doctor') && !view.actionBy.includes('medicine_department'));
   // Before the medicine is accepted there is one "now" step.
   stage.medicineRequests[0].status = 'requested';
@@ -533,4 +565,182 @@ test('Known person (patient tag): the Admin approves an exception too; a Known p
   const { canEditTag } = require('../constants/patientTags');
   assert.deepEqual(['admin', 'doctor', 'manager', 'post_counselor'].map((role) => canEditTag('known', role)), [true, true, false, false], 'only the Doctor / Admin tag a Known person');
   assert.equal(canEditTag('actor', 'post_counselor'), true);
+});
+
+// ---- The Admin edits the whole PO form (the card's "Edit"): utils/poFullEdit.js ----
+const editForm = async (id, user = admin) => (await call(controller.getAdminEditForm, { params: { id }, user })).form;
+const editPo = (id, form, { purchase = {}, ...rest } = {}, user = admin) => call(controller.adminEditPurchaseOrder, { params: { id }, user, body: { reason: 'Corrected by the Admin', amount: String(form.amount), phase: String(form.phase), purchase: { ...form.values, ...purchase }, ...rest } });
+const shot2 = { url: '/uploads/payments/3-4.png', fileName: 'signed.png' };
+
+test('the Admin edits the whole PO form of a PO waiting for verification, with the payment entered on it', async () => {
+  const patient = makePatient();
+  const docs = memoryPos();
+  const created = (await call(controller.createPurchaseOrder, { user: counselor, body: paperBody(patient, { supplyKey: '1+5:first', mode: 'Online', amountReceivedNow: '5000', utrReference: 'UTR-77', screenshots: [shot], paperImages: [shot], medicineReadyDate: '2026-11-02', guardianName: 'Parent' }) })).purchaseOrder;
+  const stage = patient.stages.find((s) => s.number === 1);
+  const paymentId = String(stage.payments[0]._id);
+
+  await assert.rejects(editForm(created.id, counselor), /Only the Admin/);
+  const form = await editForm(created.id);
+  assert.deepEqual([form.poNumber, form.amount, form.phase, form.values.supplyOrder, form.values.patientAge, form.values.amountReceivedNow, form.values.medicineReadyDate], [created.poNumber, 42000, 1, '1+5: First 1 month', '7', 5000, '2026-11-02']);
+  assert.deepEqual(form.locks, { payment: '', plan: '', phase: '', exception: '' }, 'nothing is closed on a new PO');
+  assert.deepEqual(form.lockedKeys, []);
+  assert.deepEqual([form.packageName, form.notes], [null, null], 'the treatment name and the notes follow the paper');
+
+  // Sent back as it is: nothing to save. A reason is always needed; only the Admin saves.
+  await assert.rejects(editPo(created.id, form), /Nothing was changed/);
+  await assert.rejects(editPo(created.id, form, { reason: ' ', purchase: { guardianName: 'Father' } }), /Write why/);
+  await assert.rejects(editPo(created.id, form, { purchase: { guardianName: 'Father' } }, counselor), /Only the Admin/);
+  // The payment is checked as on a new PO.
+  await assert.rejects(editPo(created.id, form, { purchase: { utrReference: '' } }), /UTR/);
+  await assert.rejects(editPo(created.id, form, { purchase: { amountReceivedNow: '' } }), /cannot be emptied here/);
+  await assert.rejects(editPo(created.id, form, { purchase: { supplyOrder: '' } }), /Select the medicine supply/);
+  assert.equal(stage.payments[0].amount, 5000, 'a refused save changes nothing');
+
+  const saved = (await editPo(created.id, form, { amount: '40,000', purchase: {
+    amountReceivedNow: '6000', utrReference: 'UTR-88', supplyOrder: 'Full 6 months', patientAge: '14', medicineReadyDate: '2026-11-10',
+    guardianName: 'Father', consentTaken: true, orderedTreatment: 'Autism / Phase 1 (6 months)', paymentNotes: 'Rest next month', paperImages: [shot, shot2],
+  } })).purchaseOrder;
+  const po = docs[0];
+  assert.deepEqual([saved.amount, saved.supplyPlan, saved.supplyPart, saved.ageBand, saved.packageName, saved.notes], [40000, '6M', 'full', '12-70', 'Autism / Phase 1 (6 months)', 'Rest next month']);
+  assert.equal(new Date(saved.medicineReadyDate).toISOString(), new Date('2026-11-10T00:00:00.000+05:30').toISOString());
+  assert.deepEqual(saved.paperImages.map((f) => f.url), [shot.url, shot2.url]);
+  assert.deepEqual([saved.status, saved.detailsVerified], ['pending', false], 'no step is done or undone by the edit');
+  // The payment entered with the PO is the same payment, corrected and still waiting for verification.
+  const payment = stage.payments[0];
+  assert.equal(stage.payments.length, 1);
+  assert.deepEqual([String(payment._id), payment.amount, payment.utr, payment.approvalStatus, payment.recordedByName, payment.editedByName], [paymentId, 6000, 'UTR-88', 'pending', counselor.name, admin.name]);
+  assert.equal(saved.poPayment.pendingCount, 1);
+  // The saved paper, the phase's copy of it and the phase itself follow.
+  assert.deepEqual([po.paperValues.guardianName, po.paperValues.consentTaken, po.paperValues.amountReceivedNow, po.paperValues.supplyOrder, po.paperValues.ageGroup, po.paperValues.totals.outstandingBalance], ['Father', true, 6000, 'Full 6 months', 'Above 12 - 70 years', 34000]);
+  assert.deepEqual([stage.poPaper.values.guardianName, stage.poPaper.values.utrReference, stage.totalAmount, stage.packageName, stage.age], ['Father', 'UTR-88', 40000, 'Autism / Phase 1 (6 months)', '14']);
+  assert.equal(stage.transit.expectedReadyDate.toISOString(), new Date('2026-11-10T00:00:00.000+05:30').toISOString());
+  // Kept with who, when and why.
+  assert.equal(saved.adminEdits.length, 1);
+  assert.equal(saved.adminEdits[0].reason, 'Corrected by the Admin');
+  const lines = Object.fromEntries(saved.adminEdits[0].changes.map((c) => [c.label, `${c.from} -> ${c.to}`]));
+  assert.equal(lines['PO value'], 'Rs 42,000 -> Rs 40,000');
+  assert.equal(lines['Amount received now (Rs)'], 'Rs 5,000 -> Rs 6,000');
+  assert.equal(lines['Medicine supply on this PO'], '1+5: First 1 month -> Full 6 months');
+  assert.equal(lines['Patient / guardian name'], 'Parent -> Father');
+  assert.equal(lines['Consent and signature taken'], 'No -> Yes');
+  assert.equal(lines['PO paper (image)'], '1 file (proof.png) -> 2 files (proof.png, signed.png)');
+  assert.ok(saved.events.some((e) => e.action === 'PO changed by the Admin' && /payment entered with the PO/.test(e.details)));
+  assert.ok(patient.activityLog.some((e) => /changed by the Admin/.test(e.action)));
+  // Opened again: the form shows what was saved, and saving it as it is changes nothing.
+  const again = await editForm(created.id);
+  assert.deepEqual([again.amount, again.values.guardianName, again.values.amountReceivedNow, again.values.supplyOrder], [40000, 'Father', 6000, 'Full 6 months']);
+  await assert.rejects(editPo(created.id, again), /Nothing was changed/);
+});
+
+test('a verified payment stays as it is whatever is sent; the rest of the PO form is still changed', async () => {
+  const patient = makePatient();
+  const docs = memoryPos();
+  const created = (await call(controller.createPurchaseOrder, { body: paperBody(patient, { amountReceivedNow: '10000', cashReceiver: 'Prachi' }) })).purchaseOrder;
+  await verifyBoth(created.id);
+  const stage = patient.stages.find((s) => s.number === 1);
+  const form = await editForm(created.id);
+  assert.match(form.locks.payment, /is verified/);
+  assert.ok(['mode', 'amountReceivedNow', 'cashReceiver', 'paymentDate'].every((key) => form.lockedKeys.includes(key)));
+  assert.match(form.locks.exception, /while the PO waits for verification/);
+  // Only the closed boxes were touched: nothing to save.
+  await assert.rejects(editPo(created.id, form, { purchase: { mode: 'Online', amountReceivedNow: '1', utrReference: 'X' } }), /Nothing was changed/);
+  // The PO value can come below what is paid (a refund is made on the payment itself).
+  const saved = (await editPo(created.id, form, { amount: '8000', exceptionPayment: true, purchase: { amountReceivedNow: '1', relationship: 'Father', part1Amount: '8000' } })).purchaseOrder;
+  assert.deepEqual([saved.amount, saved.status, saved.exceptionPayment], [8000, 'verified', null]);
+  assert.deepEqual([stage.payments[0].amount, stage.payments[0].approvalStatus, stage.payments[0].editedByName || ''], [10000, 'approved', '']);
+  assert.deepEqual([docs[0].paperValues.amountReceivedNow, docs[0].paperValues.relationship, docs[0].paperValues.part1Amount, docs[0].paperValues.part1Due], [10000, 'Father', 8000, 0]);
+  assert.deepEqual(saved.adminEdits[0].changes.map((c) => c.label), ['PO value', 'Part 1 (Rs)', 'Relationship']);
+});
+
+test('once the Medicine Department accepts, the supply and the age stay; the ready date still moves; the phase is fixed', async () => {
+  const MedicineJob = require('../models/MedicineJob');
+  const oldFindOne = MedicineJob.findOne;
+  MedicineJob.findOne = () => { const q = Promise.resolve(null); q.lean = async () => null; return q; };
+  try {
+    const patient = makePatient({ approvalStatus: 'approved' });
+    memoryPos();
+    const created = (await call(controller.createPurchaseOrder, { body: paperBody(patient, { supplyKey: '1+5:first', medicineReadyDate: '2026-11-05' }), user: counselor })).purchaseOrder;
+    await verifyBoth(created.id);
+    await call(controller.requestMedicine, { params: { id: created.id }, body: { medicines: 'As per master' }, files: [file] });
+    const stage = patient.stages.find((s) => s.number === 1);
+    const request = stage.medicineRequests[0];
+    // Still waiting for the Medicine Department: the supply and the age change, and the waiting request follows.
+    let form = await editForm(created.id);
+    assert.equal(form.locks.plan, '');
+    assert.match(form.locks.phase, /Medicine is already requested/);
+    await assert.rejects(editPo(created.id, form, { phase: '2' }), /Medicine is already requested/);
+    const early = (await editPo(created.id, form, { purchase: { supplyOrder: 'Full 6 months', patientAge: '20' } })).purchaseOrder;
+    assert.deepEqual([early.supplyPlan, early.ageBand, request.supplyPlan, request.ageBand], ['6M', '12-70', '6M', '12-70']);
+    // Accepted: its sheet is made from them, so they stay; the ready date is still corrected, on the request too.
+    request.status = 'in_process';
+    form = await editForm(created.id);
+    assert.match(form.locks.plan, /has accepted the medicine request/);
+    assert.deepEqual(form.lockedKeys.filter((key) => ['supplyOrder', 'patientAge', 'medicineReadyDate'].includes(key)), ['supplyOrder', 'patientAge']);
+    const late = (await editPo(created.id, form, { purchase: { supplyOrder: '2+4: First 2 months', patientAge: '5', medicineReadyDate: '2026-11-20' } })).purchaseOrder;
+    assert.deepEqual([late.supplyPlan, late.ageBand, request.supplyPlan, request.ageBand], ['6M', '12-70', '6M', '12-70']);
+    const day = new Date('2026-11-20T00:00:00.000+05:30').toISOString();
+    assert.deepEqual([new Date(late.medicineReadyDate).toISOString(), request.readyByDate.toISOString(), stage.transit.expectedReadyDate.toISOString()], [day, day, day]);
+    assert.deepEqual(late.adminEdits[0].changes.map((c) => c.label), ['Medicine ready expected date']);
+    await assert.rejects(editPo(created.id, form, { purchase: { medicineReadyDate: '' } }), /Enter the medicine ready expected date/);
+  } finally { MedicineJob.findOne = oldFindOne; }
+});
+
+test('a PO with no medicine request moves to another phase with its payment; the old phase gives back what it took', async () => {
+  const patient = makePatient();
+  const docs = memoryPos();
+  const created = (await call(controller.createPurchaseOrder, { body: paperBody(patient, { amountReceivedNow: '5000', cashReceiver: 'Prachi' }) })).purchaseOrder;
+  const one = patient.stages.find((s) => s.number === 1);
+  const paymentId = String(one.payments[0]._id);
+  const form = await editForm(created.id);
+  await assert.rejects(editPo(created.id, form, { phase: '9' }), /Select the phase/);
+  const moved = (await editPo(created.id, form, { phase: '2', purchase: { orderedTreatment: 'Autism / Phase 2' } })).purchaseOrder;
+  const two = patient.stages.find((s) => s.number === 2);
+  assert.deepEqual([moved.phase, docs[0].phase, moved.packageName], [2, 2, 'Autism / Phase 2']);
+  assert.deepEqual([one.payments.length, one.purchaseOrder, one.totalAmount, one.packageName, one.poPaper], [0, '', 0, '', null]);
+  assert.deepEqual([two.payments.length, String(two.payments[0]._id), two.payments[0].amount, two.payments[0].approvalStatus], [1, paymentId, 5000, 'pending']);
+  assert.deepEqual([two.purchaseOrder, two.totalAmount, two.packageName, two.poPaper.values.poNo, two.age], [created.poNumber, 42000, 'Autism / Phase 2', created.poNumber, '7']);
+  assert.ok(two.transit.enteredAt);
+  assert.deepEqual([moved.poPayment.pendingCount, moved.poPayment.totalAmount], [1, 42000], 'the payment still counts on the PO');
+  assert.deepEqual(moved.adminEdits[0].changes.slice(0, 1), [{ field: 'phase', label: 'Phase', from: 'Phase 1', to: 'Phase 2' }]);
+  assert.ok(moved.events.some((e) => /1 payment \(Rs 5,000\) moved to Phase 2/.test(e.details)));
+  // It is verified in its new phase as usual.
+  await verifyBoth(created.id);
+  assert.equal(two.payments[0].approvalStatus, 'approved');
+});
+
+test('the Admin turns the exception payment on and off while the PO waits; a PO with no payment keeps its payment boxes closed', async () => {
+  const patient = makePatient();
+  const docs = memoryPos();
+  const created = (await call(controller.createPurchaseOrder, { body: paperBody(patient, { mode: '', amountReceivedNow: '' }) })).purchaseOrder;
+  let form = await editForm(created.id);
+  assert.match(form.locks.payment, /No payment was entered with this PO/);
+  await assert.rejects(editPo(created.id, form, { purchase: { mode: 'Cash', amountReceivedNow: '5000', cashReceiver: 'Prachi' } }), /Nothing was changed/);
+  assert.equal(patient.stages.find((s) => s.number === 1).payments.length, 0, 'a payment is added with "Add payment", never by the edit');
+
+  const on = (await editPo(created.id, form, { exceptionPayment: true, exceptionPaymentReason: 'Pays after delivery' })).purchaseOrder;
+  assert.deepEqual([on.exceptionPayment.pending, on.exceptionPayment.reason, on.exceptionPayment.requestedByName], [true, 'Pays after delivery', admin.name]);
+  assert.equal(on.steps.find((s) => s.key === 'exception').state, 'current');
+  form = await editForm(created.id);
+  assert.deepEqual(form.exceptionPayment, { required: true, reason: 'Pays after delivery' });
+  const reworded = (await editPo(created.id, form, { exceptionPayment: true, exceptionPaymentReason: 'Pays on delivery' })).purchaseOrder;
+  assert.equal(reworded.exceptionPayment.reason, 'Pays on delivery');
+  const off = (await editPo(created.id, form, { exceptionPayment: false })).purchaseOrder;
+  assert.equal(off.exceptionPayment, null);
+  assert.ok(!off.steps.some((s) => s.key === 'exception'));
+  assert.equal(docs[0].adminEdits.length, 3);
+});
+
+test('an old PO without a saved paper: its value is changed without making a paper; a filled box starts one', async () => {
+  const patient = makePatient();
+  const docs = memoryPos();
+  const old = await PurchaseOrder.create({ poNumber: 'OLD-7', patient: patient._id, patientName: 'Aarav', phase: 1, amount: 30000, packageName: 'Six months', notes: 'typed', status: 'verified', source: 'legacy' });
+  const id = String(old._id);
+  const form = await editForm(id);
+  assert.deepEqual([form.packageName, form.notes, form.values.orderedTreatment], ['Six months', 'typed', ''], 'with no paper they have their own boxes');
+  assert.match(form.locks.phase, /older PO/);
+  await editPo(id, form, { amount: '28000', packageName: 'Five months', notes: 'typed' });
+  assert.deepEqual([docs[0].amount, docs[0].packageName, docs[0].paperValues], [28000, 'Five months', null]);
+  const next = await editForm(id);
+  await editPo(id, next, { purchase: { guardianName: 'Father', relationship: 'Father' } });
+  assert.deepEqual([docs[0].paperValues.guardianName, docs[0].paperValues.relationship, docs[0].paperValues.poNo, docs[0].packageName], ['Father', 'Father', 'OLD-7', 'Five months']);
 });

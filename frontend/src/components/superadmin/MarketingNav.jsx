@@ -23,13 +23,11 @@ import {
   TrendingUp,
   Users,
   LayoutDashboard,
-  LogOut,
   Settings2,
   Layers,
   Search,
 } from 'lucide-react';
 import { MARKETING_HOME } from '../../systems/registry.js';
-import { sendMarketingCommand } from '../../systems/marketingBridge.js';
 
 const pageIcons = {
   owner: LayoutDashboard,
@@ -185,19 +183,6 @@ export default function MarketingNav({ marketing, collapsed, onNavigate }) {
           </div>
         );
       })}
-      <button
-        type="button"
-        onClick={() => sendMarketingCommand('logout')}
-        aria-label="Marketing sign out"
-        title={collapsed ? 'Marketing sign out' : undefined}
-        className={
-          'mt-4 flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[12.5px] text-teal-100/70 hover:bg-teal-800 hover:text-offwhite-100 ' +
-          (collapsed ? 'justify-center' : '')
-        }
-      >
-        <LogOut size={16} />
-        {!collapsed && 'Marketing sign out'}
-      </button>
     </>
   );
 }

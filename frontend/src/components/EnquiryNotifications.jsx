@@ -66,7 +66,8 @@ export default function EnquiryNotifications() {
     window.addEventListener('pointerdown', unlock);
     window.addEventListener('keydown', unlock);
     window.addEventListener('enquiries:read', refresh);
-    refresh(); const interval = setInterval(refresh, 30000);
+    // New enquiries and chat messages come live (the socket events above); the timer is only a safety net.
+    refresh(); const interval = setInterval(refresh, 2 * 60000);
     return () => { stopped = true; socket.off('connect', refresh); socket.off('enquiry:changed', onEnquiry); socket.off('team-chat:changed', refresh); clearInterval(interval); window.removeEventListener('pointerdown', unlock); window.removeEventListener('keydown', unlock); window.removeEventListener('enquiries:read', refresh); window.removeEventListener('team-chat:read', refresh); audio.current?.close().catch(() => {}); audio.current = null; };
   }, [user?.id, user?._id]);
   if (!user) return null;

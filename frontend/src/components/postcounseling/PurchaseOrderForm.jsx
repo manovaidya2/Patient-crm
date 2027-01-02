@@ -4,6 +4,7 @@ import api from '../../api/axios.js';
 import { workOutDues } from '../../utils/paymentParts.js';
 import UtrRows, { isMultiUtr, utrTotal } from '../payments/UtrRows.jsx';
 import SplitRows, { splitRowsFrom, splitTotal } from '../payments/SplitRows.jsx';
+import CardChargeField, { cardAmountOf } from '../payments/CardChargeField.jsx';
 import { CUSTOM_PICK_LABEL, ageBandFor, ageBandLabel, isCustomSupplyLabel } from '../../constants/supplyPlans.js';
 
 const inputClass = 'w-full rounded-lg border border-cardline bg-offwhite-200 px-3 py-2 text-sm text-charcoal placeholder:text-charcoal/35 focus:border-sage focus:outline-none focus:ring-2 focus:ring-sage/20 disabled:opacity-60';
@@ -23,10 +24,12 @@ const Auto = ({ label, value }) => (
 // The purchase order / payment paper (sections F, G, H). Used after post-counselling and when converting from Package Not Bought.
 // It only shows and edits `values`; saving and converting belong to the screen that uses it.
 // `planFromRecord`: the approved plan and its parts come from the post-counselling record (shown, not typed here).
+// `lockedKeys`: boxes that stay as they are while the rest is edited (the Admin's "Edit PO").
 const RECORD_PLAN_KEYS = ['plan', 'part1Amount', 'part2Amount', 'part3Amount'];
-const PurchaseOrderForm = ({ defs, values, onChange, fee, contacts = {}, editable, showEmi = false, onError, onUploading, uploadUrl = '/post-counseling/upload', planFromRecord = false }) => {
+const PurchaseOrderForm = ({ defs, values, onChange, fee, contacts = {}, editable: formEditable, showEmi = false, onError, onUploading, uploadUrl = '/post-counseling/upload', planFromRecord = false, lockedKeys = [] }) => {
   const [banks, setBanks] = useState([]);
   const [uploading, setUploading] = useState(false);
+  const open = (key) => Boolean(formEditable) && !lockedKeys.includes(key);
 
   useEffect(() => {
     api.get('/banks', { params: { active: 'true' } }).then(({ data }) => setBanks(data.banks || [])).catch(() => setBanks([]));
@@ -46,7 +49,12 @@ const PurchaseOrderForm = ({ defs, values, onChange, fee, contacts = {}, editabl
     if (isMultiUtr(rows)) onChange('amountReceivedNow', String(utrTotal(rows)));
   };
   const received = Number(values.amountReceivedNow || 0);
-  const card = values.mode === 'Card (+3%)' ? Math.round(received * defs.cardRate * 100) / 100 : 0;
+  // The part paid by card (all of it on "Card (+3%)", the card parts of a split). Its charge has its own box and is
+  // never typed into the amount received: the balance goes down by the amount only.
+  const cardAmount = cardAmountOf({ mode: values.mode === 'Card (+3%)' ? 'card' : values.mode === 'Split' ? 'split' : '', amount: received, splitRows: values.splits });
+  const chargeAfter = values.mode === 'Card (+3%)' ? 'amountReceivedNow' : values.mode === 'Split' && cardAmount > 0 ? 'splits' : '';
+  // A split paper saved before the card charge box had no charge: it reads 0, not 3%.
+  const chargeValue = values.cardCharge ?? (!open('cardCharge') && values.mode === 'Split' ? '0' : '');
   const outstanding = Math.max(Number(fee || 0) - received, 0);
   const visible = (field) => (!field.onlyFor || field.onlyFor.includes(values.mode)) && (!field.hideFor || !field.hideFor.includes(values.mode));
 
@@ -67,6 +75,7 @@ const PurchaseOrderForm = ({ defs, values, onChange, fee, contacts = {}, editabl
 
   const renderField = (field) => {
     if (!visible(field)) return null;
+    const editable = open(field.key);
     const wrap = field.wide ? 'md:col-span-2' : '';
     if (field.type === 'bank') {
       return (
@@ -163,8 +172,10 @@ const PurchaseOrderForm = ({ defs, values, onChange, fee, contacts = {}, editabl
         <SectionTitle letter="F" hint="Payment collection & approved instalment plan">Payment collection</SectionTitle>
         {planFromRecord && <p className="rounded-lg bg-[#FBF7ED] px-3 py-2 text-xs text-charcoal/70">The approved plan and its parts come from the post-counselling record (section E). Each due is the balance left after that part. Change them on the record.</p>}
         <div className="grid gap-3 md:grid-cols-2">
-          {defs.sectionF.map(renderField)}
-          {values.mode === 'Card (+3%)' && <Auto label="3% card charge (Rs)" value={rupees(card)} />}
+          {defs.sectionF.flatMap((field) => [
+            renderField(field),
+            field.key === chargeAfter ? <CardChargeField key="cardCharge" id="paper-card-charge" cardAmount={cardAmount} value={chargeValue} onChange={(next) => onChange('cardCharge', next)} disabled={!open('cardCharge')} className={values.mode === 'Split' ? 'md:col-span-2' : ''} /> : null,
+          ])}
           <Auto label="Outstanding balance (Rs)" value={rupees(outstanding)} />
         </div>
       </section>

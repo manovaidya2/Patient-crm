@@ -11,6 +11,9 @@ test('receipt snapshots preserve editable patient values and all manual amounts'
   assert.equal(result.totalPayable, 49000);
   assert.equal(result.consultationFee, 599.5);
   assert.equal(result.amountReceived, 10000);
+  // The bill has no treatment-order and concession lines: sent by an older page, they are not kept.
+  assert.equal('adjustment' in result, false);
+  assert.equal('treatmentAmount' in validateReceipt({ ...input, treatmentAmount: '95000' }), false);
   assert.deepEqual(result.paymentModes, ['cash', 'online']);
   assert.equal(result.instalments.length, 3);
   assert.equal(result.instalments[0].dueDate, '2026-11-01');

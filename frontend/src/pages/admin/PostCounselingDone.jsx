@@ -108,7 +108,7 @@ const PostCounselingDone = () => {
               </div>
             </section>
           ))}</div>}
-      <PostCounselingRecordModal patient={selected} readOnly onClose={() => setSelected(null)} />
+      <PostCounselingRecordModal patient={selected} readOnly onClose={() => setSelected(null)} onSaved={load} />
     </div>
   );
 };

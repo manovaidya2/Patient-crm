@@ -76,6 +76,7 @@ router.post(
   "/password",
   protect,
   asyncHandler(async (req, res) => {
+    if (req.user.fromCrm) return res.status(403).json({ success: false, message: "Change your password in the CRM." });
     const user = await User.findById(req.user._id).select("+password");
     if (!(await user.comparePassword(String(req.body.current || "")))) return res.status(422).json({ success: false, message: "Current password is wrong." });
     if (String(req.body.next || "").length < 8) return res.status(422).json({ success: false, message: "New password needs at least 8 characters." });

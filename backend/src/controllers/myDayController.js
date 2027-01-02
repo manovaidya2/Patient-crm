@@ -18,6 +18,9 @@ const { jobStep, requestStepper, splitSteps, seesAll } = require('./pendingSteps
 // "My day": the same open work the orange counts show, as a list of items - who, what, when due, and where to act.
 // Every item comes from the current state of a record, so it leaves the list by itself once the work is done.
 const LIMIT = 25;
+// Read by "My work today" and the daily report, which count today's work apart from older work: the lists are read
+// whole here and cut to LIMIT only where they are shown.
+const READ_LIMIT = 300;
 const iso = (v) => (v ? new Date(v).toISOString() : null);
 const allRequests = (stage) => [...(stage.medicineRequests || []), ...(stage.medicineRequest?.status ? [stage.medicineRequest] : [])];
 const callHandler = (handler, user, query = {}) => new Promise((resolve, reject) => {
@@ -25,6 +28,12 @@ const callHandler = (handler, user, query = {}) => new Promise((resolve, reject)
   Promise.resolve(handler({ user, query, params: {}, body: {} }, res, reject)).catch(reject);
 });
 const item = (page, key, title, detail, due, href, extra = {}) => ({ page, key: `${page}|${key}`, title, detail, due: iso(due), href, ...extra });
+// "Overdue · 3 days late" for a Care Schedule session whose due day passed.
+const lateText = (dueDay) => {
+  const C = require('../utils/careSchedule');
+  const days = dueDay ? C.diffDays(C.dayOf(new Date()), dueDay) : 0;
+  return days > 0 ? `Overdue · ${days} day${days === 1 ? '' : 's'} late` : 'Overdue';
+};
 
 const REQUEST_STATUS = { requested: 'Accept the request', in_process: 'Being prepared', made: 'Made · waiting for release' };
 const requestItems = async (page, statuses, detailOf, extra = () => true, stepOf = () => null) => {
@@ -48,7 +57,7 @@ const requestItems = async (page, statuses, detailOf, extra = () => true, stepOf
 const COLLECTORS = {
   async '/admin/record-room-overdue'() {
     const { overdueRecords, uploadTiming } = require('../utils/recordRoomOverdue');
-    return (await overdueRecords(LIMIT)).map((record) => item('/admin/record-room-overdue', String(record._id), record.patientName,
+    return (await overdueRecords(READ_LIMIT)).map((record) => item('/admin/record-room-overdue', String(record._id), record.patientName,
       `${record.patientId || record.appointmentId || ''} · Paper upload overdue · Reception: ${record.createdByName || 'Name not recorded'}`,
       uploadTiming(record).uploadDueAt, `/admin/record-room-overdue?record=${record._id}`));
   },
@@ -58,7 +67,7 @@ const COLLECTORS = {
       .map((po) => item('/admin/purchase-orders', po.id, po.patientName, `${po.poNumber} · ${(po.openSteps.find((s) => s.actionBy.includes(stepRole(user))) || po.step).label}${po.supplyLabel ? ` · ${po.supplyLabel}` : ''}`, po.createdAt, `/admin/purchase-orders/${po.id}`, { waitingSince: true }))];
   },
   async '/admin/patient-approvals'() {
-    const ps = await Patient.find({ $or: [{ approvalStatus: 'pending' }, { 'stages.payments.approvalStatus': 'pending' }] }).select('patientName patientCode approvalStatus createdAt stages.payments').limit(LIMIT).lean();
+    const ps = await Patient.find({ $or: [{ approvalStatus: 'pending' }, { 'stages.payments.approvalStatus': 'pending' }] }).select('patientName patientCode approvalStatus createdAt stages.payments').limit(READ_LIMIT).lean();
     return ps.map((p) => {
       const pending = (p.stages || []).flatMap((s) => s.payments || []).filter((x) => x.approvalStatus === 'pending');
       const detail = p.approvalStatus === 'pending' ? 'New patient to approve' : `${pending.length} payment(s) to approve · Rs ${pending.reduce((s, x) => s + Number(x.amount || 0), 0).toLocaleString('en-IN')}`;
@@ -68,19 +77,19 @@ const COLLECTORS = {
   async '/admin/payments'() {
     const rows = await Patient.aggregate([
       { $match: { 'stages.payments.approvalStatus': 'pending' } }, { $unwind: '$stages' }, { $unwind: '$stages.payments' },
-      { $match: { 'stages.payments.approvalStatus': 'pending' } }, { $sort: { 'stages.payments.createdAt': 1 } }, { $limit: LIMIT },
+      { $match: { 'stages.payments.approvalStatus': 'pending' } }, { $sort: { 'stages.payments.createdAt': 1 } }, { $limit: READ_LIMIT },
       { $project: { patientName: 1, patientCode: 1, phase: '$stages.number', p: '$stages.payments' } },
     ]);
     return rows.map((r) => item('/admin/payments', String(r.p._id), r.patientName, `${r.patientCode || ''} · Phase ${r.phase} · Rs ${Number(r.p.amount || 0).toLocaleString('en-IN')} ${r.p.paymentMode || ''}${r.p.utr ? ` · UTR ${r.p.utr}` : ''}`, r.p.createdAt || r.p.date, `/admin/patients/${r._id}?tab=phases`, { waitingSince: true }));
   },
   async '/admin/accounts/consultations'() {
-    const rows = await ConsultationReceipt.find({ status: 'pending' }).sort({ createdAt: 1 }).limit(LIMIT).lean();
+    const rows = await ConsultationReceipt.find({ status: 'pending' }).sort({ createdAt: 1 }).limit(READ_LIMIT).lean();
     return rows.map((r) => item('/admin/accounts/consultations', String(r._id), r.patientName || r.name || 'Consultation receipt', `Rs ${Number(r.amount || 0).toLocaleString('en-IN')} · ${r.paymentMode || ''}${r.reference ? ` · ${r.reference}` : ''}`, r.createdAt, '/admin/accounts/consultations', { waitingSince: true }));
   },
   async '/admin/accounts/refunds'() {
     const rows = await Patient.aggregate([
       { $match: { 'stages.payments.refunds.status': 'initiated' } }, { $unwind: '$stages' }, { $unwind: '$stages.payments' }, { $unwind: '$stages.payments.refunds' },
-      { $match: { 'stages.payments.refunds.status': 'initiated' } }, { $limit: LIMIT },
+      { $match: { 'stages.payments.refunds.status': 'initiated' } }, { $limit: READ_LIMIT },
       { $project: { patientName: 1, patientCode: 1, phase: '$stages.number', r: '$stages.payments.refunds' } },
     ]);
     return rows.map((x) => item('/admin/accounts/refunds', String(x.r._id || `${x._id}-${x.phase}`), x.patientName, `${x.patientCode || ''} · Phase ${x.phase} · refund Rs ${Number(x.r.amount || 0).toLocaleString('en-IN')} to pay`, x.r.createdAt, '/admin/accounts/refunds', { waitingSince: true }));
@@ -119,12 +128,11 @@ const COLLECTORS = {
   },
   async '/admin/stocks'() {
     const items = await StockItem.find({ isActive: { $ne: false } }).lean();
-    const now = new Date();
-    return items.filter((i) => Number(i.currentStock || 0) <= Number(i.minLevel || 0) || (i.expiryDate && new Date(i.expiryDate) < now))
-      .map((i) => item('/admin/stocks', String(i._id), `${i.code} · ${i.name}`, i.expiryDate && new Date(i.expiryDate) < now ? 'Expired batch' : `${i.currentStock} ${i.unit} left · minimum ${i.minLevel}`, null, '/admin/stocks'));
+    return items.filter((i) => Number(i.currentStock || 0) <= Number(i.minLevel || 0))
+      .map((i) => item('/admin/stocks', String(i._id), `${i.code} · ${i.name}`, `${i.currentStock} ${i.unit} left · minimum ${i.minLevel}`, null, '/admin/stocks'));
   },
   async '/admin/medicine-explanations'(user) {
-    const patients = await Patient.find({ isActive: { $ne: false }, 'stages.transit.explanationScheduledAt': { $type: 'date' } }).select('patientName patientCode assignedDoctor stages.number stages.transit stages.medicineExplainDate stages.medicineRequest.status stages.medicineRequest.requestId stages.medicineRequest.requestedAt stages.medicineRequest.poNumber stages.medicineRequest.courier.status stages.medicineRequest.courier.deliveredAt stages.medicineRequests.status stages.medicineRequests.requestId stages.medicineRequests.requestedAt stages.medicineRequests.poNumber stages.medicineRequests.courier.status stages.medicineRequests.courier.deliveredAt stages.delivery.parts stages.delivery.phaseDays stages.delivery.supplyClosedAt').lean();
+    const patients = await Patient.find({ isActive: { $ne: false }, 'stages.transit.explanationScheduledAt': { $type: 'date' } }).select('patientName patientCode assignedDoctor stages.number stages.transit stages.medicineExplainDate stages.medicineRequest.status stages.medicineRequest.requestId stages.medicineRequest.requestedAt stages.medicineRequest.poNumber stages.medicineRequest.courier.status stages.medicineRequest.courier.deliveredAt stages.medicineRequests.status stages.medicineRequests.requestId stages.medicineRequests.requestedAt stages.medicineRequests.poNumber stages.medicineRequests.courier.status stages.medicineRequests.courier.deliveredAt stages.carePlan').lean();
     const { pendingStart } = require('../utils/transitFlow');
     const out = [];
     for (const p of patients) for (const st of p.stages || []) {
@@ -168,7 +176,7 @@ const COLLECTORS = {
   async '/admin/request-for-advice'() {
     const rows = await require('../models/AdviceRequest').find({ status: 'requested', resolvedAt: null })
       .select('patient stage query isUrgent askedAt createdAt alarms.at lastAlarmAt').populate('patient', 'patientName patientCode')
-      .sort({ isUrgent: -1, createdAt: 1 }).limit(LIMIT).lean();
+      .sort({ isUrgent: -1, createdAt: 1 }).limit(READ_LIMIT).lean();
     return rows.map((r) => {
       const rings = (r.alarms || []).length;
       const detail = [r.patient?.patientCode, `Phase ${r.stage || '-'}`, r.isUrgent ? 'EMERGENCY' : '', rings ? `PCC rang ${rings} time${rings === 1 ? '' : 's'}` : '', `"${String(r.query || '').slice(0, 80)}"`].filter(Boolean).join(' · ');
@@ -179,9 +187,9 @@ const COLLECTORS = {
     const work = await require('./adviceController').pccQueryWork(user);
     return work.map((w) => item('/admin/patient-queries', w.id, w.patientName, `${w.patientCode ? `${w.patientCode} · ` : ''}Phase ${w.stage || '-'} · ${w.what} · "${w.query}"`, w.due, `/admin/patient-queries?q=${w.id}`));
   },
-  async '/admin/treatment-delivery'(user) {
-    const work = await require('./deliveryController').deliveryWork(user);
-    return work.slice(0, LIMIT).map((w) => item('/admin/treatment-delivery', w.id, w.patientName, `${w.patientCode ? `${w.patientCode} · ` : ''}Phase ${w.phase} · ${w.what}`, w.due, `/admin/treatment-delivery?p=${w.patientId}&s=${w.phase}`));
+  async '/admin/care-schedule'(user) {
+    const work = await require('./careController').careWork(user);
+    return work.map((w) => item('/admin/care-schedule', w.id, w.patientName, [w.patientCode, `Phase ${w.phase}`, `${w.code} (day ${w.day})`, w.reassignAsked && ['admin', 'manager'].includes(user.role) ? `Session reassign request by ${w.reassignRequest?.byName || 'PCC'}` : w.leave ? w.leave.text : w.reminderDue && !['alert', 'overdue', 'today'].includes(w.state) ? 'Reminder due' : w.state === 'overdue' ? lateText(w.dueDay) : w.stateLabel, w.assigneeName && w.assigneeName !== user.name ? w.assigneeName : ''].filter(Boolean).join(' · '), w.callAt || `${w.dueDay}T05:30:00.000Z`, `/admin/care-schedule/session/${w.id}`, { dayOnly: !w.callAt }));
   },
   async '/admin/team-chat'(user) {
     const TeamChat = require('../models/TeamChat');
@@ -192,7 +200,7 @@ const COLLECTORS = {
   async '/admin/enquiries'(user) {
     const filter = { deletedAt: null, status: { $in: ['open', 'in_progress'] } };
     if (!isAdminLike(user)) Object.assign(filter, { participants: user._id, assignedTo: user._id });
-    const rows = await Enquiry.find(filter).select('subject patientName status createdByName createdAt').sort({ createdAt: 1 }).limit(LIMIT).lean();
+    const rows = await Enquiry.find(filter).select('subject patientName status createdByName createdAt').sort({ createdAt: 1 }).limit(READ_LIMIT).lean();
     return rows.map((e) => item('/admin/enquiries', String(e._id), e.subject || 'Enquiry', `${e.patientName ? `${e.patientName} · ` : ''}${e.status === 'in_progress' ? 'in progress' : 'open'} · from ${e.createdByName || '-'}`, e.createdAt, `/admin/enquiries?id=${e._id}`, { waitingSince: true }));
   },
 };

@@ -57,6 +57,8 @@ const backfillPhaseAges = async (PatientModel) => {
       },
     }],
   );
+  // A direct collection write does not move updatedAt: the patients kept in memory are read again.
+  if (result.modifiedCount) require('./recordCache').forgetAll(Patient.modelName || 'Patient');
   return result.modifiedCount || 0;
 };
 

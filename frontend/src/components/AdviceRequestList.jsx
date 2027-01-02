@@ -11,6 +11,7 @@ import VoiceRecorder from './ui/VoiceRecorder.jsx';
 
 import useLiveEvent from '../api/useLiveEvent.js';
 import { PROGRESS, ProgressSteps, QueryThread, QueryTimeline, VoiceAdvice, WaitingForDoctor } from './advice/adviceParts.jsx';
+import { QueryImages, queryImageCount } from './advice/QueryImages.jsx';
 
 const SERVER_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(/\/api\/?$/, '');
 export { VoiceAdvice };
@@ -157,6 +158,7 @@ const AdviceRequestList = ({ mode }) => {
                     {row.stage && <Badge tone="teal">Phase {row.stage}</Badge>}
                     {row.isUrgent && <Badge tone="danger">Emergency</Badge>}
                     {row.rounds?.length > 0 && <Badge tone="default">Asked again ({row.rounds.length + 1})</Badge>}
+                    {queryImageCount(row) > 0 && <Badge tone="default">{queryImageCount(row) === 1 ? '1 image' : `${queryImageCount(row)} images`}</Badge>}
                     {isGiven && PROGRESS[row.progress] && <Badge tone={PROGRESS[row.progress][1]}>{PROGRESS[row.progress][0]}</Badge>}
                   </div>
                   <p className="mt-1 text-xs text-charcoal/50">
@@ -220,6 +222,7 @@ const AdviceRequestList = ({ mode }) => {
               <div className="rounded-lg border border-cardline bg-offwhite-200 p-3 text-sm text-charcoal/70">
                 <p className="font-semibold text-charcoal">{replyTarget.patientName}</p>
                 <p className="mt-1 whitespace-pre-line">{replyTarget.query}</p>
+                <QueryImages images={replyTarget.queryImages} className="mt-2" />
               </div>
             )
           )}

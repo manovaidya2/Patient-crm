@@ -26,6 +26,7 @@ const migrateJobStages = async () => {
   const old = await MedicineJob.collection.find({ $or: [{ stagesVersion: { $exists: false } }, { stagesVersion: { $lt: STAGES_VERSION } }] })
     .project({ currentStage: 1, stages: 1, stagesVersion: 1, status: 1, hold: 1 }).toArray();
   let moved = 0;
+  let written = 0;
   for (const job of old) {
     const version = job.stagesVersion || 1;
     let stages = [...(job.stages || [])];
@@ -99,7 +100,10 @@ const migrateJobStages = async () => {
     const update = { $set: { stagesVersion: STAGES_VERSION, ...(changed ? { stages, currentStage: current } : {}), ...(statusChanged ? { status: 'released' } : {}), ...(hold ? { hold } : {}) } };
     if (events.length) update.$push = { events: { $each: events } };
     await MedicineJob.collection.updateOne({ _id: job._id }, update);
+    written += 1;
   }
+  // A direct collection write does not move updatedAt: the jobs kept in memory are read again.
+  if (written) require('./recordCache').forgetAll(MedicineJob.modelName || 'MedicineJob');
   return moved;
 };
 

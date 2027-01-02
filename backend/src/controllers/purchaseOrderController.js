@@ -8,12 +8,13 @@ const { asyncHandler } = require('../middleware/errorHandler');
 const { ROLES, isAdminLike } = require('../constants/roles');
 const { STAGES } = require('../constants/treatmentStages');
 const { supplyOption, supplyOptionByLabel, supplyLabel, AGE_BANDS, ageBandByLabel, ageBandFor } = require('../constants/supplyPlans');
-const { setPhaseAge } = require('../utils/phaseAge');
+const { setPhaseAge, phaseAge } = require('../utils/phaseAge');
 const purchase = require('../utils/purchaseOrderRecord');
 const { assertPurchaseComplete, withBankName, paymentFromPaper } = require('../utils/convertPatient');
 const { createWithPoNumber } = require('../utils/poNumber');
 const { parseUtrEntries, resolveUtrs } = require('../utils/utrEntries');
 const { resolveSplit, modeLabelOf } = require('../utils/splitPayment');
+const { readCardMode, resolveCardCharge, chargeText } = require('../utils/cardCharge');
 const { buildPoView, STAGE_KEYS, isPendingStage, findRequest } = require('../utils/purchaseOrderFlow');
 const { poPaymentSummary, earlierPhaseBalance } = require('../utils/poPayment');
 const { beginSupplyRound } = require('../utils/transitFlow');
@@ -56,6 +57,10 @@ const { patientDocuments } = require('../utils/patientDocuments');
 const { emitMedicineJobChanged } = require('../realtime/salesSheetSocket');
 const { cleanCaseCategory, patientCaseCategory } = require('../utils/caseCategory');
 const { assertExceptionApproved } = require('../utils/paymentException');
+const adminEdit = require('../utils/poAdminEdit');
+const fullEdit = require('../utils/poFullEdit');
+const { syncEntryFromPo } = require('../utils/postCounselingAdminEdit');
+const { accountRole } = require('../constants/platform');
 const event = (po, user, action, details = '') => po.events.push({ at: new Date(), action, details, byName: user.name, byRole: user.role });
 const logActivity = (patient, user, action, details = '') => patient.activityLog.push({ action, details, actorName: user.name, actorRole: user.role });
 
@@ -94,7 +99,9 @@ const respond = async (res, po, patient, status = 200) => {
 
 // Validates the payment typed on a PO form. Returns null when no payment was entered.
 const paymentFromBody = async (body, files, user, poNumber) => {
-  const mode = body.paymentMode;
+  // "Card" on the form: saved as online + paid by card, with its card charge in its own field (utils/cardCharge).
+  const cardMode = readCardMode(body.paymentMode, body.paidByCard);
+  const mode = cardMode.paymentMode;
   // Paid partly online / cash / card the same day: one payment, its amount is the total of the parts.
   const split = mode === 'split' && (body.splits || body.paymentAmount) ? resolveSplit(body.splits) : null;
   // Several same-day transfers (UTRs) make up one payment: its amount is their total.
@@ -104,8 +111,8 @@ const paymentFromBody = async (body, files, user, poNumber) => {
   if (!['cash', 'online', 'split'].includes(mode)) fail('Select cash, online or split for the payment');
   let bank = { payToBank: null, payToBankName: '' };
   if (mode === 'online' || split) {
-    if (!split && !clean(utrs.utr, 120) && !utrs.utrEntries.length) fail('Enter the UTR / reference of the online payment');
-    if (split ? split.needsProof && !files.length : !files.length) fail(split ? 'Attach the payment screenshot of the online part' : 'Attach the payment screenshot');
+    if (!split && !clean(utrs.utr, 120) && !utrs.utrEntries.length) fail(cardMode.paidByCard ? 'Enter the card slip / approval number of the card payment' : 'Enter the UTR / reference of the online payment');
+    if (split ? split.needsProof && !files.length : !files.length) fail(split ? 'Attach the payment screenshot of the online part' : cardMode.paidByCard ? 'Attach the card slip / payment screenshot' : 'Attach the payment screenshot');
     const bankId = clean(body.payToBank, 24);
     if (bankId) {
       if (!mongoose.Types.ObjectId.isValid(bankId)) fail('Select a valid bank');
@@ -115,9 +122,12 @@ const paymentFromBody = async (body, files, user, poNumber) => {
     }
   } else if (mode === 'cash' && !clean(body.receivedBy, 120)) fail('Enter who received the cash');
   const items = fileItems(files);
+  // The card charge never goes into the amount: the PO balance goes down by the amount only.
+  const card = resolveCardCharge({ paymentMode: mode, paidByCard: cardMode.paidByCard, amount, splits: split?.splits, cardCharge: body.cardCharge });
   return {
     _id: new mongoose.Types.ObjectId(),
     amount, date: parseDay(body.paymentDate, 'payment date') || new Date(), paymentMode: mode,
+    paidByCard: card.paidByCard, cardCharge: card.cardCharge,
     ...bank,
     utr: mode === 'online' ? clean(utrs.utr, 1000) : split ? split.utr : '',
     transactionId: mode === 'online' ? clean(utrs.transactionId, 1000) : '',
@@ -133,14 +143,15 @@ const paymentFromBody = async (body, files, user, poNumber) => {
 // Every PO with its patient, as list views (used by the list and by the sidebar task counts).
 // Shared for a minute by every screen asking for the same views, refreshed behind them after a save (utils/readCache).
 // A deleted PO leaves every list at once: the cached answer may still be the one from before the delete.
+// fresh: the caller has just saved and waits for the list as it is now (the card it edited must not read old).
 const deletedPoIds = new Set();
-const loadPoViews = (filter = { patient: { $ne: null } }, options = {}) => cached(`po-views|${JSON.stringify(filter)}|${Boolean(options.includeHandover)}`, () => buildPoViews(filter, options))
+const loadPoViews = (filter = { patient: { $ne: null } }, options = {}) => cached(`po-views|${JSON.stringify(filter)}|${Boolean(options.includeHandover)}`, () => buildPoViews(filter, options), { fresh: Boolean(options.fresh) })
   .then((views) => (deletedPoIds.size ? views.filter((v) => !deletedPoIds.has(v.id)) : views));
 const buildPoViews = async (filter, { includeHandover = false } = {}) => {
   const pos = await PurchaseOrder.find(filter).select('-events').sort({ createdAt: -1 }).limit(2000).lean();
   const patientIds = [...new Set(pos.map((po) => String(po.patient)))];
   const patients = await Patient.find({ _id: { $in: patientIds } })
-    .select(`patientName patientCode number age category approvalStatus currentStage isActive stages.number stages.totalAmount stages.payments stages.transit stages.medicineRequest stages.medicineRequests stages.medicineExplainDate stages.delivery.parts stages.delivery.phaseDays stages.delivery.supplyClosedAt${includeHandover ? ' guardianName relativeName address city assignedDoctor' : ''}`)
+    .select(`patientName patientCode number age category approvalStatus currentStage isActive stages.number stages.totalAmount stages.payments stages.transit stages.medicineRequest stages.medicineRequests stages.medicineExplainDate stages.carePlan${includeHandover ? ' guardianName relativeName address city assignedDoctor' : ''}`)
     .populate(includeHandover ? { path: 'assignedDoctor', select: 'name' } : [])
     .lean();
   const byId = new Map(patients.map((p) => [String(p._id), p]));
@@ -253,14 +264,14 @@ const listCourierHandovers = asyncHandler(async (req, res) => {
   res.json({ success: true, count: rows.length, rows });
 });
 
-// @route GET /api/purchase-orders?stage=&q=&patient=
+// @route GET /api/purchase-orders?stage=&q=&patient=&fresh=1
 const listPurchaseOrders = asyncHandler(async (req, res) => {
   const filter = {};
   if (req.query.patient) {
     if (!mongoose.Types.ObjectId.isValid(String(req.query.patient))) fail('Invalid patient');
     filter.patient = req.query.patient;
   } else filter.patient = { $ne: null };
-  let items = await loadPoViews(filter);
+  let items = await loadPoViews(filter, { fresh: req.query.fresh === '1' });
   const q = clean(req.query.q, 100).toLowerCase();
   if (q) items = items.filter((item) => [item.poNumber, item.patientName, item.patientCode, item.patientPhone].some((v) => String(v || '').toLowerCase().includes(q)));
   const counts = Object.fromEntries(STAGE_KEYS.map((key) => [key, items.filter((item) => item.stageKey === key).length]));
@@ -383,7 +394,7 @@ const createPurchaseOrder = asyncHandler(async (req, res) => {
     if (payment) {
       stage.payments.push(payment);
       po.paymentIds.push(payment._id);
-      event(po, req.user, 'Payment added', `Rs ${payment.amount} via ${paper.mode} - pending verification`);
+      event(po, req.user, 'Payment added', `Rs ${payment.amount} via ${paper.mode}${chargeText(payment.cardCharge)} - pending verification`);
       logActivity(patient, req.user, `Payment added for Phase ${phase}`, `${payment.amount} via ${paper.mode} — PO ${po.poNumber}, pending accounts approval`);
     }
     // Keep the phase fields the older screens read in step with its first purchase order.
@@ -454,6 +465,221 @@ const updatePurchaseOrder = asyncHandler(async (req, res) => {
   await respond(res, po, patient);
 });
 
+// What the whole-PO edit needs to know about the work standing on a PO: its medicine request, the Medicine
+// Department's job (accepted or not) and the other POs of its phase.
+const editStateOf = async (po, patient, stage) => {
+  const request = po.medicineRequestId ? findRequest(stage, po.medicineRequestId) : null;
+  const job = request ? await require('../models/MedicineJob').findOne({ patient: patient._id, phase: po.phase, requestId: po.medicineRequestId }) : null;
+  const accepted = Boolean((request && !['requested', 'cancelled'].includes(request.status)) || (job && (job.currentStage || 0) > 0));
+  const phasePos = mongoose.connection.readyState === 1 ? await PurchaseOrder.find({ patient: po.patient, phase: po.phase }).select('poNumber amount paymentIds status ownPaymentsOnly createdAt').sort({ createdAt: -1 }).lean() : [];
+  return { request, job, accepted, phasePos };
+};
+
+// @route GET /api/purchase-orders/:id/admin-edit
+// The PO form filled as the PO stands now, for the Admin's "Edit" (utils/poFullEdit.js), with what is closed and why.
+const getAdminEditForm = asyncHandler(async (req, res) => {
+  if (req.user.role !== ROLES.ADMIN) fail('Only the Admin can change a purchase order at any step', 403);
+  const po = await loadPo(req.params.id);
+  adminEdit.assertEditable(po);
+  const patient = await loadPatient(po.patient);
+  const stage = stageOf(patient, po.phase);
+  const locks = fullEdit.editLocks({ po, stage, ...(await editStateOf(po, patient, stage)) });
+  const step = fullEdit.inStep(po);
+  const pay = poPaymentSummary(stage, po, []);
+  res.json({ success: true, form: {
+    id: String(po._id), poNumber: po.poNumber, status: po.status, phase: po.phase, amount: Number(po.amount || 0),
+    patientName: patient.patientName || po.patientName || '', patientCode: patient.patientCode || po.patientCode || '', currentStage: patient.currentStage || 1,
+    definitions: purchase.definitions(), values: fullEdit.editValues(po, { patientAge: phaseAge(patient, po.phase) }),
+    contacts: { fatherNumber: patient.number || '', motherNumber: patient.alternateNumber || '' },
+    locks, lockedKeys: fullEdit.lockedKeys(locks),
+    // Shown as their own boxes only when they no longer say what the paper says (null = they follow the paper).
+    packageName: step.packageName ? null : po.packageName || '', notes: step.notes ? null : po.notes || '',
+    exceptionPayment: { required: Boolean(po.exceptionPayment?.required), reason: po.exceptionPayment?.reason || '' },
+    paid: Number(pay.amountPaid || 0), carried: Number(po.carriedForwardAmount || 0), carriedTo: po.carriedForwardToNumber || '',
+  } });
+});
+
+// The whole PO form saved by the Admin: PO value, phase, exception payment and every box of the PO paper. Only what
+// differs is changed; what is closed (utils/poFullEdit.js) stays as it is whatever was sent. No step is undone.
+const editWholePurchaseOrder = async (req, res, po, body, reason) => {
+  const patient = await loadPatient(po.patient);
+  let stage = stageOf(patient, po.phase);
+  const { request, job, accepted, phasePos } = await editStateOf(po, patient, stage);
+  const locks = fullEdit.editLocks({ po, stage, request, accepted, phasePos });
+  const now = new Date();
+  const changes = [];
+  const also = [];
+
+  // 1. What was sent, checked before anything is written.
+  const valueChange = adminEdit.adminChanges(po, { amount: body.amount });
+  const fee = valueChange.length ? valueChange[0].value : Number(po.amount || 0);
+  const step = fullEdit.inStep(po);
+  const ownBoxes = adminEdit.adminChanges(po, { ...(step.packageName ? {} : { packageName: body.packageName }), ...(step.notes ? {} : { notes: body.notes }) });
+
+  const base = fullEdit.editValues(po, { patientAge: phaseAge(patient, po.phase) });
+  const known = { paperImages: base.paperImages, screenshots: base.screenshots };
+  const before = fullEdit.normalise(base, Number(po.amount || 0), known, { tolerant: true, allowOverpaid: true });
+  const sent = { ...body.purchase, ...Object.fromEntries(fullEdit.lockedKeys(locks).map((key) => [key, base[key]])) };
+  const after = fullEdit.normalise(sent, fee, known, { allowOverpaid: Boolean(locks.payment) });
+  const bankBefore = po.paperValues?.payToBankName || '';
+  let bankAfter = bankBefore;
+  if (String(after.payToBank || '') !== String(before.payToBank || '')) bankAfter = (await withBankName(after)).payToBankName;
+  const paperChanges = fullEdit.paperChanges(before, after, { bankBefore, bankAfter });
+  const changed = new Set(paperChanges.map((c) => c.field));
+
+  const supply = changed.has('supplyOrder') ? supplyOptionByLabel(after.supplyOrder) : null;
+  if (changed.has('supplyOrder') && !supply) fail('Select the medicine supply on this PO (6 months / 1+5 / 2+4, or custom with the months / days)');
+  if (changed.has('patientAge') && !ageBandFor(after.patientAge)) fail('Enter the patient age on this PO (the age group comes from it)');
+  const dateChanged = changed.has('medicineReadyDate');
+  const readyBy = dateChanged ? parseDay(after.medicineReadyDate, 'medicine ready date') : po.medicineReadyDate;
+  if (dateChanged && !readyBy && request && request.status !== 'cancelled') fail('Enter the medicine ready expected date: medicine is already requested on this PO');
+
+  const paymentChanged = fullEdit.PAYMENT_KEYS.some((key) => changed.has(key));
+  if (paymentChanged) {
+    // Checked as when a PO is made: In Transit verifies the payment from these.
+    if (!(Number(after.amountReceivedNow || 0) > 0)) fail('The amount received cannot be emptied here. To take this payment off the PO, cancel it under "Payments on this PO"');
+    assertPurchaseComplete(after);
+    if (['Online', 'Card (+3%)'].includes(after.mode)) {
+      if (!clean(after.utrReference, 120)) fail('Enter the UTR / payment reference of the amount received');
+      if (!(after.screenshots || []).length) fail('Attach the payment screenshot');
+    }
+    if (after.mode === 'Cash' && !clean(after.cashReceiver || after.cashHandedTo, 120)) fail('Enter who received the cash');
+  }
+
+  const wantPhase = body.phase === undefined || body.phase === '' ? po.phase : parseInt(body.phase, 10);
+  const phaseChanged = wantPhase !== po.phase;
+  if (phaseChanged && !STAGES.includes(wantPhase)) fail('Select the phase');
+  if (phaseChanged && locks.phase) fail(locks.phase, 409);
+
+  let exception = null;
+  if (body.exceptionPayment !== undefined && !locks.exception) {
+    const want = body.exceptionPayment === true || body.exceptionPayment === 'true';
+    const has = Boolean(po.exceptionPayment?.required);
+    const why = longText(body.exceptionPaymentReason);
+    if (want !== has) exception = { want, why, change: { field: 'exceptionPayment', label: 'Exception payment', from: has ? 'Yes' : 'No', to: want ? 'Yes - Doctor verification required' : 'No' } };
+    else if (want && why !== (po.exceptionPayment.reason || '')) exception = { want, why, change: { field: 'exceptionReason', label: 'Exception reason', from: clean(po.exceptionPayment.reason, 200) || 'none', to: clean(why, 200) || 'none' } };
+  }
+
+  changes.push(...valueChange);
+  if (phaseChanged) changes.push({ field: 'phase', label: 'Phase', from: `Phase ${po.phase}`, to: `Phase ${wantPhase}` });
+  if (exception) changes.push(exception.change);
+  changes.push(...ownBoxes, ...paperChanges);
+  if (!changes.length) fail('Nothing was changed');
+
+  // 2. Write. The phase first, so everything after it lands on the phase the PO is in now.
+  if (phaseChanged) {
+    const from = stage;
+    stage = stageOf(patient, wantPhase);
+    also.push(...fullEdit.movePhase({ po, from, to: stage, otherOldPos: phasePos.filter((o) => String(o._id) !== String(po._id) && o.status !== 'cancelled'), user: req.user, now }));
+    if (after.patientAge) setPhaseAge(patient, stage, after.patientAge);
+  }
+  const follow = [
+    ...valueChange, ...ownBoxes,
+    ...(changed.has('orderedTreatment') && step.packageName ? [{ field: 'packageName', value: clean(after.orderedTreatment, 200) }] : []),
+    ...(changed.has('paymentNotes') && step.notes ? [{ field: 'notes', value: longText(after.paymentNotes) }] : []),
+  ];
+  also.push(...adminEdit.applyAdminChanges(po, stage, follow));
+  if (changed.has('paperImages')) po.paperImages = after.paperImages;
+
+  if (supply) Object.assign(po, { supplyPlan: supply.plan, supplyPart: supply.part });
+  if (changed.has('patientAge')) { po.ageBand = ageBandFor(after.patientAge); setPhaseAge(patient, stage, after.patientAge); }
+  if (dateChanged) { po.medicineReadyDate = readyBy; if (readyBy) stage.transit.expectedReadyDate = readyBy; }
+  const planChanged = Boolean(supply) || changed.has('patientAge') || dateChanged;
+  if (planChanged && request && request.status !== 'cancelled') {
+    Object.assign(request, {
+      ...(dateChanged && readyBy ? { readyByDate: readyBy, readyBySetByName: req.user.name, readyBySetAt: now } : {}),
+      ...(changed.has('patientAge') ? { ageBand: po.ageBand } : {}),
+      ...(supply ? { supplyPlan: supply.plan, supplyPart: supply.part } : {}),
+    });
+  }
+
+  const paperTotals = purchase.totals(after, fee);
+  if (paymentChanged) {
+    const payment = fullEdit.paperPaymentOf(po, stage);
+    if (!payment) fail('The payment entered with this PO was not found. Correct it on the payment itself, in Patient Details', 409);
+    const was = `Rs ${payment.amount} via ${modeLabelOf(payment)}${chargeText(payment.cardCharge)}`;
+    fullEdit.rewritePayment(payment, paymentFromPaper({ ...after, payToBankName: bankAfter, poNo: po.poNumber }, { cardCharge: paperTotals.cardCharge, user: req.user }), req.user, now);
+    also.push(`payment entered with the PO: ${was} -> Rs ${payment.amount} via ${modeLabelOf(payment)}${chargeText(payment.cardCharge)} (still waiting for verification)`);
+  }
+  // Only the boxes that changed are written on the saved paper (with what is worked out from them), so a box nobody
+  // touched keeps what was filled on the day. An old PO without a saved paper gets one only when a box was filled now.
+  const written = new Set(changed);
+  if (changed.has('supplyOrder')) ['supplyMonths', 'supplyDays'].forEach((key) => written.add(key));
+  if (changed.has('patientAge')) written.add('ageGroup');
+  if (valueChange.length || ['part1Amount', 'part2Amount', 'part3Amount'].some((key) => changed.has(key))) ['part1Due', 'part2Due', 'part3Due'].forEach((key) => written.add(key));
+  const patch = { ...Object.fromEntries([...written].map((key) => [key, after[key]])), ...(changed.has('payToBank') ? { payToBankName: bankAfter } : {}) };
+  if (po.paperValues || paperChanges.length) {
+    po.paperValues = { ...(po.paperValues || {}), ...patch, poNo: po.poNumber, totals: { ...(po.paperValues?.totals || {}), ...paperTotals } };
+    po.markModified('paperValues');
+  }
+  if (stage.poPaper?.values && stage.purchaseOrder === po.poNumber) {
+    stage.poPaper = { ...stage.poPaper, values: { ...stage.poPaper.values, ...patch }, totals: { ...(stage.poPaper.totals || {}), ...paperTotals } };
+  }
+  if (exception) {
+    if (!exception.want) po.exceptionPayment.required = false;
+    else if (po.exceptionPayment?.required) po.exceptionPayment.reason = exception.why;
+    // A Known person (patient tag): the exception comes approved, as on a new PO.
+    else po.exceptionPayment = { required: true, reason: exception.why, requestedAt: now, requestedByName: req.user.name, ...(require('../constants/patientTags').paymentWaived(patient) ? { approvedAt: now, approvedByName: 'Known person (patient tag)', approvalNotes: 'Known person: payment waived' } : {}) };
+  }
+
+  patient.markModified('stages');
+  const kept = adminEdit.editRecord(changes, { byName: req.user.name, byRole: accountRole(req.user), reason, at: now });
+  po.adminEdits.push(kept);
+  const details = [...adminEdit.changeLines(changes), ...also, `reason: ${reason}`].join(' | ');
+  event(po, req.user, 'PO changed by the Admin', details);
+  logActivity(patient, req.user, `Purchase order ${po.poNumber} changed by the Admin (Phase ${po.phase})`, details);
+  await patient.save();
+  await po.save();
+  // The post-counselling record this PO was made from says the same again (Post Counseling Done, reception columns).
+  await syncEntryFromPo(po, kept, req.app);
+  // The Medicine Department's job carries the plan too. Before it is accepted its sheet follows the supply and the
+  // age group; after that only the ready date moves.
+  if (job && planChanged) {
+    if ((job.currentStage || 0) > 0) {
+      if (dateChanged && readyBy) {
+        job.readyByDate = readyBy;
+        job.events.push({ at: now, action: 'Ready date changed by the Admin', details: `${fullEdit.istDay(readyBy)} | reason: ${reason}`, byName: req.user.name, byRole: req.user.role });
+        await job.save();
+      }
+    } else {
+      const { applyPlanToJob } = require('./medicineJobController');
+      await applyPlanToJob(job, { readyBy: po.medicineReadyDate, plan: po.supplyPlan, part: po.supplyPart, ageBand: po.ageBand }, req.user, details, 'Plan changed by the Admin');
+    }
+    emitMedicineJobChanged(req.app, job._id);
+  }
+  await respond(res, po, patient);
+};
+
+// @route PATCH /api/purchase-orders/:id/admin-edit   (multipart: paper[])   body: { amount, packageName, notes, reason }
+//        or, for the whole PO form: JSON { reason, amount, phase, exceptionPayment, exceptionPaymentReason, purchase }
+// The Admin (the Super Admin works as one) changes a PO at any step, also after it was verified and the medicine went
+// on. No step is undone; the change is kept on the PO with who, when and why (utils/poAdminEdit.js).
+const adminEditPurchaseOrder = asyncHandler(async (req, res) => {
+  if (req.user.role !== ROLES.ADMIN) fail('Only the Admin can change a purchase order at any step', 403);
+  const po = await loadPo(req.params.id);
+  adminEdit.assertEditable(po);
+  const body = req.body || {};
+  const reason = clean(body.reason, 500);
+  if (reason.length < 3) fail('Write why the purchase order is changed');
+  // The whole PO form (the card's "Edit"): the paper is sent with it.
+  if (body.purchase && typeof body.purchase === 'object') return editWholePurchaseOrder(req, res, po, body, reason);
+  const changes = adminEdit.adminChanges(po, body, fileItems(filesOf(req, 'paper')));
+  if (!changes.length) fail('Nothing was changed');
+  const patient = await loadPatient(po.patient);
+  const stage = stageOf(patient, po.phase);
+  const also = adminEdit.applyAdminChanges(po, stage, changes);
+  patient.markModified('stages');
+  const kept = adminEdit.editRecord(changes, { byName: req.user.name, byRole: accountRole(req.user), reason });
+  po.adminEdits.push(kept);
+  const details = [...adminEdit.changeLines(changes), ...also, `reason: ${reason}`].join(' | ');
+  event(po, req.user, 'PO changed by the Admin', details);
+  logActivity(patient, req.user, `Purchase order ${po.poNumber} changed by the Admin (Phase ${po.phase})`, details);
+  await patient.save();
+  await po.save();
+  await syncEntryFromPo(po, kept, req.app);
+  await respond(res, po, patient);
+});
+
 // @route POST /api/purchase-orders/:id/payments   (multipart: screenshot[])
 const addPurchaseOrderPayment = asyncHandler(async (req, res) => {
   const po = await loadPo(req.params.id);
@@ -463,8 +689,8 @@ const addPurchaseOrderPayment = asyncHandler(async (req, res) => {
   if (!payment) fail('Enter the payment amount');
   stageOf(patient, po.phase).payments.push(payment);
   po.paymentIds.push(payment._id);
-  event(po, req.user, 'Payment added', `Rs ${payment.amount} via ${payment.paymentMode} - pending verification`);
-  logActivity(patient, req.user, `Payment added for Phase ${po.phase}`, `${payment.amount} via ${modeLabelOf(payment)} — PO ${po.poNumber}, pending accounts approval`);
+  event(po, req.user, 'Payment added', `Rs ${payment.amount} via ${payment.paidByCard ? 'card' : payment.paymentMode}${chargeText(payment.cardCharge)} - pending verification`);
+  logActivity(patient, req.user, `Payment added for Phase ${po.phase}`, `${payment.amount} via ${modeLabelOf(payment)}${chargeText(payment.cardCharge)} — PO ${po.poNumber}, pending accounts approval`);
   await patient.save();
   await po.save();
   await respond(res, po, patient, 201);
@@ -725,9 +951,10 @@ const updateMedicineRequest = asyncHandler(async (req, res) => {
 const stockReturner = (job, user) => async (line) => {
   const StockItem = require('../models/StockItem');
   const { moveStock } = require('./stockController');
-  const item = await StockItem.findOne({ code: line.code });
+  // Back to the item in use for that code, in any spelling (not to a deleted one of the same code).
+  const item = await require('../utils/stockCodes').findStockItem(StockItem, line.code);
   if (!item) return;
-  await moveStock(item, { type: 'return', quantity: line.actual, delta: Number(line.actual), user, refType: 'job', job: job._id, ref: `${job.poNumber || job.requestId} ${job.patientName}`, note: `Preparation reverted by admin for ${job.patientName} Phase ${job.phase}` });
+  await moveStock(item, { type: 'return', quantity: line.actual, delta: Number(line.actual), user, refType: 'job', job: job._id, ref: `${job.poNumber || job.requestId} ${job.patientName}`, note: `Preparation reverted by admin for ${job.patientName} Phase ${job.phase}`, via: line.formulaOf ? `${line.for} (formula of ${line.formulaOf})` : '' });
 };
 
 // Payments attached to the phase's other purchase orders: a revert on this PO never touches them.
@@ -778,24 +1005,29 @@ const deletePurchaseOrder = asyncHandler(async (req, res) => {
   const stage = stageOf(patient, po.phase);
   const request = findRequest(stage, po.medicineRequestId);
   const MedicineJob = require('../models/MedicineJob');
-  const job = request ? await MedicineJob.findOne({ patient: po.patient, phase: po.phase, requestId: request.requestId || 'legacy' }) : null;
+  const { linkedJobFilter, removeJob } = require('../utils/deletedPoJobs');
+  const jobs = await MedicineJob.find(linkedJobFilter(po));
+  const job = jobs.find((j) => j.requestId === po.medicineRequestId) || jobs[0] || null;
   const linked = new Set((po.paymentIds || []).map(String));
   const payments = (stage.payments || []).filter((p) => linked.has(String(p._id)));
   if (payments.some((p) => (p.refunds || []).length)) fail('A payment on this PO has refund history; it cannot be deleted. Settle it in Patient Details first.', 409);
   const copy = (value) => JSON.parse(JSON.stringify(value?.toObject ? value.toObject() : value ?? null));
   const now = new Date();
   // Everything as it was, before any change.
-  const data = { purchaseOrder: copy(po), medicineRequest: copy(request), medicineJob: copy(job), payments: payments.map(copy), phaseTransit: copy(stage.transit), medicineExplainDate: stage.medicineExplainDate || null, phasePurchaseOrder: stage.purchaseOrder || '' };
+  const data = { purchaseOrder: copy(po), medicineRequest: copy(request), medicineJob: copy(job), medicineJobs: jobs.map(copy), payments: payments.map(copy), phaseTransit: copy(stage.transit), medicineExplainDate: stage.medicineExplainDate || null, phasePurchaseOrder: stage.purchaseOrder || '' };
   // Undo the done steps first (stock returned, handover cleared, request and job cancelled), the same way an admin revert does.
   // A PO In Transit has not checked yet ("Verify PO details" not done) has nothing to undo: it is just removed.
   const before = po.status !== 'rejected' && po.status !== 'cancelled' ? buildPoView(po, patient.toObject(), { job: job ? job.toObject() : null }) : null;
-  if (before && before.steps.find((s) => s.key === 'details')?.state === 'done') {
+  if (before && request && before.steps.find((s) => s.key === 'details')?.state === 'done') {
     const { revertPoFrom } = require('../utils/revertFlow');
     try {
       await revertPoFrom('details', { po, patient, stage, request, job, steps: before.steps, foreignPaymentIds: await foreignPaymentIds(po), returnStock: job ? stockReturner(job, req.user) : async () => {}, reason: `PO deleted: ${reason}`, user: req.user, now });
     } catch (error) { if (!/Nothing to revert/.test(error.message)) throw error; }
   }
   // Then remove the records themselves.
+  const removedRequestIds = new Set(jobs.map((j) => j.requestId));
+  stage.medicineRequests = (stage.medicineRequests || []).filter((r) => !removedRequestIds.has(r.requestId || 'legacy'));
+  if (stage.medicineRequest && removedRequestIds.has(stage.medicineRequest.requestId || 'legacy')) stage.medicineRequest = { status: 'not_requested' };
   if (request) {
     if (stage.medicineRequest && (stage.medicineRequest.requestId || 'legacy') === (request.requestId || 'legacy') && !(stage.medicineRequests || []).includes(request)) stage.medicineRequest = { status: 'not_requested' };
     else stage.medicineRequests = (stage.medicineRequests || []).filter((r) => (r.requestId || 'legacy') !== (request.requestId || 'legacy'));
@@ -809,7 +1041,7 @@ const deletePurchaseOrder = asyncHandler(async (req, res) => {
   const DeletedRecord = require('../models/DeletedRecord');
   await DeletedRecord.create({ kind: 'purchase_order', refId: String(po._id), label: po.poNumber, patient: patient._id, patientName: patient.patientName || '', phase: po.phase, reason, deletedByName: req.user.name, deletedByRole: req.user.role, deletedAt: now, data });
   await patient.save();
-  if (job) { await MedicineJob.deleteOne({ _id: job._id }); emitMedicineJobChanged(req.app, job._id); }
+  for (const linkedJob of jobs) { await removeJob(linkedJob, req.user); emitMedicineJobChanged(req.app, linkedJob._id); }
   await PurchaseOrder.deleteOne({ _id: po._id });
   deletedPoIds.add(String(po._id));
   res.json({ success: true, deleted: { poNumber: po.poNumber, medicineRequest: Boolean(request), medicineJob: Boolean(job), payments: payments.length, paymentAmount: total } });
@@ -859,6 +1091,6 @@ const approvePaymentException = asyncHandler(async (req, res) => {
 module.exports = { listPaymentExceptions, approvePaymentException, readyNotDeliveredFrom, readyNotDelivered, listReadyNotDelivered,
   courierHandovers, listCourierHandovers,
   PO_VIEW_ROLES, PO_CREATE_ROLES, PO_VERIFY_ROLES,
-  loadPoViews, revertStep, deletePurchaseOrder, listPurchaseOrders, getPurchaseOrder, getPurchaseOrderForm, uploadPaperFiles, createPurchaseOrder, updatePurchaseOrder, addPurchaseOrderPayment,
+  loadPoViews, revertStep, deletePurchaseOrder, listPurchaseOrders, getPurchaseOrder, getPurchaseOrderForm, uploadPaperFiles, createPurchaseOrder, updatePurchaseOrder, adminEditPurchaseOrder, getAdminEditForm, addPurchaseOrderPayment,
   verifyDetails, verifyPayment, rejectPurchaseOrder, requestMedicine, updateMedicineRequest, activatePhase, updatePlan,
 };

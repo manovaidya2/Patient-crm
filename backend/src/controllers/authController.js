@@ -1,8 +1,8 @@
 const User = require('../models/User');
 const generateToken = require('../utils/generateToken');
 const { asyncHandler } = require('../middleware/errorHandler');
-const { ROLE_LABELS, isRetiredRole, isAdminLike } = require('../constants/roles');
-const { SUPER_ADMIN, SUPER_ADMIN_LABEL, isSuperAdmin, accountRole } = require('../constants/platform');
+const { ROLE_LABELS, isRetiredRole, retiredRoleMessage, isAdminLike } = require('../constants/roles');
+const { SUPER_ADMIN_LABEL, isSuperAdmin, accountRole, systemOfRole } = require('../constants/platform');
 const CrmAuditLog = require('../models/CrmAuditLog');
 const { dropOtherSockets } = require('../utils/sessionGuard');
 // The token this request came with (this device stays signed in after its own password change).
@@ -16,6 +16,8 @@ const formatUser = (user) => ({
   role: accountRole(user),
   roleLabel: isSuperAdmin(user) ? SUPER_ADMIN_LABEL : ROLE_LABELS[user.role],
   ...(isSuperAdmin(user) ? { isSuperAdmin: true } : {}),
+  // The business system this login works in ('operation', 'hr' ...). The Super Admin opens every system.
+  system: systemOfRole(accountRole(user)),
   phone: user.phone,
   isActive: user.isActive,
   deactivatedAt: user.deactivatedAt || null,
@@ -26,20 +28,16 @@ const formatUser = (user) => ({
 // @route   POST /api/auth/login
 // @access  Public
 const login = asyncHandler(async (req, res) => {
-  const { email, password } = req.body || {};
-  const identifier = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  const { email, password } = req.body;
 
-  if (!identifier || typeof password !== 'string' || !password) {
-    return res.status(400).json({ success: false, message: 'Email or username and password are required' });
+  if (!email || !password) {
+    return res.status(400).json({ success: false, message: 'Email and password are required' });
   }
 
-  const loginFilter = identifier.includes('@')
-    ? { email: identifier, $or: [{ role: { $ne: SUPER_ADMIN } }, { username: null }] }
-    : { username: identifier, role: SUPER_ADMIN };
-  const user = await User.findOne(loginFilter).select('+password');
+  const user = await User.findOne({ email: email.toLowerCase().trim() }).select('+password');
 
   if (!user || !(await user.matchPassword(password))) {
-    return res.status(401).json({ success: false, message: 'Invalid login credentials' });
+    return res.status(401).json({ success: false, message: 'Invalid email or password' });
   }
 
   if (!user.isActive) {
@@ -47,7 +45,7 @@ const login = asyncHandler(async (req, res) => {
   }
 
   if (isRetiredRole(user.role)) {
-    return res.status(403).json({ success: false, message: 'The Psychologist role has been retired. Family sessions are now done by the PCC. Ask the admin to give your account a new role.' });
+    return res.status(403).json({ success: false, message: retiredRoleMessage(user.role) });
   }
 
   const token = generateToken(user._id);

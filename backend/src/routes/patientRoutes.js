@@ -10,6 +10,8 @@ const {
   deletePatient,
   deletePatientAttachment,
   getPatientCallLogs,
+  getPatientPhoneCalls,
+  getPatientCallRecording,
   getPatientRecordRoom,
   addPoPaperImages,
   createPatient,
@@ -79,6 +81,9 @@ router.get('/payments-ledger', authorize(ROLES.ADMIN, ROLES.DOCTOR, ROLES.IN_TRA
 router.get('/refunds-ledger', authorize(ROLES.ADMIN, ROLES.DOCTOR, ROLES.IN_TRANSIT), getRefundsLedger);
 router.get('/pending-approvals', authorize(ROLES.ADMIN, ROLES.DOCTOR, ROLES.IN_TRANSIT), getPendingApprovals);
 router.get('/:id/calls', getPatientCallLogs);
+// Calls from the staff phones (call app) with their recordings: the patient's Calls tab.
+router.get('/:id/phone-calls', getPatientPhoneCalls);
+router.get('/:id/phone-calls/:callId/recording', getPatientCallRecording);
 router.get('/:id/record-room', getPatientRecordRoom);
 router.get('/payment-cancel-alerts', getPaymentCancelAlerts);
 router.get('/:id/purchase-orders', getPatientPurchaseOrders);
@@ -126,7 +131,7 @@ router.delete('/:id/stages/:number/family-sessions/notes/:noteId', authorize(...
 // Next appointment of an existing patient after a completed phase, booked by the PCC (like Reception's direct booking).
 // The Doctor too: the next-phase card of Treatment Delivery reads this form.
 const BOOK_APPOINTMENT_ROLES = [ROLES.ADMIN, ROLES.MANAGER, ROLES.DOCTOR, ROLES.ASSISTANT_DOCTOR];
-router.get('/:id/book-appointment', protect, authorize(...BOOK_APPOINTMENT_ROLES), require('../controllers/salesSheetController').getAppointmentBooking);
-router.post('/:id/book-appointment', protect, authorize(...BOOK_APPOINTMENT_ROLES), require('../controllers/salesSheetController').bookAppointmentForPatient);
+router.get('/:id/book-appointment', protect, authorize(...BOOK_APPOINTMENT_ROLES), require('../controllers/appointmentManagementController').getAppointmentBooking);
+router.post('/:id/book-appointment', protect, authorize(...BOOK_APPOINTMENT_ROLES), require('../controllers/appointmentManagementController').bookAppointmentForPatient);
 
 module.exports = router;

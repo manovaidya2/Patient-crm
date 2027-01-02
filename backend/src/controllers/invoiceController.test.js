@@ -361,3 +361,24 @@ test('previous PDF version is selected from stored revision history', async () =
   }, (error) => { throw error; });
   assert.equal(downloaded, 'original.pdf');
 });
+
+test('the Manager makes, corrects and deletes invoices like the Admin; invoice settings stay with the Admin', () => {
+  const { authorize } = require('../middleware/auth');
+  const routes = require('../routes/invoiceRoutes');
+  const passes = (roles, role, method) => { let ok = false; authorize(...roles)({ user: { role }, method }, { status() { return this; }, json() {} }, () => { ok = true; }); return ok; };
+  // Every request goes through the page-wide list first, then the list of its own route.
+  const can = (role, method, roles) => passes(routes.INVOICE_ROLES, role, method) && passes(roles, role, method);
+  for (const role of ['admin', 'manager']) {
+    assert.equal(can(role, 'POST', routes.INVOICE_ROLES), true, `${role} creates`);
+    assert.equal(can(role, 'PUT', routes.INVOICE_EDIT_ROLES), true, `${role} edits`);
+    assert.equal(can(role, 'DELETE', routes.INVOICE_DELETE_ROLES), true, `${role} deletes`);
+  }
+  assert.equal(can('post_counselor', 'PUT', routes.INVOICE_EDIT_ROLES), true);
+  assert.equal(can('post_counselor', 'DELETE', routes.INVOICE_DELETE_ROLES), false);
+  assert.equal(can('receptionist', 'POST', routes.INVOICE_ROLES), true);
+  assert.equal(can('receptionist', 'PUT', routes.INVOICE_EDIT_ROLES), false);
+  assert.equal(can('doctor', 'DELETE', routes.INVOICE_DELETE_ROLES), false);
+  assert.equal(can('medicine_department', 'POST', routes.INVOICE_ROLES), false);
+  // Settings are a route for the Admin alone.
+  assert.equal(passes(['admin'], 'manager', 'PUT'), false);
+});

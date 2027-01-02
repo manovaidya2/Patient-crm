@@ -13,6 +13,7 @@ function releasePaymentReview(patient, stage, request, phasePos = []) {
       id: String(p._id), phase: s.number, forRelease: s.number === stage.number && scopedIds.has(String(p._id)),
       amount: p.amount, date: p.date, mode: p.paymentMode || '', bank: p.payToBankName || '', bankId: p.payToBank ? String(p.payToBank) : '',
       utr: p.utr || '', transactionId: p.transactionId || '', utrEntries: p.utrEntries || [], splits: p.splits || [],
+      paidByCard: Boolean(p.paidByCard), cardCharge: Number(p.cardCharge || 0),
       receivedBy: p.receivedBy || '', recordedByName: p.recordedByName || '', notes: p.notes || '',
       approvalStatus: p.approvalStatus || 'approved', approvedByName: p.approvedByName || '', approvedAt: p.approvedAt || null,
       screenshots: files.filter((file, i) => file.url && files.findIndex((other) => other.url === file.url) === i),

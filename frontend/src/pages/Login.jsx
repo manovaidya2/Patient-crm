@@ -1,55 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
-import { Link, Navigate, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
-import { Lock, AlertCircle } from 'lucide-react';
+import { useState } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
+import { Lock, Mail, AlertCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import Input from '../components/ui/Input.jsx';
 import Button from '../components/ui/Button.jsx';
 import { getDefaultRoute } from '../constants/roles.js';
 import BrandLogo from '../components/BrandLogo.jsx';
-import { marketingModuleUrl } from '../systems/registry.js';
-
-// On phones the marketing app owns the viewport. Desktop keeps the login URL
-// and mirrors the active page from the frame.
-const MarketingLogin = () => {
-  const navigate = useNavigate();
-  const location = useLocation();
-  const frame = useRef(null);
-  const [mobile] = useState(() => window.matchMedia('(max-width: 767px)').matches);
-  const [src] = useState(() => {
-    const url = marketingModuleUrl();
-    if (location.hash) url.hash = location.hash;
-    return url.toString();
-  });
-  const marketingOrigin = new URL(src).origin;
-
-  useEffect(() => {
-    if (mobile) {
-      window.location.replace(src);
-      return;
-    }
-    const receive = (event) => {
-      if (event.source !== frame.current?.contentWindow || event.origin !== marketingOrigin) return;
-      if (event.data?.type !== 'marketing:state' || !event.data.page) return;
-      const hash = `#${event.data.page}`;
-      if (window.location.hash !== hash) {
-        navigate({ pathname: '/login', search: '?system=marketing', hash }, { replace: true });
-      }
-    };
-    window.addEventListener('message', receive);
-    return () => window.removeEventListener('message', receive);
-  }, [navigate, marketingOrigin, mobile, src]);
-
-  if (mobile) return <a className="block p-4" href={src}>Open Marketing CRM</a>;
-  return <iframe ref={frame} title="Marketing CRM" src={src}
-    className="fixed inset-0 block h-full w-full border-0 bg-cream"
-    style={{ height: '100dvh', width: '100dvw' }} />;
-};
 
 const Login = () => {
-  const { login, user } = useAuth();
+  const { login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const [searchParams] = useSearchParams();
   const [form, setForm] = useState({ email: '', password: '' });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -72,10 +33,6 @@ const Login = () => {
       setLoading(false);
     }
   };
-
-  if (searchParams.get('system') === 'marketing') return <MarketingLogin />;
-
-  if (user) return <Navigate to={getDefaultRoute(user.role)} replace />;
 
   return (
     <div className="min-h-screen w-full flex bg-cream">
@@ -136,13 +93,13 @@ const Login = () => {
             <Input
               id="email"
               name="email"
-              label="Email or username"
-              autoCapitalize="none"
-              spellCheck={false}
+              type="email"
+              label="Email"
+              placeholder="you@company.com"
               value={form.email}
               onChange={handleChange}
               required
-              autoComplete="username"
+              autoComplete="email"
             />
             <Input
               id="password"
@@ -160,13 +117,6 @@ const Login = () => {
               {loading ? 'Logging in…' : 'Log in'}
             </Button>
           </form>
-
-          <Link
-            to="/login?system=marketing"
-            className="mt-4 flex w-full items-center justify-center rounded-[10px] border border-cardline bg-white px-4 py-2.5 text-sm font-bold text-teal-950 hover:border-sage/50"
-          >
-            Log in to Marketing CRM
-          </Link>
 
           <div className="mt-8 flex items-center gap-2 text-xs text-teal-900/40">
             <Lock size={13} />

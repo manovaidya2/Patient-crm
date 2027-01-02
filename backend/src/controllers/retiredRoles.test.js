@@ -43,3 +43,18 @@ test('an existing session of a retired-role account is refused', async () => {
     assert.equal(res.statusCode, 403);
   } finally { User.findById = originalFind; process.env.JWT_SECRET = secret; }
 });
+
+test('HR is retired (the HR system was removed): not creatable, existing accounts keep the role but cannot sign in', async () => {
+  assert.equal(isRetiredRole(ROLES.HR), true);
+  assert.equal(CREATABLE_ROLES.includes(ROLES.HR), false);
+  assert.equal(STORED_ROLES.includes(ROLES.HR), true);
+  assert.match(ROLE_LABELS[ROLES.HR], /retired/);
+  const original = User.findOne;
+  User.findOne = () => ({ select: async () => ({ _id: 'u2', role: ROLES.HR, isActive: true, matchPassword: async () => true }) });
+  try {
+    const res = response();
+    await authController.login({ body: { email: 'hr@x.com', password: 'secret12' } }, res, (err) => { throw err; });
+    assert.equal(res.statusCode, 403);
+    assert.match(res.body.message, /HR system has been removed/);
+  } finally { User.findOne = original; }
+});

@@ -38,9 +38,9 @@ const STAGES = [
     checks: ['Formulation sheet received from the doctor; patient name and ID match', 'Age group and supply part match the purchase order', 'Every medicine, dose, timing and total quantity is clear', 'Unclear points asked to the doctor - nothing assumed'],
     fields: [] },
   { key: 'stock', n: 3, label: 'Stock match', hi: 'स्टॉक मिलान', roles: MED, sop: 'SOP 6 · D-19',
-    purpose: 'Every ingredient and bottle is in stock with a valid batch; shortages are requested now, not when the shelf is empty.',
-    checks: ['Required quantities compared with Stocks (table below)', 'Batch / expiry valid beyond the treatment end date', 'Bottles, droppers, pouches, chits and labels available', 'Shortage request raised where needed'],
-    // The batch of each item is already shown in the stock table (from Stocks), so nothing is typed here.
+    purpose: 'Every ingredient and bottle is in stock; shortages are requested now, not when the shelf is empty.',
+    // Batch / expiry is not checked any more (taken out 2026-12-08). Older jobs that ticked it keep the tick in their record.
+    checks: ['Required quantities compared with Stocks (table below)', 'Bottles, droppers, pouches, chits and labels available', 'Shortage request raised where needed'],
     fields: [] },
   { key: 'prepare', n: 4, label: 'Medicine preparation', hi: 'दवा बनाना', roles: MED, sop: 'SOP S1 · D-11-14',
     purpose: 'Prepare in prescription order for one patient at a time. Completing this stage draws the actual quantities from Stocks.',
@@ -149,21 +149,28 @@ function buildJobView(jobDoc, { stocks = [], payment = null, master = null, incl
     };
   });
   const stockByCode = stockCodeMap(stocks);
+  // The formula of a medicine (Combined Formulation), so "Add medicine" shows its components as soon as it is picked.
+  const stockById = new Map(stocks.map((s) => [String(s._id), s]));
+  const formulaOf = (s) => {
+    if (!require('./stockFormula').hasFormula(s)) return null;
+    const ingredients = s.formula.ingredients.map((g) => { const c = stockById.get(String(g.item)); return c ? { code: c.code, name: c.name, unit: c.unit, qty: Number(g.qty) } : null; }).filter(Boolean);
+    return ingredients.length ? { per: Number(s.formula.per), version: Number(s.formula.version || 1), ingredients } : null;
+  };
   const needs = job.formulation ? require('../constants/formulationMaster').stockNeeds(job.formulation) : [];
   const stockTable = needs.map((n) => {
     const item = stockByCode.get(n.code);
     let needInStock = n.qty; let convertible = true;
     if (item && item.unit !== n.unit) {
-      if (n.unit === 'spoon' && item.unit === 'g' && item.gramsPerSpoon) needInStock = Math.round(n.qty * item.gramsPerSpoon * 100) / 100;
-      else if (n.unit === 'drop' && item.unit === 'ml' && item.dropsPerMl) needInStock = Math.round((n.qty / item.dropsPerMl) * 100) / 100;
+      // spoon / drop by the item's size, or a unit that converts by itself (kg -> g, litre -> ml).
+      const factor = require('./stockUnits').sheetToStock(n.unit, item);
+      if (factor != null) needInStock = Math.round(n.qty * factor * 100) / 100;
       else convertible = false;
     }
     const available = item ? Number(item.currentStock || 0) : null;
     return {
-      ...n, itemId: item ? String(item._id) : null, stockUnit: item?.unit || '', available, needInStock: convertible ? needInStock : null, convertible,
+      ...n, itemId: item ? String(item._id) : null, itemCode: item?.code || '', itemName: item?.name || '', stockUnit: item?.unit || '', available, needInStock: convertible ? needInStock : null, convertible,
       balance: item && convertible ? Math.round((available - needInStock) * 100) / 100 : null,
-      expiryDate: iso(item?.expiryDate), batchNo: item?.batchNo || '',
-      status: !item ? 'missing' : !convertible ? 'manual' : available < needInStock ? 'short' : item.expiryDate && job.readyByDate && new Date(item.expiryDate) < new Date(new Date(job.readyByDate).getTime() + (job.formulation?.days || 0) * 86400000) ? 'expires' : 'ok',
+      status: !item ? 'missing' : !convertible ? 'manual' : available < needInStock ? 'short' : 'ok',
     };
   });
   const u = urgency(job.readyByDate, now);
@@ -186,11 +193,13 @@ function buildJobView(jobDoc, { stocks = [], payment = null, master = null, incl
     // Days late against the date fixed in post counselling: made (final check) and released to In Transit.
     delay: medicineDelays({ expected: job.readyByDate, madeAt: done.get('final')?.doneAt, releasedAt: done.get('release')?.doneAt, ...dispatch, now }),
     formulation: job.formulation || null,
+    // The Admin changed the sheet at a later step: shown on the steps done before it.
+    sheetChanges: (job.sheetChanges || []).map((c) => ({ ...c, at: iso(c.at) })),
     stockTable,
     // Sheet medicines with no Stocks item: picked (or made without Stocks) at preparation.
     unlinked: job.formulation ? require('../constants/formulationMaster').unlinkedLines(job.formulation) : [],
     // Items the sheet editor and the preparer can pick from.
-    stockOptions: stocks.map((s) => ({ code: s.code, name: s.name, unit: s.unit, available: Number(s.currentStock || 0), gramsPerSpoon: s.gramsPerSpoon || null, dropsPerMl: s.dropsPerMl || null })),
+    stockOptions: stocks.map((s) => ({ code: s.code, aliases: s.codeAliases || [], name: s.name, nameHindi: s.nameHindi || '', kind: s.kind || 'medicine', unit: s.unit, available: Number(s.currentStock || 0), gramsPerSpoon: s.gramsPerSpoon || null, dropsPerMl: s.dropsPerMl || null, components: formulaOf(s)?.ingredients.length || 0, formula: formulaOf(s) })),
     consumption: (job.consumption || []).map((c) => ({ ...c, txId: c.txId ? String(c.txId) : null })),
     // Chit numbers follow the sheet as it is now (a removed medicine leaves it and the rest count again).
     chits: (() => { const numbers = require('../constants/formulationMaster').sheetNumbers(job.formulation); const removed = new Set((job.formulation?.lines || []).filter((l) => l.removed).map((l) => l.key)); return (job.chits || []).filter((c) => !removed.has(c.itemKey)).map((c) => ({ ...c, chitNo: numbers.get(c.itemKey) ?? c.chitNo, confirmedAt: iso(c.confirmedAt) })); })(),
@@ -221,6 +230,8 @@ function jobSummary(jobDoc) {
   const v = buildJobView(jobDoc);
   return {
     id: v.id, status: v.status, currentKey: v.currentKey, progress: v.progress, hold: v.hold, returned: v.returned, photos: v.photos, urgency: v.urgency, readyByDate: v.readyByDate, delay: v.delay, boxReceipt: v.boxReceipt,
+    // In Transit's release request (asked from the PO timeline's "Request medicine release" step).
+    releaseRequest: v.releaseRequest,
     currentLabel: v.status === 'released' ? 'Released to In Transit' : v.status === 'ready' ? 'Medicine ready - awaiting release' : (STAGES[v.currentStage]?.label || ''),
     stages: v.stages.map((s) => ({
       key: s.key, n: s.n, label: s.label, state: s.state, doneAt: s.doneAt, doneByName: s.doneByName, purpose: s.purpose || '', roles: s.roles, checks: s.checks,

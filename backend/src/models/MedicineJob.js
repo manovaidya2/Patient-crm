@@ -136,11 +136,13 @@ const medicineJobSchema = new mongoose.Schema(
     },
     formulation: { type: mongoose.Schema.Types.Mixed, default: null },
     consumption: {
-      type: [{ code: String, name: String, unit: String, planned: Number, actual: Number, txId: { type: mongoose.Schema.Types.ObjectId, default: null }, key: String, outside: Boolean, sheetUnit: String, _id: false }],
+      type: [{ code: String, name: String, unit: String, planned: Number, actual: Number, txId: { type: mongoose.Schema.Types.ObjectId, default: null }, key: String, outside: Boolean, sheetUnit: String, for: String, formulaOf: String, _id: false }],
       default: [],
     },
     chits: {
-      type: [{ key: String, itemKey: String, chitNo: Number, n: Number, of: Number, name: String, when: String, dose: String, days: Number, note: String, confirmed: { type: Boolean, default: false }, confirmedByName: String, confirmedAt: Date, _id: false }],
+      type: [{ key: String, itemKey: String, chitNo: Number, n: Number, of: Number, name: String, when: String, dose: String, days: Number, note: String, confirmed: { type: Boolean, default: false }, confirmedByName: String, confirmedAt: Date,
+        // The Medicine Department corrected this chit at packing: { byName, at, was: { when, dose, note } } (utils/chitEdit).
+        edited: { type: mongoose.Schema.Types.Mixed, default: undefined }, _id: false }],
       default: [],
     },
     // overview: all medicines together; paperSets: every page of each dose / treatment paper (papers = older Photo B).
@@ -153,6 +155,9 @@ const medicineJobSchema = new mongoose.Schema(
     // The doctor approved the treatment scope (section C) at step 2: { at, byName, byRole, edited, poNumber }.
     scopeApproval: { type: mongoose.Schema.Types.Mixed, default: undefined },
     reverts: { type: [revertSchema], default: [] },
+    // The Admin changed the formulation sheet at a later step (user, 2026-12-18): [{ at, byName, stageKey, stageLabel,
+    // status, changes, stock: ["CODE -2 g (returned)", ...] }]. The steps done before it stay done and show this.
+    sheetChanges: { type: [mongoose.Schema.Types.Mixed], default: [] },
   },
   { timestamps: true }
 );
@@ -162,5 +167,8 @@ medicineJobSchema.set('optimisticConcurrency', true);
 
 // The fulfilment queue: one status, soonest ready date first.
 medicineJobSchema.index({ status: 1, readyByDate: 1, createdAt: -1 });
+
+// Plain reads of medicine jobs take the record from memory when the database says it has not changed (utils/recordCache).
+medicineJobSchema.plugin(require('../utils/recordCache').plugin);
 
 module.exports = mongoose.model('MedicineJob', medicineJobSchema);

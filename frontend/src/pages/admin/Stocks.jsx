@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import useStaleState from '../../hooks/useStaleState.js';
-import { AlertTriangle, Boxes, History, Plus, Search, Trash2 } from 'lucide-react';
+import { AlertTriangle, Boxes, CheckCircle2, FlaskConical, History, Leaf, Package, Plus, Search, Trash2, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { ROLES, roleAllowed } from '../../constants/roles.js';
 import api from '../../api/axios.js';
@@ -9,41 +9,62 @@ import Badge from '../../components/ui/Badge.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import Drawer from '../../components/ui/Drawer.jsx';
 import { Chip, FieldLabel, poInput } from '../../components/purchaseOrders/CreatePurchaseOrderModal.jsx';
-import { PageHeader, StatRow, StatTile } from '../../components/ui/Layout.jsx';
+import { PageHeader } from '../../components/ui/Layout.jsx';
+import FormulaTab, { FORMULATION_UNITS } from '../../components/stocks/FormulaTab.jsx';
 
+// A medicine and packing material keep the first six units; a component (raw material) can also be kept in the rest.
 const UNITS = ['ml', 'g', 'tablet', 'spoon', 'drop', 'piece'];
-const KINDS = [['medicine', 'Medicine'], ['component', 'Component'], ['packing', 'Packing material']];
+const COMPONENT_UNITS = [...UNITS, 'kg', 'mg', 'litre', 'capsule', 'packet'];
+const unitsFor = (kind) => (kind === 'component' ? COMPONENT_UNITS : kind === 'formulation' ? FORMULATION_UNITS : UNITS);
+// Components holds the medicines and the raw material (the Medicines tab was folded into it on 2026-12-17).
+const KINDS = [['medicine', 'Medicine'], ['component', 'Raw material'], ['packing', 'Packing material']];
+// The tabs of the page, each with its own list and ledger. Combined Formulation holds what is made from components.
+const TABS = [['component', 'Components'], ['formula', 'Combined Formulation'], ['packing', 'Packing']];
+const TAB_KINDS = { component: ['component', 'medicine'], formula: ['formulation'], packing: ['packing'] };
+const LEDGER_KIND = { component: 'component', formula: 'formulation', packing: 'packing' };
+const TAB_ITEM = { component: 'component', packing: 'packing item' };
+const TAB_ICON = { component: Leaf, formula: FlaskConical, packing: Package };
+const KIND_LABEL = { component: 'Raw material', medicine: 'Medicine', formulation: 'Formulation', packing: 'Packing' };
+const KIND_ORDER = { component: 0, medicine: 0, formulation: 1, packing: 2 };
+const TAB_HINT = {
+  component: 'Medicines and raw material. Formulations in Combined Formulation are made from these.',
+  formula: 'Made from components. Making one takes its components out of stock; using it draws only the formulation.',
+  packing: 'Bottles, boxes and pouches.',
+};
 const day = (v) => (v ? new Date(v).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
 const dateTime = (v) => (v ? new Date(v).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
 const num = (v) => (Number.isInteger(Number(v)) ? String(v) : String(Math.round(Number(v) * 1000) / 1000));
 const ErrorText = ({ children }) => (children ? <p className="rounded-lg bg-[#8C3B2E]/8 px-3 py-2 text-sm text-[#8C3B2E]">{children}</p> : null);
 
-function ItemModal({ open, onClose, onSaved, item }) {
-  const blank = { code: '', name: '', nameHindi: '', kind: 'medicine', unit: 'g', openingStock: '', minLevel: '', batchNo: '', expiryDate: '', gramsPerSpoon: '', dropsPerMl: '', notes: '' };
+function ItemModal({ open, onClose, onSaved, item, kind = 'medicine' }) {
+  const blank = { code: '', name: '', nameHindi: '', kind, unit: 'g', openingStock: '', minLevel: '', gramsPerSpoon: '', dropsPerMl: '', notes: '' };
   const [form, setForm] = useState(blank);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => { if (open) { setError(''); setForm(item ? { ...blank, ...item, expiryDate: item.expiryDate ? item.expiryDate.slice(0, 10) : '', gramsPerSpoon: item.gramsPerSpoon ?? '', dropsPerMl: item.dropsPerMl ?? '' } : blank); } }, [open, item]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (open) { setError(''); setForm(item ? { ...blank, ...item, gramsPerSpoon: item.gramsPerSpoon ?? '', dropsPerMl: item.dropsPerMl ?? '' } : blank); } }, [open, item]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  // A unit only a component can have goes back to grams when the kind changes.
+  const setKind = (next) => setForm((f) => ({ ...f, kind: next, unit: unitsFor(next).includes(f.unit) ? f.unit : 'g' }));
+  // A formulation, or a component used in one, keeps its kind and unit (the recipe counts in them).
+  const formulation = item?.kind === 'formulation';
+  const locked = formulation ? 'A formulation stays a formulation, in the unit it was made in.' : item?.usedIn?.length ? `Used in ${item.usedIn.map((m) => m.name).join(', ')}: its kind and unit stay as they are.` : '';
   const submit = async (e) => {
     e.preventDefault(); setBusy(true); setError('');
     try { const { data } = item ? await api.patch(`/stocks/${item.id}`, form) : await api.post('/stocks', form); onSaved(data.item); }
     catch (err) { setError(err.response?.data?.message || 'Could not save'); } finally { setBusy(false); }
   };
   return (
-    <Modal open={open} onClose={() => !busy && onClose()} title={item ? `Edit ${item.code}` : 'New stock item'} className="max-w-xl">
+    <Modal open={open} onClose={() => !busy && onClose()} title={item ? `Edit ${item.code}` : form.kind === 'packing' ? 'New packing item' : 'New component'} className="max-w-xl">
       <form onSubmit={submit} className="space-y-3">
         <ErrorText>{error}</ErrorText>
         <div className="grid gap-3 sm:grid-cols-2">
-          <FieldLabel label="Code" required><input className={poInput} required maxLength={40} disabled={busy} value={form.code} onChange={(e) => set('code', e.target.value.toUpperCase())} placeholder="e.g. MEDHYA-GHRIT" /></FieldLabel>
+          <FieldLabel label="Code"><input className={poInput} maxLength={40} disabled={busy} value={form.code} onChange={(e) => set('code', e.target.value.toUpperCase())} placeholder={item ? 'Empty = keep the code' : 'Empty = made from the name'} /></FieldLabel>
           <FieldLabel label="Name" required><input className={poInput} required value={form.name} onChange={(e) => set('name', e.target.value)} /></FieldLabel>
           <FieldLabel label="Hindi name"><input className={poInput} value={form.nameHindi} onChange={(e) => set('nameHindi', e.target.value)} /></FieldLabel>
-          <div><p className="mb-1 text-sm font-medium text-charcoal">Kind</p><div className="flex flex-wrap gap-1.5">{KINDS.map(([v, l]) => <Chip key={v} active={form.kind === v} onClick={() => set('kind', v)}>{l}</Chip>)}</div></div>
-          <div><p className="mb-1 text-sm font-medium text-charcoal">Unit<span className="text-red-700"> *</span></p><div className="flex flex-wrap gap-1.5">{UNITS.map((u) => <Chip key={u} active={form.unit === u} disabled={busy} onClick={() => set('unit', u)}>{u}</Chip>)}</div>{item && <p className="mt-1 text-xs text-charcoal/55">Current stock: {num(item.currentStock)} {form.unit}. Changing the unit keeps this quantity.</p>}</div>
+          <div><p className="mb-1 text-sm font-medium text-charcoal">Kind</p><div className="flex flex-wrap gap-1.5">{formulation ? <Chip active disabled>Formulation</Chip> : KINDS.map(([v, l]) => <Chip key={v} active={form.kind === v} disabled={busy || Boolean(locked)} onClick={() => setKind(v)}>{l}</Chip>)}</div>{locked && <p className="mt-1 text-xs text-charcoal/55">{locked}</p>}</div>
+          <div><p className="mb-1 text-sm font-medium text-charcoal">Unit<span className="text-red-700"> *</span></p><div className="flex flex-wrap gap-1.5">{unitsFor(form.kind).map((u) => <Chip key={u} active={form.unit === u} disabled={busy || formulation || Boolean(item?.usedIn?.length)} onClick={() => set('unit', u)}>{u}</Chip>)}</div>{item && <p className="mt-1 text-xs text-charcoal/55">Current stock: {num(item.currentStock)} {form.unit}. Changing the unit keeps this quantity.</p>}</div>
           {!item && <FieldLabel label="Opening stock"><input className={poInput} inputMode="decimal" value={form.openingStock} onChange={(e) => set('openingStock', e.target.value)} /></FieldLabel>}
           <FieldLabel label="Minimum level (low-stock alert)"><input className={poInput} inputMode="decimal" value={form.minLevel} onChange={(e) => set('minLevel', e.target.value)} /></FieldLabel>
-          <FieldLabel label="Batch no."><input className={poInput} value={form.batchNo} onChange={(e) => set('batchNo', e.target.value)} /></FieldLabel>
-          <FieldLabel label="Expiry date"><input className={poInput} type="date" value={form.expiryDate} onChange={(e) => set('expiryDate', e.target.value)} /></FieldLabel>
           <FieldLabel label="Grams per spoon (if stocked in g, dosed in spoons)"><input className={poInput} inputMode="decimal" value={form.gramsPerSpoon} onChange={(e) => set('gramsPerSpoon', e.target.value)} /></FieldLabel>
           <FieldLabel label="Drops per ml (if stocked in ml, dosed in drops)"><input className={poInput} inputMode="decimal" value={form.dropsPerMl} onChange={(e) => set('dropsPerMl', e.target.value)} /></FieldLabel>
           <FieldLabel label="Notes" className="sm:col-span-2"><input className={poInput} value={form.notes} onChange={(e) => set('notes', e.target.value)} /></FieldLabel>
@@ -55,25 +76,31 @@ function ItemModal({ open, onClose, onSaved, item }) {
   );
 }
 
+// A formulation is never received (it is made: "Make more"), so it opens on "Stock reduced".
+const MOVE_TYPES = [['add', 'Stock received'], ['return', 'Returned from job'], ['consume', 'Stock reduced'], ['adjust', 'Physical count correction']];
 function MoveModal({ open, onClose, onSaved, item }) {
-  const [form, setForm] = useState({ type: 'add', quantity: '', batchNo: '', expiryDate: '', note: '' });
+  const formulation = item?.kind === 'formulation';
+  const start = () => ({ type: formulation ? 'consume' : 'add', quantity: '', note: '' });
+  const [form, setForm] = useState(start);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => { if (open) { setForm({ type: 'add', quantity: '', batchNo: item?.batchNo || '', expiryDate: '', note: '' }); setError(''); } }, [open, item]);
+  useEffect(() => { if (open) { setForm(start()); setError(''); } }, [open, item]); // eslint-disable-line react-hooks/exhaustive-deps
   const submit = async (e) => {
     e.preventDefault(); setBusy(true); setError('');
-    try { const { data } = await api.post(`/stocks/${item.id}/transactions`, form); onSaved(data.item); }
+    try { const { data } = await api.post(`/stocks/${item.id}/transactions`, form); onSaved(data); }
     catch (err) { setError(err.response?.data?.message || 'Could not save'); } finally { setBusy(false); }
   };
   if (!item) return null;
+  const down = form.type === 'consume';
+  const noteNeeded = form.type === 'adjust' || down;
   return (
     <Modal open={open} onClose={() => !busy && onClose()} title={`${item.name} · ${num(item.currentStock)} ${item.unit} in stock`} className="max-w-md">
       <form onSubmit={submit} className="space-y-3">
         <ErrorText>{error}</ErrorText>
-        <div className="flex flex-wrap gap-1.5">{[['add', 'Stock received'], ['return', 'Returned from job'], ['adjust', 'Physical count correction']].map(([v, l]) => <Chip key={v} active={form.type === v} onClick={() => setForm((f) => ({ ...f, type: v }))}>{l}</Chip>)}</div>
+        <div className="flex flex-wrap gap-1.5">{MOVE_TYPES.filter(([v]) => !(formulation && v === 'add')).map(([v, l]) => <Chip key={v} active={form.type === v} onClick={() => setForm((f) => ({ ...f, type: v }))}>{l}</Chip>)}</div>
+        {formulation && <p className="text-xs text-charcoal/60">To add to a formulation, use "Make more" in Combined Formulation: it also takes its components out of stock.</p>}
         <FieldLabel label={form.type === 'adjust' ? `Counted stock (${item.unit})` : `Quantity (${item.unit})`} required><input className={poInput} required inputMode="decimal" value={form.quantity} onChange={(e) => setForm((f) => ({ ...f, quantity: e.target.value }))} /></FieldLabel>
-        {form.type === 'add' && <div className="grid gap-3 sm:grid-cols-2"><FieldLabel label="Batch no."><input className={poInput} value={form.batchNo} onChange={(e) => setForm((f) => ({ ...f, batchNo: e.target.value }))} /></FieldLabel><FieldLabel label="Expiry date"><input className={poInput} type="date" value={form.expiryDate} onChange={(e) => setForm((f) => ({ ...f, expiryDate: e.target.value }))} /></FieldLabel></div>}
-        <FieldLabel label="Note" required={form.type === 'adjust'}><input className={poInput} value={form.note} onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))} placeholder={form.type === 'adjust' ? 'Why the count differs' : 'Supplier / invoice'} /></FieldLabel>
+        <FieldLabel label="Note" required={noteNeeded}><input className={poInput} required={noteNeeded} value={form.note} onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))} placeholder={form.type === 'adjust' ? 'Why the count differs' : down ? 'Why it is reduced (used, damaged ...)' : form.type === 'return' ? 'Which job it came back from' : 'Supplier / invoice'} /></FieldLabel>
         <div className="flex justify-end gap-2"><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? 'Saving...' : 'Save'}</Button></div>
       </form>
     </Modal>
@@ -98,80 +125,183 @@ function BottleCell({ b }) {
   );
 }
 
+// One tab of the page as a card: what it holds, how many, and what needs a look.
+function TabCard({ icon: Icon, label, value, sub, alert = false, active, onClick }) {
+  return (
+    <button type="button" role="tab" aria-selected={active} onClick={onClick}
+      className={`flex min-w-0 items-center gap-3 rounded-[14px] border bg-white px-3.5 py-3 text-left transition-colors ${active ? 'border-sage shadow-[0_0_0_1px_#657B6C]' : 'border-[#E8DFCB] hover:border-sage/60'}`}>
+      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${active ? 'bg-sage text-white' : 'bg-[#E9EFE9] text-sage'}`}><Icon size={19} /></span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[10.5px] font-bold uppercase tracking-wide text-charcoal/55">{label}</span>
+        <span className="flex items-baseline gap-2"><span className="font-display text-[22px] font-extrabold leading-tight text-charcoal">{value}</span><span className={`min-w-0 truncate text-[11.5px] ${alert ? 'font-bold text-[#C2410C]' : 'text-charcoal/55'}`}>{sub}</span></span>
+      </span>
+    </button>
+  );
+}
+
 export default function Stocks() {
   const [items, setItems] = useStaleState('stocks', null);
   const [error, setError] = useState('');
+  // The search looks through every tab at once (components, medicines and packing together).
   const [query, setQuery] = useState('');
-  const [kind, setKind] = useState('');
+  // 'low': only the items at or below their minimum, again from every tab.
+  const [only, setOnly] = useState('');
+  const [tab, setTab] = useState('component');
+  // The formulation to open in Combined Formulation (from a component's "used in").
+  const [formulaFocus, setFormulaFocus] = useState('');
+  // The doctor (and the admin) makes, edits, reduces and deletes a formulation; the Medicine Department only makes more.
+  const [can, setCan] = useState({ create: false, make: false });
   const [editing, setEditing] = useState(null);
   const [itemOpen, setItemOpen] = useState(false);
   const [moving, setMoving] = useState(null);
+  // Whose ledger is open: one item (the item), or a whole tab ({ tabKind, title }). Not { kind }: every item has a kind too.
   const [ledgerOf, setLedgerOf] = useState(null);
-  const [ledger, setLedger] = useState([]);
+  const [ledger, setLedger] = useState(null);
   const { user } = useAuth();
   // Admin / Manager / Doctor delete an item: it leaves this list, its ledger stays.
-  const canDelete = roleAllowed([ROLES.ADMIN, ROLES.DOCTOR], user);
+  const canDelete = roleAllowed([ROLES.ADMIN, ROLES.DOCTOR, ROLES.MEDICINE_DEPARTMENT], user);
+  const load = useCallback(async () => {
+    try { const { data } = await api.get('/stocks', { skipCache: true }); setItems(data.items); setCan({ create: Boolean(data.canCreateFormulation), make: Boolean(data.canMakeFormulation) }); setError(''); }
+    catch (err) { setError(err.response?.data?.message || 'Could not load stocks'); }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); }, [load]);
   const remove = async (item) => {
     if (!window.confirm(`Delete ${item.code} - ${item.name} from Stocks? Its ledger and old records are kept.`)) return;
-    try { await api.delete(`/stocks/${item.id}`); setItems((old) => (old || []).filter((x) => x.id !== item.id)); setError(''); }
+    try { await api.delete(`/stocks/${item.id}`); setError(''); load(); }
     catch (err) { setError(err.response?.data?.message || 'Could not delete the item'); }
   };
-  const load = useCallback(async () => {
-    try { const { data } = await api.get('/stocks', { skipCache: true }); setItems(data.items); setError(''); }
-    catch (err) { setError(err.response?.data?.message || 'Could not load stocks'); }
-  }, []);
-  useEffect(() => { load(); }, [load]);
   useEffect(() => {
     if (!ledgerOf) return;
-    api.get('/stocks/ledger', { params: ledgerOf === 'all' ? { limit: 200 } : { item: ledgerOf.id }, skipCache: true }).then(({ data }) => setLedger(data.rows)).catch(() => setLedger([]));
+    setLedger(null);
+    api.get('/stocks/ledger', { params: ledgerOf.tabKind ? { kind: ledgerOf.tabKind, limit: 300 } : { item: ledgerOf.id }, skipCache: true }).then(({ data }) => setLedger(data.rows)).catch(() => setLedger([]));
   }, [ledgerOf]);
-  const upsert = (item) => { setItems((old) => { const i = (old || []).findIndex((x) => x.id === item.id); if (i < 0) return [...(old || []), item]; const next = [...old]; next[i] = item; return next; }); setItemOpen(false); setMoving(null); setEditing(null); };
+  const saved = () => { setItemOpen(false); setMoving(null); setEditing(null); load(); };
+  // What the last stock entry changed, shown as a message and as a mark on its row.
+  const [lastMove, setLastMove] = useState(null);
+  const moved = (data) => {
+    const tx = data.transaction || {};
+    setLastMove({ item: { code: data.item.code, name: data.item.name, unit: data.item.unit, delta: Number(tx.delta) || 0, now: data.item.currentStock } });
+    saved();
+  };
+  const recent = new Map(lastMove ? [[lastMove.item.code, lastMove.item]] : []);
+  const signed = (m) => `${m.delta > 0 ? '+' : '−'}${num(Math.abs(m.delta))} ${m.unit}`;
+
+  const all = items || [];
   const q = query.trim().toLowerCase();
-  const rows = (items || []).filter((i) => (!kind || i.kind === kind) && (!q || [i.code, i.name, i.nameHindi].some((v) => String(v || '').toLowerCase().includes(q))));
-  const low = (items || []).filter((i) => i.low).length;
-  const expired = (items || []).filter((i) => i.expired).length;
-  const kindCount = (k) => (items || []).filter((i) => i.kind === k).length;
+  // Searching or filtering shows the matches of every tab in one list; otherwise the open tab's own list.
+  const everywhere = Boolean(q) || Boolean(only);
+  const matches = (i) => (!q || [i.code, i.name, i.nameHindi, ...(i.codeAliases || [])].some((v) => String(v || '').toLowerCase().includes(q))) && (!only || i.low);
+  const inTab = all.filter((i) => TAB_KINDS[tab].includes(i.kind)).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  const rows = everywhere ? all.filter(matches).sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || String(a.name).localeCompare(String(b.name))) : inTab;
+  const ofTab = (key) => all.filter((i) => TAB_KINDS[key].includes(i.kind));
+  const lowIn = (key) => ofTab(key).filter((i) => i.low).length;
+  const lowAll = all.filter((i) => i.low).length;
+  const loading = items === null;
+  const openTab = (key) => { setTab(key); setQuery(''); setOnly(''); };
+  const openFormula = (id) => { setFormulaFocus(id); openTab('formula'); };
+  const tabCards = [
+    { key: 'component', label: 'Components', value: ofTab('component').length, sub: lowIn('component') ? `${lowIn('component')} low` : 'medicines and raw material', alert: lowIn('component') > 0 },
+    { key: 'formula', label: 'Combined Formulation', value: ofTab('formula').length, sub: lowIn('formula') ? `${lowIn('formula')} low` : 'made from components', alert: lowIn('formula') > 0 },
+    { key: 'packing', label: 'Packing', value: ofTab('packing').length, sub: lowIn('packing') ? `${lowIn('packing')} low` : 'bottles, boxes, pouches', alert: lowIn('packing') > 0 },
+  ];
+  const tabName = TABS.find(([k]) => k === tab)[1];
 
   return (
     <div className="space-y-4">
-      <PageHeader icon={Boxes} title="Stocks" subtitle="Medicines, components and packing material the Medicine Department draws from. Preparation of a medicine job reduces these automatically."
-        actions={<><Button variant="outline" onClick={() => setLedgerOf('all')}><History size={15} />Ledger</Button><Button onClick={() => { setEditing(null); setItemOpen(true); }}><Plus size={15} />New item</Button></>} />
-      <StatRow min={140}>
-        <StatTile label="All items" value={items === null ? '...' : items.length} onClick={() => setKind('')} active={!kind} />
-        {KINDS.map(([v, l]) => <StatTile key={v} label={l} value={items === null ? '...' : kindCount(v)} onClick={() => setKind(v)} active={kind === v} />)}
-        <StatTile label="Low stock" value={items === null ? '...' : low} hint="At or below minimum" tone={low ? 'orange' : 'plain'} />
-        <StatTile label="Expired" value={items === null ? '...' : expired} hint="Past expiry date" tone={expired ? 'red' : 'plain'} />
-      </StatRow>
-      {low > 0 && <p className="flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900"><AlertTriangle size={15} />{low} item(s) at or below the minimum level.</p>}
+      <PageHeader icon={Boxes} title="Stocks" subtitle="Components, formulations and packing material the Medicine Department draws from. Preparation of a medicine job reduces these automatically."
+        actions={<><Button variant="outline" onClick={() => setLedgerOf({ tabKind: LEDGER_KIND[tab], title: tabName })}><History size={15} />{tabName} ledger</Button>{tab !== 'formula' && <Button onClick={() => { setEditing(null); setItemOpen(true); }}><Plus size={15} />New {TAB_ITEM[tab]}</Button>}</>} />
+
+      {/* One search for the whole page, and the two things that need attention. */}
+      <section className="flex flex-wrap items-center gap-2.5 rounded-[14px] border border-[#E8DFCB] bg-white p-2.5">
+        <div className="relative min-w-[220px] flex-1">
+          <Search size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-charcoal/45" />
+          <input className={`${poInput} !h-11 !rounded-xl !pl-10 !pr-10 !text-[14px]`} placeholder="Search every component, formulation and packing item by name or code" aria-label="Search all stock items by name or code" value={query} onChange={(e) => setQuery(e.target.value)} />
+          {query && <button type="button" aria-label="Clear the search" className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-charcoal/50 hover:bg-[#F3EEE2] hover:text-charcoal" onClick={() => setQuery('')}><X size={15} /></button>}
+        </div>
+        <button type="button" aria-pressed={only === 'low'} disabled={!lowAll} onClick={() => setOnly((v) => (v === 'low' ? '' : 'low'))}
+          className={`inline-flex h-11 items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold transition-colors disabled:cursor-default ${only === 'low' ? 'border-[#F97316] bg-[#F97316] text-white' : lowAll ? 'border-[#FDBA74] bg-[#FFF7ED] text-[#9A3412] hover:bg-[#FFEDD5]' : 'border-[#E8DFCB] bg-white text-charcoal/45'}`}>
+          <AlertTriangle size={15} />Low stock<span className={`rounded-full px-1.5 text-[11px] font-bold ${only === 'low' ? 'bg-white/25' : 'bg-white'}`}>{loading ? '-' : lowAll}</span>
+        </button>
+      </section>
+
+      <div role="tablist" aria-label="Stock tabs" className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
+        {tabCards.map((t) => <TabCard key={t.key} icon={TAB_ICON[t.key]} label={t.label} value={loading ? '...' : t.value} sub={t.sub} alert={t.alert} active={!everywhere && tab === t.key} onClick={() => openTab(t.key)} />)}
+      </div>
+
       <ErrorText>{error}</ErrorText>
-      <div className="flex flex-wrap gap-2">
-        <div className="relative min-w-0 flex-1 sm:max-w-xs"><Search size={16} className="absolute left-3 top-2.5 text-charcoal/45" /><input className={`${poInput} !pl-9`} placeholder="Code or name" value={query} onChange={(e) => setQuery(e.target.value)} /></div>
-        <div className="flex gap-1.5"><Chip active={!kind} onClick={() => setKind('')}>All</Chip>{KINDS.map(([v, l]) => <Chip key={v} active={kind === v} onClick={() => setKind(v)}>{l}</Chip>)}</div>
-      </div>
-      <div className="overflow-x-auto rounded-[14px] border border-[#E8DFCB] bg-white">
-        <table className="w-full text-sm"><thead className="bg-[#FBF7ED] text-[10.5px] font-bold uppercase tracking-wide text-charcoal/60"><tr><th className="px-3 py-2 text-left">Item</th><th className="px-3 py-2 text-left">Kind</th><th className="px-3 py-2 text-right">In stock</th><th className="px-3 py-2 text-right">Min</th><th className="px-3 py-2 text-left">Bottles</th><th className="px-3 py-2 text-left">Batch / expiry</th><th className="px-3 py-2 text-left">Conversion</th><th className="px-3 py-2" /></tr></thead>
-          <tbody>
-            {items === null ? <tr><td colSpan={8} className="p-6 text-center text-charcoal/55">Loading...</td></tr>
-              : !rows.length ? <tr><td colSpan={8} className="p-6 text-center text-charcoal/55">No stock items.</td></tr>
-                : rows.map((i) => (
-                  <tr key={i.id} className={`border-t border-[#F0E8D8] ${i.low ? 'bg-[#FFF7ED]' : ''}`}>
-                    <td className="px-3 py-2"><b className="font-mono">{i.code}</b><div className="text-xs text-charcoal/60">{i.name}{i.nameHindi ? ` · ${i.nameHindi}` : ''}</div></td>
-                    <td className="px-3 py-2 text-xs capitalize">{i.kind}</td>
-                    <td className="px-3 py-2 text-right"><span className="font-mono font-bold">{num(i.currentStock)} {i.unit}</span>{i.low && <div className="text-[10px] font-bold text-[#C2410C]">LOW</div>}<div className="ml-auto mt-1 h-1.5 w-24 overflow-hidden rounded-full bg-[#EFE3CF]" title="Stock against twice the minimum level"><div className={`h-full rounded-full ${i.low ? 'bg-[#F97316]' : 'bg-[#2F8F5B]'}`} style={{ width: `${Math.max(4, Math.min(100, Number(i.minLevel) > 0 ? (Number(i.currentStock) / (Number(i.minLevel) * 2)) * 100 : 100))}%` }} /></div></td>
-                    <td className="px-3 py-2 text-right font-mono text-charcoal/60">{num(i.minLevel)}</td>
-                    <td className="px-3 py-2 text-xs"><BottleCell b={i.bottles} /></td>
-                    <td className="px-3 py-2 text-xs">{i.batchNo || '-'}{i.expiryDate ? <div className={i.expired ? 'font-semibold text-[#8C3B2E]' : ''}>{day(i.expiryDate)}{i.expired ? ' (expired)' : ''}</div> : null}</td>
-                    <td className="px-3 py-2 text-xs text-charcoal/60">{i.gramsPerSpoon ? `${i.gramsPerSpoon} g/spoon` : ''}{i.dropsPerMl ? `${i.dropsPerMl} drops/ml` : ''}{!i.gramsPerSpoon && !i.dropsPerMl && (i.unit === 'g' || i.unit === 'ml') && ['SHIVA-LEH', 'BUDDHI-GHRIT'].includes(i.code) ? <span className="text-amber-800">pending</span> : ''}</td>
-                    <td className="px-3 py-2"><div className="flex justify-end gap-1"><Button size="sm" onClick={() => setMoving(i)}><Plus size={13} />Stock</Button><Button size="sm" variant="outline" onClick={() => { setEditing(i); setItemOpen(true); }}>Edit</Button><Button size="sm" variant="ghost" onClick={() => setLedgerOf(i)}><History size={13} /></Button>{canDelete && <Button size="sm" variant="ghost" aria-label={`Delete ${i.code}`} title="Delete" onClick={() => remove(i)}><Trash2 size={13} className="text-[#8C3B2E]" /></Button>}</div></td>
-                  </tr>
-                ))}
-          </tbody></table>
-      </div>
-      <ItemModal open={itemOpen} item={editing} onClose={() => setItemOpen(false)} onSaved={upsert} />
-      <MoveModal open={Boolean(moving)} item={moving} onClose={() => setMoving(null)} onSaved={upsert} />
-      <Drawer open={Boolean(ledgerOf)} onClose={() => setLedgerOf(null)} title={ledgerOf === 'all' ? 'Stock ledger' : `Ledger · ${ledgerOf?.code || ''}`}>
-        {!ledger.length ? <p className="py-6 text-center text-sm text-charcoal/55">No movements yet.</p> : (
-          <ul className="divide-y divide-cardline">{ledger.map((t) => <li key={t.id} className="py-2 text-sm"><div className="flex items-center justify-between gap-2"><span><b className="font-mono">{t.code}</b> <Badge tone={t.type === 'consume' ? 'amber' : t.type === 'add' ? 'teal' : 'inactive'}>{t.type}</Badge></span><span className={`font-mono font-bold ${t.delta < 0 ? 'text-[#8C3B2E]' : 'text-emerald-700'}`}>{t.delta > 0 ? '+' : ''}{num(t.delta)}</span></div><p className="text-xs text-charcoal/55">{num(t.before)} → {num(t.after)} · {dateTime(t.at)} · {t.byName}{t.ref ? ` · ${t.ref}` : ''}{t.note ? ` · ${t.note}` : ''}</p></li>)}</ul>
+      {lastMove && (
+        <div role="status" className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+          <CheckCircle2 size={16} className="mt-0.5 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold">{lastMove.item.name} ({lastMove.item.code}): {signed(lastMove.item)}, now {num(lastMove.item.now)} {lastMove.item.unit}.</p>
+          </div>
+          <button type="button" aria-label="Close this message" className="rounded p-1 hover:bg-emerald-100" onClick={() => setLastMove(null)}><X size={14} /></button>
+        </div>
+      )}
+
+      {everywhere ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-1">
+          <p className="text-sm font-bold text-charcoal">{rows.length} {rows.length === 1 ? 'item' : 'items'} in all tabs{q ? <> for "<span className="font-mono">{query.trim()}</span>"</> : ''}{only ? ' · low stock only' : ''}</p>
+          <p className="text-xs text-charcoal/60">{TABS.map(([key, label]) => `${label} ${rows.filter((i) => TAB_KINDS[key].includes(i.kind)).length}`).join(' · ')}</p>
+          <button type="button" className="ml-auto text-sm font-semibold text-sage underline" onClick={() => { setQuery(''); setOnly(''); }}>Clear and go back to {tabName}</button>
+        </div>
+      ) : <p className="px-1 text-sm text-charcoal/65">{TAB_HINT[tab]}</p>}
+
+      {tab === 'formula' && !everywhere ? (loading ? <p className="p-6 text-center text-sm text-charcoal/55">Loading...</p> : <FormulaTab items={all} focusId={formulaFocus} canCreate={can.create} canMake={can.make} onChanged={load} onReduce={setMoving} onLedger={setLedgerOf} onDelete={can.create ? remove : null} />) : (
+        <div className="overflow-x-auto rounded-[14px] border border-[#E8DFCB] bg-white">
+          <table className="w-full text-sm">
+            <thead className="bg-[#FBF7ED] text-[10.5px] font-bold uppercase tracking-wide text-charcoal/60"><tr><th className="px-4 py-2.5 text-left">Item</th><th className="px-3 py-2.5 text-right">In stock</th><th className="px-3 py-2.5 text-left">Status</th><th className="px-3 py-2.5 text-left">{everywhere ? 'Details' : tab === 'component' ? 'Used in & bottles' : 'Bottles'}</th><th className="px-4 py-2.5" /></tr></thead>
+            <tbody>
+              {loading ? <tr><td colSpan={5} className="p-8 text-center text-charcoal/55">Loading...</td></tr>
+                : !rows.length ? <tr><td colSpan={5} className="p-8 text-center text-charcoal/55">{everywhere ? 'Nothing in any tab matches. Check the spelling, or search by the code.' : `No ${TAB_ITEM[tab]}s yet. Use "New ${TAB_ITEM[tab]}" to add the first one.`}</td></tr>
+                  : rows.map((i) => {
+                    const mark = recent.get(i.code);
+                    const bar = Math.max(4, Math.min(100, Number(i.minLevel) > 0 ? (Number(i.currentStock) / (Number(i.minLevel) * 2)) * 100 : 100));
+                    return (
+                      <tr key={i.id} className={`border-t border-[#F0E8D8] align-top transition-colors hover:bg-[#FBF7ED]/70 ${mark ? 'bg-emerald-50/70' : ''}`}>
+                        <td className="px-4 py-3">
+                          <b className="text-[13.5px] text-charcoal">{i.name}</b>{i.nameHindi ? <span className="text-charcoal/60"> · {i.nameHindi}</span> : null}
+                          <span className="mt-0.5 flex flex-wrap items-center gap-1.5"><span className="font-mono text-[11px] text-charcoal/55">{i.code}</span>{(everywhere || tab === 'component') && <span className="rounded bg-[#F3EEE2] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-charcoal/60">{KIND_LABEL[i.kind]}</span>}</span>
+                        </td>
+                        <td className="px-3 py-3 text-right">
+                          <span className="whitespace-nowrap font-mono text-[14px] font-bold text-charcoal">{num(i.currentStock)} <span className="text-[12px] font-semibold text-charcoal/60">{i.unit}</span></span>
+                          <div className="ml-auto mt-1 h-1.5 w-24 overflow-hidden rounded-full bg-[#EFE3CF]" title="Stock against twice the minimum level"><div className={`h-full rounded-full ${i.low ? 'bg-[#F97316]' : 'bg-[#2F8F5B]'}`} style={{ width: `${bar}%` }} /></div>
+                          <span className="mt-0.5 block text-[11px] text-charcoal/50">min {num(i.minLevel)}</span>
+                        </td>
+                        <td className="px-3 py-3">
+                          <div className="flex flex-col items-start gap-1">
+                            {i.low ? <Badge tone="orange">Low</Badge> : <Badge tone="green">OK</Badge>}
+                            {mark && <span className={`text-[11px] font-bold ${mark.delta < 0 ? 'text-[#8C3B2E]' : 'text-emerald-700'}`}>{signed(mark)} just now</span>}
+                          </div>
+                        </td>
+                        <td className="px-3 py-3 text-xs">
+                          {(i.kind === 'component' || i.kind === 'medicine') && (i.usedIn?.length
+                            ? <div className="flex flex-wrap gap-1">{i.usedIn.map((m) => <button key={m.id} type="button" title={`Open ${m.name} in Combined Formulation`} onClick={() => openFormula(m.id)} className="inline-flex items-center gap-1 rounded-full bg-[#E9EFE9] px-2 py-0.5 text-[11px] font-bold text-sage hover:bg-sage/25"><FlaskConical size={11} />{m.name}</button>)}</div>
+                            : <span className="text-charcoal/45">Not in any formulation</span>)}
+                          {i.kind === 'formulation' && i.recipe && <button type="button" className="text-left" title="Open it in Combined Formulation" onClick={() => openFormula(i.id)}><Badge tone="teal"><FlaskConical size={11} />{i.recipe.ingredients.length} components</Badge></button>}
+                          {i.kind === 'medicine' && (
+                            <div className="mt-1 space-y-1">
+                              {i.bottles && <div className="text-charcoal/75"><BottleCell b={i.bottles} /></div>}
+                              {(i.gramsPerSpoon || i.dropsPerMl) && <p className="text-charcoal/60">{i.gramsPerSpoon ? `${i.gramsPerSpoon} g per spoon` : ''}{i.gramsPerSpoon && i.dropsPerMl ? ' · ' : ''}{i.dropsPerMl ? `${i.dropsPerMl} drops per ml` : ''}</p>}
+                              {!i.gramsPerSpoon && !i.dropsPerMl && (i.unit === 'g' || i.unit === 'ml') && ['SHIVA-LEH', 'BUDDHI-GHRIT'].includes(i.code) && <p className="text-amber-800">conversion pending</p>}
+                            </div>
+                          )}
+                          {i.kind === 'packing' && <BottleCell b={i.bottles} />}
+                        </td>
+                        {/* A formulation's buttons (Make more, Edit ...) are on its card in Combined Formulation. */}
+                        <td className="px-4 py-3"><div className="flex justify-end gap-1">{i.kind === 'formulation' ? <Button size="sm" variant="outline" onClick={() => openFormula(i.id)}><FlaskConical size={13} />Open</Button> : <><Button size="sm" onClick={() => setMoving(i)}><Plus size={13} />Stock</Button><Button size="sm" variant="outline" onClick={() => { setEditing(i); setItemOpen(true); }}>Edit</Button></>}<Button size="sm" variant="ghost" aria-label={`Ledger of ${i.code}`} title="Ledger" onClick={() => setLedgerOf(i)}><History size={13} /></Button>{(i.kind === 'formulation' ? can.create : canDelete) && <Button size="sm" variant="ghost" aria-label={`Delete ${i.code}`} title="Delete" onClick={() => remove(i)}><Trash2 size={13} className="text-[#8C3B2E]" /></Button>}</div></td>
+                      </tr>
+                    );
+                  })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <ItemModal open={itemOpen} item={editing} kind={editing?.kind || (tab === 'packing' ? 'packing' : 'component')} onClose={() => setItemOpen(false)} onSaved={saved} />
+      <MoveModal open={Boolean(moving)} item={moving} onClose={() => setMoving(null)} onSaved={moved} />
+      <Drawer open={Boolean(ledgerOf)} onClose={() => setLedgerOf(null)} title={ledgerOf?.tabKind ? `${ledgerOf.title} ledger` : `Ledger · ${ledgerOf?.name || ''} (${ledgerOf?.code || ''})`}>
+        {ledger === null ? <p className="py-6 text-center text-sm text-charcoal/55">Loading...</p> : !ledger.length ? <p className="py-6 text-center text-sm text-charcoal/55">No movements yet.</p> : (
+          <ul className="divide-y divide-cardline">{ledger.map((t) => <li key={t.id} className="py-2 text-sm"><div className="flex items-center justify-between gap-2"><span>{ledgerOf?.tabKind && <b className="mr-1 text-charcoal">{all.find((i) => i.id === t.itemId)?.name || ''}</b>}<b className="font-mono">{t.code}</b> <Badge tone={t.type === 'consume' ? 'amber' : t.type === 'add' ? 'teal' : 'inactive'}>{t.type}</Badge></span><span className={`font-mono font-bold ${t.delta < 0 ? 'text-[#8C3B2E]' : 'text-emerald-700'}`}>{t.delta > 0 ? '+' : ''}{num(t.delta)}</span></div>{t.via && <p className="text-xs font-semibold text-sage">{t.refType !== 'formulation' ? 'with' : t.type === 'return' ? 'Back from' : 'Used to make'} {t.via}</p>}{!t.via && t.refType === 'formulation' && t.type === 'add' && <p className="text-xs font-semibold text-sage">Made</p>}<p className="text-xs text-charcoal/55">{num(t.before)} → {num(t.after)} · {dateTime(t.at)} · {t.byName}{t.ref ? ` · ${t.ref}` : ''}{t.note ? ` · ${t.note}` : ''}</p></li>)}</ul>
         )}
       </Drawer>
     </div>

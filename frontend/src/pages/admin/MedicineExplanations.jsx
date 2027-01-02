@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import useStaleState from '../../hooks/useStaleState.js';
 import { Link } from 'react-router-dom';
-import { CalendarClock, Check, ChevronLeft, ChevronRight, Clock3, Package, Phone, Pill, RefreshCw, Stethoscope, UserRound } from 'lucide-react';
+import { CalendarClock, Check, ChevronLeft, ChevronRight, Clock3, Package, Phone, Pill, RefreshCw, Stethoscope, UserRound, UserRoundCog } from 'lucide-react';
 import api from '../../api/axios.js';
 import Button from '../../components/ui/Button.jsx';
 import Badge from '../../components/ui/Badge.jsx';
@@ -12,9 +12,9 @@ import { ROLES, isAdminLike } from '../../constants/roles.js';
 import { PageHeader } from '../../components/ui/Layout.jsx';
 import { DosePapersView } from '../../components/medicine/DosePapers.jsx';
 import PatientFile from '../../components/medicine/PatientFile.jsx';
+import FormulationSheet from '../../components/medicine/FormulationSheet.jsx';
 import PoPostCounselling from './PoPostCounselling.jsx';
 import PccCalendar, { pccSlotProblem } from '../../components/transit/PccCalendar.jsx';
-import { planLink } from '../../components/delivery/deliveryUi.js';
 import LengthFields, { lengthBody, lengthDays, lengthFields } from '../../components/medicine/LengthFields.jsx';
 import { lengthText } from '../../constants/supplyPlans.js';
 
@@ -24,6 +24,43 @@ const localInputOf = (value) => { const d = new Date(value); return `${d.getFull
 
 // The PCC moves the explanation to another of their slots (e.g. the call was not picked up that day), with their
 // calendar to pick a free day. Same slot rules as assigning: no Wednesday; Saturday, Sunday and Tuesday from 2 pm.
+// The Admin / Manager give this phase's medicine explanation to another PCC (user, 2026-12-18): each PCC with their
+// patients now; the patient's own PCC stays.
+function GiveExplanationForm({ item, onDone, onCancel }) {
+  const [pccs, setPccs] = useState(null);
+  const [pccId, setPccId] = useState('');
+  const [reason, setReason] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const current = item.explanationPcc?.id || '';
+  useEffect(() => {
+    api.get('/transit/pcc-workload', { skipCache: true }).then(({ data }) => setPccs(data.pccs || [])).catch(() => setError('Could not load the PCC list'));
+  }, []);
+  const submit = async (event) => {
+    event.preventDefault();
+    setSaving(true); setError('');
+    try { await api.post(`/transit/${item.patientId}/${item.stage}/assign-explanation`, { pccId, reason }); onDone(); }
+    catch (err) { setError(err.response?.data?.message || 'Could not give the explanation to the PCC'); } finally { setSaving(false); }
+  };
+  return (
+    <form onSubmit={submit} className="space-y-3">
+      <p className="text-sm text-charcoal/70"><b className="text-charcoal">{item.patientName}</b> · Phase {item.stage} · now with <b className="text-charcoal">{item.explanationPcc?.name || 'no PCC'}</b>. Only this explanation moves; the patient's own PCC stays.</p>
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      <label className="block space-y-1 text-sm font-medium text-charcoal"><span>Give it to (PCC) <span className="text-red-700">*</span></span>
+        <select className={input} required value={pccId} onChange={(e) => setPccId(e.target.value)}>
+          <option value="">{pccs === null ? 'Loading the PCCs...' : 'Choose the PCC'}</option>
+          {(pccs || []).filter((p) => p.id !== current).map((p) => <option key={p.id} value={p.id}>{p.name} — {p.patients} patient{p.patients === 1 ? '' : 's'}{p.onLeave ? ' · on leave today' : ''}</option>)}
+        </select>
+      </label>
+      <label className="block space-y-1 text-sm font-medium text-charcoal"><span>Why <span className="text-red-700">*</span></span>
+        <input className={input} required minLength={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Sakshi is on leave that day" />
+      </label>
+      <p className="text-xs text-charcoal/55">The explanation date stays {item.explanation.at ? when(item.explanation.at) : 'as it is'}; the new PCC sees it on their Medicine Explanations and acknowledges it.</p>
+      <div className="flex justify-end gap-2"><Button type="button" variant="outline" disabled={saving} onClick={onCancel}>Cancel</Button><Button type="submit" disabled={saving || !pccId || reason.trim().length < 3}><UserRoundCog size={15} />{saving ? 'Saving...' : 'Give to this PCC'}</Button></div>
+    </form>
+  );
+}
+
 function RescheduleForm({ item, pccId, onDone, onCancel }) {
   const [at, setAt] = useState('');
   const [reason, setReason] = useState('not_picked');
@@ -54,13 +91,26 @@ function RescheduleForm({ item, pccId, onDone, onCancel }) {
   );
 }
 
-// Collapsed by default: the record is long and each card would otherwise load it.
+// Collapsed by default: the record is long and each card would otherwise load it. Only section C (the treatment &
+// support components), without their values (user, 2026-12-17).
+const ONLY_C = ['C'];
 function PcRecord({ poId }) {
   const [open, setOpen] = useState(false);
   return (
     <details className="mt-3 rounded-[10px] bg-white/70 p-3 ring-1 ring-[#EFE3CF]" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary className="cursor-pointer text-sm font-bold text-charcoal">Post-counselling record (sections A to E)</summary>
-      {open && <div className="mt-3"><PoPostCounselling poId={poId} /></div>}
+      <summary className="cursor-pointer text-sm font-bold text-charcoal">Post-counselling record (section C: treatment &amp; support components)</summary>
+      {open && <div className="mt-3"><PoPostCounselling poId={poId} only={ONLY_C} hidePrices /></div>}
+    </details>
+  );
+}
+
+// The doctor's formulation sheet of the medicine (read only), shown when opened: only names and doses (user, 2026-12-17).
+function DoctorFormulation({ formulation, patientName, patientCode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="mt-3 rounded-[10px] bg-white/70 p-3 ring-1 ring-[#EFE3CF]" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="cursor-pointer text-sm font-bold text-charcoal">Formulation sheet (doctor)</summary>
+      {open && <div className="mt-3 overflow-x-auto">{formulation ? <FormulationSheet namesAndDoses f={formulation} patientName={patientName} patientCode={patientCode} /> : <p className="text-sm text-charcoal/55">The doctor's formulation sheet is not in the CRM for this medicine.</p>}</div>}
     </details>
   );
 }
@@ -85,6 +135,8 @@ export default function MedicineExplanations() {
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [moving, setMoving] = useState(null);
+  // The explanation being given to another PCC (Admin / Manager).
+  const [giving, setGiving] = useState(null);
   // The step after the explanation: the medicine start date (opens by itself after "Complete").
   const [starting, setStarting] = useState(null);
   const [startDate, setStartDate] = useState('');
@@ -115,7 +167,7 @@ export default function MedicineExplanations() {
       const { data } = await api.post(`/transit/${starting.patientId}/${starting.stage}/medicine-start`, body);
       const saved = starting;
       setStarting(null);
-      setPlanNotice(data?.delivery?.notice ? { text: data.delivery.notice, name: saved.patientName, to: planLink(saved.patientId, saved.stage), warn: /^(needs_|error)/.test(data.delivery.status || '') } : null);
+      setPlanNotice(data?.care?.notice ? { text: data.care.notice, name: saved.patientName, to: `/admin/patients/${saved.patientId}`, warn: /^(no_|error)/.test(data.care.status || '') } : null);
       await load();
     }
     catch (err) { setError(err.response?.data?.message || 'Could not save the start date'); }
@@ -189,7 +241,7 @@ export default function MedicineExplanations() {
       {planNotice && (
         <div role="status" className={`flex flex-wrap items-center justify-between gap-2 rounded-[12px] border px-3.5 py-2.5 text-sm ${planNotice.warn ? 'border-[#FDBA74] bg-[#FFF7ED] text-[#9A3412]' : 'border-[#A7D3B8] bg-[#F6FBF7] text-[#1F6B41]'}`}>
           <p className="min-w-0"><b>{planNotice.name}:</b> {planNotice.text}</p>
-          <span className="flex shrink-0 items-center gap-3"><Link to={planNotice.to} className="font-bold underline">{planNotice.warn ? 'Set up the plan' : 'Open the plan'}</Link><button type="button" onClick={() => setPlanNotice(null)} className="text-xs font-semibold opacity-70 hover:opacity-100">Dismiss</button></span>
+          <span className="flex shrink-0 items-center gap-3"><Link to={planNotice.to} className="font-bold underline">Open the patient</Link><button type="button" onClick={() => setPlanNotice(null)} className="text-xs font-semibold opacity-70 hover:opacity-100">Dismiss</button></span>
         </div>
       )}
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
@@ -223,7 +275,7 @@ export default function MedicineExplanations() {
                         <div className="flex flex-col items-end gap-1 text-right">
                           <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${pillTone[state]}`} data-tone={tone[state]}>{text}</span>
                           <p className="flex items-center gap-1 text-[12px] font-semibold text-charcoal"><Clock3 size={13} className="text-sage" />{when(item.explanation.at)}</p>
-                          <p className="text-[11.5px] text-charcoal/60">{item.explanation.mode || 'phone'} · PCC {item.assignments.assistantDoctor?.name || 'not assigned'}</p>
+                          <p className="text-[11.5px] text-charcoal/60">{item.explanation.mode || 'phone'} · PCC {item.explanationPcc?.name || item.assignments?.assistantDoctor?.name || (item.pcc?.assigned ? 'assigned' : 'not assigned')}</p>
                         </div>
                       </div>
                       <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -241,7 +293,7 @@ export default function MedicineExplanations() {
                           <p className="mb-1 flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wide text-charcoal/60"><Package size={12} />How it reached the patient</p>
                           <Row label="Delivery" value={item.mode ? MODE_TEXT[item.mode] : ''} />
                           <Row label="Received" value={item.courier?.deliveredAt ? `${item.courier.receivedByName || ''} ${when(item.courier.deliveredAt)}`.trim() : item.courier?.status === 'dispatched' ? `Dispatched ${when(item.courier.dispatchedAt)} (${[item.courier.courierPartner, item.courier.trackingNumber].filter(Boolean).join(' / ')})` : ''} />
-                          <Row label="Assigned" value={item.pcc?.assigned ? `${when(item.pcc.at)} by ${item.pcc.byName}` : ''} />
+                          <Row label="Assigned" value={item.pcc?.assigned ? `${item.explanationPcc?.name ? `${item.explanationPcc.name} · ` : ''}${when(item.pcc.at)}${item.pcc.byName ? ` by ${item.pcc.byName}` : ''}` : ''} />
                           {(item.explanation.reschedules || []).length > 0 && <div className="rounded-lg bg-[#FBF7ED] px-2.5 py-1.5 text-[11.5px] text-charcoal/75"><p className="font-bold text-charcoal/80">Rescheduled {item.explanation.reschedules.length} time{item.explanation.reschedules.length === 1 ? '' : 's'}</p>{item.explanation.reschedules.slice().reverse().map((r, i) => <p key={i}>{when(r.from)} → {when(r.to)} · {(REASONS.find(([k]) => k === r.reason) || [])[1] || r.reason}{r.note ? ` · ${r.note}` : ''} · {r.byName}</p>)}</div>}
                           {item.explanation.completedAt && <><Row label="Explained" value={`${when(item.explanation.completedAt)} by ${item.explanation.completedBy}`} /><p className="break-words text-sm text-charcoal/80">{item.explanation.note}</p></>}
                         </div>
@@ -254,6 +306,8 @@ export default function MedicineExplanations() {
                         </div>
                         <PatientFile documents={item.patientDocuments || []} className="ring-1 ring-[#EFE3CF]" />
                       </div>
+                      {/* The doctor's formulation sheet: the doses, timings and medicines the PCC explains. */}
+                      <DoctorFormulation formulation={item.formulation} patientName={item.patientName} patientCode={item.patientCode} />
                       {/* The post-counselling record behind this PO (sections A to E), as In Transit sees it. Loaded when opened. */}
                       {item.poId && item.poFromConversion && <PcRecord poId={item.poId} />}
                       {/* Step after the explanation: the medicine start date (the PCC; editable later). */}
@@ -263,7 +317,7 @@ export default function MedicineExplanations() {
                             ? <><b className="text-[#1F6B41]">Medicine started {new Date(item.explanation.medicineStartDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</b><span className="text-xs text-charcoal/60"> · {item.explanation.medicineStartSetBy}{item.explanation.medicineStartNote ? ` · ${item.explanation.medicineStartNote}` : ''}</span></>
                             : <b className="text-[#C2410C]">Next: fill the medicine start date</b>}</p>
                           <span className="flex flex-wrap items-center gap-2">
-                            {item.activated && <Link to={planLink(item.patientId, item.stage)} className="text-xs font-bold text-sage underline">Treatment Delivery plan</Link>}
+                            {item.activated && <Link to={`/admin/patients/${item.patientId}`} className="text-xs font-bold text-sage underline">Care Schedule</Link>}
                             <Button size="sm" variant={item.activated ? 'outline' : 'orange'} onClick={() => openStart(item)}><CalendarClock size={14} />{item.activated ? 'Change start date' : 'Medicine start date'}</Button>
                           </span>
                         </div>
@@ -289,6 +343,7 @@ export default function MedicineExplanations() {
                           <span className="flex flex-wrap gap-2">
                             {item.patientPhone && <a href={`tel:${item.patientPhone}`}><Button size="sm" variant="outline"><Phone size={14} />Call</Button></a>}
                             {item.explanation.at && <Button size="sm" variant="outline" onClick={() => setMoving(item)}><CalendarClock size={14} />Reschedule</Button>}
+                            {isAdminLike(user) && <Button size="sm" variant="outline" onClick={() => setGiving(item)}><UserRoundCog size={14} />Give to another PCC</Button>}
                             <Button size="sm" variant={canComplete ? 'orange' : 'primary'} disabled={!canComplete} onClick={() => { setSelected(item); setCompletedAt(localNow()); setNotes(''); setError(''); }}><Check size={15} />Complete explanation</Button>
                           </span>
                         </div>
@@ -353,8 +408,11 @@ export default function MedicineExplanations() {
           <div className="flex justify-end gap-2"><Button type="button" variant="outline" disabled={saving} onClick={() => setStarting(null)}>Later</Button><Button type="submit" disabled={saving || !startDate}><Check size={16} />{saving ? 'Saving...' : 'Save start date'}</Button></div>
         </form>
       </Modal>
+      <Modal open={Boolean(giving)} onClose={() => setGiving(null)} title="Give the medicine explanation to another PCC" className="max-w-lg">
+        {giving && <GiveExplanationForm item={giving} onCancel={() => setGiving(null)} onDone={() => { setGiving(null); load(); }} />}
+      </Modal>
       <Modal open={Boolean(moving)} onClose={() => setMoving(null)} title="Reschedule medicine explanation" className="max-w-2xl">
-        {moving && <RescheduleForm item={moving} pccId={user?.role === ROLES.ASSISTANT_DOCTOR ? user._id || user.id : moving.assignments?.assistantDoctor?.id} onCancel={() => setMoving(null)} onDone={() => { setMoving(null); load(); }} />}
+        {moving && <RescheduleForm item={moving} pccId={user?.role === ROLES.ASSISTANT_DOCTOR ? user._id || user.id : moving.explanationPcc?.id || moving.assignments?.assistantDoctor?.id} onCancel={() => setMoving(null)} onDone={() => { setMoving(null); load(); }} />}
       </Modal>
       <Modal open={Boolean(selected)} onClose={() => !saving && setSelected(null)} title="Complete medicine explanation">
         <form onSubmit={complete} className="space-y-4">

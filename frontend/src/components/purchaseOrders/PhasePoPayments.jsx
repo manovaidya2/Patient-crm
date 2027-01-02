@@ -13,6 +13,7 @@ function PaymentLine({ pay }) {
     <li className="flex items-start justify-between gap-2 py-1.5 text-sm">
       <span className="min-w-0">
         <span className="font-semibold text-charcoal">{money(pay.amount)}</span> <span className="text-charcoal/60">{how}</span>
+        {pay.cardCharge > 0 && <span className="ml-1.5 whitespace-nowrap rounded-full bg-[#FBF3DC] px-2 py-0.5 text-[11px] font-semibold text-[#7A5A12]">+ card charge {money(pay.cardCharge)}</span>}
         <span className="block text-xs text-charcoal/50">{[day(pay.date), pay.payToBankName, pay.recordedByName && `added by ${pay.recordedByName}`, pay.approvedByName && `verified by ${pay.approvedByName}`].filter(Boolean).join(' · ')}</span>
       </span>
       <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${tone}`}>{label}</span>

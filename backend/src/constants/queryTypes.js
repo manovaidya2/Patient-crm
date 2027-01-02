@@ -2,6 +2,7 @@
 // in the chat with that person; each gives the subject and a starting message (the PO / patient context is added
 // by itself when the query is raised from a purchase order).
 const { ROLES } = require('./roles');
+const { SALES_QUERY_TYPES } = require('../sales/constants');
 
 const OTHER = { key: 'other', label: 'Other', subject: '', message: '' };
 const QUERY_TYPES = {
@@ -64,10 +65,8 @@ const QUERY_TYPES = {
     { key: 'session', label: 'Session / family session', subject: 'Session query', message: 'About the session of this patient:' },
     OTHER,
   ],
-  [ROLES.SALES_TEAM]: [
-    { key: 'lead', label: 'Lead / enquiry details', subject: 'Lead details', message: 'About this lead / enquiry:' },
-    OTHER,
-  ],
+  [ROLES.SALES_TEAM]: [...SALES_QUERY_TYPES, OTHER], // kept by the Sales system (src/sales/constants.js)
+
   [ROLES.DIGITAL_MARKETING]: [
     { key: 'review', label: 'Review / content', subject: 'Review query', message: 'About the review / content:' },
     OTHER,

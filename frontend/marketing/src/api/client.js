@@ -1,15 +1,18 @@
 // The Marketing API is mounted on the main backend.
 const BASE = import.meta.env.VITE_API_URL || '/marketing/api'
 const TOKEN_KEY = 'mv_token'
+export const embedded = window.parent !== window && new URLSearchParams(window.location.search).get('embedded') === '1'
+let frameToken = null
 const READ_TTL_MS = 30_000
 const MAX_CACHED_READS = 100
 const cachedReads = new Map()
 const pendingReads = new Map()
 let cacheToken = null
 
-export const getToken = () => localStorage.getItem(TOKEN_KEY)
+export const getToken = () => embedded ? frameToken : localStorage.getItem(TOKEN_KEY)
 export const setToken = (token) => {
-  if (token) localStorage.setItem(TOKEN_KEY, token)
+  if (embedded) frameToken = token
+  else if (token) localStorage.setItem(TOKEN_KEY, token)
   else localStorage.removeItem(TOKEN_KEY)
   syncReadCache()
 }

@@ -1,9 +1,10 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
-const { isRetiredRole } = require('../constants/roles');
+const { isRetiredRole, retiredRoleMessage } = require('../constants/roles');
 const { tokenStillValid, PASSWORD_CHANGED_MESSAGE } = require('../utils/sessionGuard');
 const { attachCrmAudit } = require('./crmAudit');
-const { actAsOperationAdmin } = require('../constants/platform');
+const { actAsOperationAdmin, apiOpenToRole } = require('../constants/platform');
+const { salesClosedFor, OFF_MESSAGE: SALES_OFF_MESSAGE } = require('../sales/middleware/salesAccess');
 
 // Verifies the JWT and attaches the logged-in user to req.user
 const protect = async (req, res, next) => {
@@ -36,7 +37,17 @@ const protect = async (req, res, next) => {
     }
 
     if (isRetiredRole(user.role)) {
-      return res.status(403).json({ success: false, message: 'The Psychologist role has been retired. Family sessions are now done by the PCC. Ask the admin to give your account a new role.' });
+      return res.status(403).json({ success: false, message: retiredRoleMessage(user.role) });
+    }
+
+    // A person of another business system (HR ...) reaches only that system's API and their own login.
+    if (!apiOpenToRole(user.role, req.originalUrl)) {
+      return res.status(403).json({ success: false, message: 'This belongs to another business system. Your login does not open it.' });
+    }
+
+    // The Sales system hidden by the Super Admin is switched off for the Sales team (their own login stays open).
+    if (await salesClosedFor(user, req.originalUrl)) {
+      return res.status(403).json({ success: false, reason: 'system_off', message: SALES_OFF_MESSAGE });
     }
 
     // The Super Admin works inside the Operation system as its Admin (only for this request; the stored role stays).
@@ -50,7 +61,7 @@ const protect = async (req, res, next) => {
 
 // Restricts a route to specific roles, e.g. authorize('admin'). The Manager passes where the route is open to one of the
 // departments the Manager covers (In Transit, Reception, PCC, Sales Team, Medicine Department), never on a DELETE.
-// A route open to the Admin only stays the Admin's (settings, HR, configuration) unless it names the Manager.
+// A route open to the Admin only stays the Admin's (settings, configuration) unless it names the Manager.
 const { MANAGER_DEPARTMENTS } = require('../constants/roles');
 const managerPasses = (req, roles) => req.user?.role === 'manager' && req.method !== 'DELETE' && roles.some((r) => MANAGER_DEPARTMENTS.includes(r));
 const authorize = (...roles) => {

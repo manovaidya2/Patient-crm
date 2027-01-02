@@ -11,11 +11,14 @@ const stockTransactionSchema = new mongoose.Schema(
     delta: { type: Number, required: true },
     before: { type: Number, required: true },
     after: { type: Number, required: true },
-    refType: { type: String, enum: ['', 'job', 'purchase', 'count'], default: '' },
+    // formulation: a formulation made (its own row) and the components taken out for it (their rows, with `via`).
+    refType: { type: String, enum: ['', 'job', 'purchase', 'count', 'formulation'], default: '' },
     job: { type: mongoose.Schema.Types.ObjectId, ref: 'MedicineJob', default: null, index: true },
     ref: { type: String, trim: true, default: '' },
     batchNo: { type: String, trim: true, default: '' },
     note: { type: String, trim: true, default: '' },
+    // On a component row: the medicine it moved with by its formula ("for 400 ml of GH-NM-1").
+    via: { type: String, trim: true, default: '' },
     byName: { type: String, trim: true, default: '' },
     byRole: { type: String, trim: true, default: '' },
   },

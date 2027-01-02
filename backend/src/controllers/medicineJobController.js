@@ -4,7 +4,7 @@ const PurchaseOrder = require('../models/PurchaseOrder');
 const MedicineJob = require('../models/MedicineJob');
 const { cached } = require('../utils/readCache');
 const StockItem = require('../models/StockItem');
-const { stockCodeQuery, stockCodeMap } = require('../utils/stockCodes');
+const { stockCodeQuery, stockCodeMap, findStockItem } = require('../utils/stockCodes');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { ROLES, isAdminLike } = require('../constants/roles');
 const { STAGES: PHASES } = require('../constants/treatmentStages');
@@ -23,6 +23,7 @@ const { getMaster } = require('../utils/formulationMasterStore');
 const { emitMedicineJobChanged } = require('../realtime/salesSheetSocket');
 const { moveStock } = require('./stockController');
 const { linkNewMedicines, NEW_MEDICINE_OPENING } = require('../utils/newSheetStock');
+const { attachStockFormulas } = require('../utils/stockFormula');
 const { DAY_MS, FOLLOWUP_STATUSES, releaseView } = require('../utils/medicineRelease');
 const { releasePaymentReview } = require('../utils/releasePaymentReview');
 const { phasePurchaseOrders } = require('../utils/poPayment');
@@ -151,10 +152,13 @@ const sheetFor = async (job) => {
 const applyFormulation = async (job, sheet) => {
   const hasSupply = job.ageBand && job.supplyPlan && job.supplyPart;
   const formulation = sheet !== undefined ? sheet : (hasSupply ? await sheetFor(job) : null);
+  // A medicine with a formula in Stocks (Combined Formulation) gets its components on the sheet; they are drawn with it.
+  const formulaNotes = formulation ? await attachStockFormulas(formulation) : [];
   job.formulation = formulation;
   job.markModified('formulation');
   job.chits = formulation ? chitsFor(formulation, job.patientName) : [];
-  job.consumption = formulation ? stockNeeds(formulation).map((n) => ({ code: n.code, name: n.name, unit: n.unit, planned: n.qty, actual: null, txId: null })) : [];
+  job.consumption = formulation ? stockNeeds(formulation).map((n) => ({ code: n.code, name: n.name, unit: n.unit, planned: n.qty, actual: null, txId: null, ...(n.formulaOf ? { for: n.for, formulaOf: n.formulaOf } : {}) })) : [];
+  return formulaNotes;
 };
 
 // @route PATCH /api/medicine-jobs/:id/formulation   body: { lines: [{ key, qty, dose, containers, packed, components:[{code, qty}] }], note }
@@ -164,13 +168,68 @@ const applyFormulation = async (job, sheet) => {
 // asking the doctor; the doctor verifies it in the next step as usual.
 // The doctor makes the formulation at step 2 (custom ones too); the Medicine Department works from it as sent.
 const canEditSheet = (user) => SHEET_EDIT_ROLES.includes(stepRole(user));
+// The Admin (the Super Admin works as one; not the Manager) changes the sheet at any later step too (user, 2026-12-18).
+const isAdminOnly = (user) => user?.role === ROLES.ADMIN;
+const round3 = (n) => Math.round(Number(n) * 1000) / 1000;
+
+// The chits of the changed sheet keep the work done on the old ones: a chit whose medicine, timing, dose and days did
+// not change keeps its confirmation, and a correction of the Medicine Department stays (utils/chitEdit).
+const { correctChit, keepChitWork } = require('../utils/chitEdit');
+
+// The sheet changed after preparation drew the stock (user, 2026-12-18): each Stocks item gets what the new sheet
+// needs, in its own unit - the difference to what was drawn is drawn now (more) or given back (less), each with its
+// ledger row "Admin correction". Nothing moves unless all of it can. The medicines the preparer picked for a sheet line
+// with no Stocks item (rows with a key) stay as they are. Returns ["CODE +2 g", ...] and sets job.consumption.
+const redrawForSheet = async (job, sheet, user) => {
+  const { sheetToStock } = require('../utils/stockUnits');
+  const needs = stockNeeds(sheet);
+  const kept = (job.consumption || []).filter((c) => c.key);
+  const drawnRows = (job.consumption || []).filter((c) => !c.key && !c.outside && (c.txId || Number(c.actual) > 0));
+  const items = await StockItem.find({ ...stockCodeQuery([...needs.map((n) => n.code), ...drawnRows.map((c) => c.code)]) });
+  const byCode = stockCodeMap(items);
+  const target = new Map(); // item code -> what the new sheet needs, in the item's unit
+  const rows = needs.map((n) => {
+    const item = byCode.get(n.code);
+    if (!item) fail(`Stock item ${n.code} (for ${n.for}) is not in Stocks`);
+    const factor = sheetToStock(n.unit, item);
+    if (factor == null) fail(`${n.name}: ${n.unit} cannot be turned into ${item.unit} (the unit of ${item.code} in Stocks). Write it in ${item.unit} on the sheet.`);
+    const need = round3(n.qty * factor);
+    target.set(item.code, round3((target.get(item.code) || 0) + need));
+    return { n, item, need };
+  });
+  const drawn = new Map();
+  for (const c of drawnRows) { const item = byCode.get(c.code); if (item) drawn.set(item.code, round3((drawn.get(item.code) || 0) + Number(c.actual || 0))); }
+  const itemOf = new Map(items.map((i) => [i.code, i]));
+  const moves = [...new Set([...target.keys(), ...drawn.keys()])]
+    .map((code) => ({ item: itemOf.get(code), delta: round3((target.get(code) || 0) - (drawn.get(code) || 0)) }))
+    .filter((m) => m.item && m.delta !== 0);
+  const short = moves.filter((m) => m.delta > Number(m.item.currentStock || 0));
+  if (short.length) fail(`Not enough stock for the changed sheet: ${short.map((m) => `${m.item.name} (${m.item.code}) needs ${m.delta} ${m.item.unit} more, only ${m.item.currentStock} ${m.item.unit} in stock`).join('; ')}. Nothing was changed.`);
+  const txOf = new Map();
+  const ref = `${job.poNumber || job.requestId} ${job.patientName}`;
+  for (const m of moves) {
+    const more = m.delta > 0;
+    // eslint-disable-next-line no-await-in-loop
+    const tx = await moveStock(m.item, { type: more ? 'consume' : 'return', quantity: Math.abs(m.delta), delta: -m.delta, user, refType: 'job', job: job._id, ref, note: `Admin correction: formulation sheet changed after preparation (${job.patientName} Phase ${job.phase})` });
+    txOf.set(m.item.code, tx._id);
+  }
+  const oldTx = new Map(drawnRows.map((c) => [byCode.get(c.code)?.code, c.txId]));
+  job.consumption = [
+    ...rows.map(({ n, item, need }) => ({ code: n.code, name: n.name, unit: item.unit, planned: n.qty, actual: need, txId: txOf.get(item.code) || oldTx.get(item.code) || null, ...(n.formulaOf ? { for: n.for, formulaOf: n.formulaOf } : {}) })),
+    ...kept,
+  ];
+  job.markModified('consumption');
+  return moves.map((m) => `${m.item.code} ${m.delta > 0 ? '+' : '−'}${Math.abs(m.delta)} ${m.item.unit} (${m.delta > 0 ? 'drawn' : 'returned'})`);
+};
 const editFormulation = asyncHandler(async (req, res) => {
   const job = await MedicineJob.findById(req.params.id);
   if (!job) fail('Job not found', 404);
   await assertPatientOpen(job);
   if (!canEditSheet(req.user, job)) fail('Only the doctor or the admin corrects the formulation sheet', 403);
-  if (job.status !== 'open') fail('The sheet cannot change once the medicine is ready');
-  if ((job.currentStage || 0) > STAGE_INDEX.stock) fail('The sheet cannot change after preparation has started (stock is already drawn)');
+  // Until preparation the doctor or the Admin corrects it; at any later step (ready / released too) the Admin.
+  const late = job.status !== 'open' || (job.currentStage || 0) > STAGE_INDEX.stock;
+  if (job.status === 'cancelled') fail('This request is cancelled');
+  if (late && !isAdminOnly(req.user)) fail(job.status !== 'open' ? 'The sheet cannot change once the medicine is ready (the Admin can still change it)' : 'The sheet cannot change after preparation has started (the Admin can still change it)');
   if (job.hold?.active) fail('Resume the job first', 409);
   // Optional: the event already records who changed what.
   const note = clean(req.body?.note, 500);
@@ -179,10 +238,10 @@ const editFormulation = asyncHandler(async (req, res) => {
   const codes = [...new Set(sheet.lines.flatMap((l) => [l.stockCode, ...(l.extraComponents || []).map((c) => c.code)]).filter(Boolean))];
   if (codes.length) {
     const items = await StockItem.find(stockCodeQuery(codes)).lean();
-    const known = new Set(stockCodeMap(items).keys());
-    const unknown = codes.filter((c) => !known.has(c));
-    if (unknown.length) fail(`Not in Stocks: ${unknown.join(', ')} - pick the item from the list`);
+    // Any spelling of a code finds its item ("MEDHYA SIRUP" = MEDHYA-SIRUP).
     const byCode = stockCodeMap(items);
+    const unknown = codes.filter((c) => !byCode.has(c));
+    if (unknown.length) fail(`Not in Stocks: ${unknown.join(', ')} - pick the item from the list`);
     for (const component of sheet.lines.flatMap((line) => line.extraComponents || [])) {
       if (component.unit !== byCode.get(component.code)?.unit) fail(`Use the stock unit for ${component.code}`);
     }
@@ -193,10 +252,34 @@ const editFormulation = asyncHandler(async (req, res) => {
   if (!changed.length && !dropped.length) fail('Nothing was changed');
   // A new medicine not in Stocks is added there (100 units) and linked, so preparation draws it like the rest.
   const linked = await linkNewMedicines(sheet, { user: req.user, job });
-  await applyFormulation(job, sheet);
+  // Stock already drawn: the difference is drawn / given back, the rest of the job keeps what was done.
+  const drawnAlready = (job.consumption || []).some((c) => c.txId) || (job.stages || []).some((st) => st.key === 'prepare' && st.doneAt);
+  const oldChits = job.chits || [];
+  let formulaNotes;
+  let stockMoves = [];
+  if (late && drawnAlready) {
+    formulaNotes = await attachStockFormulas(sheet);
+    stockMoves = await redrawForSheet(job, sheet, req.user);
+    job.formulation = sheet;
+    job.markModified('formulation');
+    job.chits = chitsFor(sheet, job.patientName);
+  } else {
+    formulaNotes = await applyFormulation(job, sheet);
+  }
+  job.chits = keepChitWork(job.chits || [], JSON.parse(JSON.stringify(oldChits)));
+  job.markModified('chits');
   // A medicine only moved down by one (a medicine added at its serial number) says so.
   const what = (l) => (l.edited && l.edited !== before.find((b) => b.key === l.key)?.edited ? l.edited.changes.join(', ') : `now number ${l.displayNumber}`);
   event(job, req.user, 'Formulation sheet corrected', `${[...changed.map((l) => `${l.name}: ${what(l)}`), ...dropped.map((l) => `${l.name}: removed`)].join(' | ')}${note ? ` - ${note}` : ''}`);
+  if (formulaNotes.length) event(job, req.user, 'Formula from Stocks put on the sheet', formulaNotes.join(' | '));
+  // A change at a later step: the steps done before stay done and show it (MedicineJob page).
+  if (late) {
+    const at = job.status === 'open' ? STAGES[job.currentStage || 0] : null;
+    const changes = [...changed.map((l) => `${l.name}: ${what(l)}`), ...dropped.map((l) => `${l.name}: removed`)];
+    job.sheetChanges = [...(job.sheetChanges || []), { at: new Date(), byName: req.user.name, stageKey: at?.key || job.status, stageLabel: at?.label || (job.status === 'released' ? 'Released' : 'Ready'), status: job.status, changes, stock: stockMoves, note }];
+    job.markModified('sheetChanges');
+    if (stockMoves.length) event(job, req.user, 'Stock corrected for the changed sheet', stockMoves.join(' | '));
+  }
   linked.forEach((l) => event(job, req.user, l.created ? 'New medicine added to Stocks' : 'Medicine linked to Stocks', l.created ? `${l.name}: added to Stocks as ${l.code} with ${NEW_MEDICINE_OPENING} units` : `${l.name}: drawn from ${l.code}`));
   await job.save();
   await respond(res, job);
@@ -235,6 +318,42 @@ const setBottles = asyncHandler(async (req, res) => {
   if (!changes.length) fail('Nothing was changed');
   await applyFormulation(job, sheet);
   event(job, req.user, 'Bottles set by the Medicine Department', changes.join(' | '));
+  await job.save();
+  await respond(res, job);
+});
+
+// @route PATCH /api/medicine-jobs/:id/chits/:key   body: { when, dose, note, allPacks }
+// The chits are written by themselves from the formulation sheet. At "Primary packing & chits" the Medicine Department
+// corrects what came wrong on a chit (when it is taken, the dose text, the small note) for this patient. The sheet
+// stays as the doctor sent it; the chit shows what it said before and who changed it, and is ticked again on its pack.
+// The other packs of the same medicine get the same text unless allPacks is false.
+const CHIT_ROLES = [ROLES.ADMIN, ROLES.MEDICINE_DEPARTMENT];
+const editChit = asyncHandler(async (req, res) => {
+  if (!CHIT_ROLES.includes(stepRole(req.user))) fail('Only the Medicine Department corrects a chit', 403);
+  const job = await MedicineJob.findById(req.params.id);
+  if (!job) fail('Job not found', 404);
+  await assertPatientOpen(job);
+  if (job.status !== 'open') fail('The chits cannot change once the medicine is ready');
+  if (job.hold?.active) fail('Resume the job first', 409);
+  if ((job.currentStage || 0) !== STAGE_INDEX.fill) fail(`A chit is corrected at "${STAGES[STAGE_INDEX.fill].label}"`);
+  const chits = JSON.parse(JSON.stringify(job.chits || []));
+  const removed = new Set((job.formulation?.lines || []).filter((l) => l.removed).map((l) => l.key));
+  const chit = chits.find((c) => c.key === req.params.key && !removed.has(c.itemKey));
+  if (!chit) fail('This chit is not on the job', 404);
+  const next = { when: clean(req.body?.when, 120), dose: clean(req.body?.dose, 600), note: clean(req.body?.note, 200) };
+  if (!next.when) fail('Write when the medicine is taken');
+  if (!next.dose) fail('Write the dose');
+  const before = { when: chit.when, dose: chit.dose, note: chit.note || '' };
+  const targets = req.body?.allPacks === false ? [chit] : chits.filter((c) => c.itemKey === chit.itemKey);
+  const at = new Date();
+  const changed = targets.map((c) => correctChit(c, next, { byName: req.user.name, at }));
+  const touched = targets.filter((_, i) => changed[i].length);
+  if (!touched.length) fail('Nothing was changed');
+  job.chits = chits;
+  job.markModified('chits');
+  const said = { timing: `timing "${before.when}" -> "${next.when}"`, dose: `dose "${before.dose}" -> "${next.dose}"`, note: `note "${before.note}" -> "${next.note}"` };
+  const names = [...new Set(changed.flat())];
+  event(job, req.user, 'Chit corrected by the Medicine Department', clean(`${chit.name} (${touched.length === 1 ? `pack ${touched[0].n}/${touched[0].of}` : `${touched.length} packs`}): ${names.map((n) => said[n]).join('; ')}`, 1500));
   await job.save();
   await respond(res, job);
 });
@@ -300,31 +419,76 @@ const openForRequest = asyncHandler(async (req, res) => {
   await respond(res, job, 200);
 });
 
-// @route GET /api/medicine-jobs?status=open|ready|released|all
+// What a card of the queue shows, and nothing more: the sheet, the chits, the stock drawn, the photos, the undo
+// records and what each stage filled stay in the database until the job itself is opened.
+const LIST_FIELDS = 'patient patientCode patientName phase requestId purchaseOrder poNumber supplyPlan supplyPart ageBand readyByDate requestedAt status currentStage hold returned releaseRequest boxReceipt doctorVerification stages.key stages.doneAt stages.doneByName stages.doneByRole stages.notes stages.fields.result stages.snapshot.oldFlow';
+// The work still to do. A released job is finished: it is read only when the "Completed" tab is opened.
+const ACTIVE_STATUSES = ['open', 'ready'];
+const COMPLETED_PAGE = 30;
+const LIST_PROJECTION = Object.fromEntries(LIST_FIELDS.split(' ').map((field) => [field, 1]));
+// When a job was released: the time on its release stage, the one a Completed row shows (a later stage record, like
+// the doctor's confirmation, does not move it).
+const RELEASED_AT = { $let: { vars: { done: { $filter: { input: { $ifNull: ['$stages', []] }, as: 's', cond: { $and: [{ $eq: ['$$s.key', 'release'] }, { $gt: ['$$s.doneAt', null] }] } } } }, in: { $arrayElemAt: ['$$done.doneAt', 0] } } };
+const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// Every word typed must be in the patient's name, the patient ID or the PO number (as the search of the queue does).
+const searchFilter = (text) => {
+  const terms = clean(text, 80).split(/\s+/).filter(Boolean).slice(0, 6);
+  return terms.length ? { $and: terms.map((term) => { const has = new RegExp(escapeRegex(term), 'i'); return { $or: [{ patientName: has }, { patientCode: has }, { poNumber: has }] }; }) } : {};
+};
+
+// @route GET /api/medicine-jobs?status=active|open|ready|released|cancelled|all
+//   active = open + ready (the queue). released: newest first, a page at a time (&skip=&limit=) and &q= to search.
 const listJobs = asyncHandler(async (req, res) => {
-  const status = ['open', 'ready', 'released', 'cancelled', 'all'].includes(req.query.status) ? req.query.status : 'open';
+  const status = ['active', 'open', 'ready', 'released', 'cancelled', 'all'].includes(req.query.status) ? req.query.status : 'open';
   const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 0, 0), 500);
-  const full = await cached(`medicine-jobs-list|${status}|${stepRole(req.user)}`, () => buildJobList(status, req.user));
+  // The final-check PCC and the other PCCs see different work, so each PCC has their own answer.
+  const who = req.user.role === ROLES.ASSISTANT_DOCTOR ? `${req.user.role}:${req.user._id}` : stepRole(req.user);
+  if (status === 'released') {
+    const page = { search: clean(req.query.q, 80), skip: Math.max(parseInt(req.query.skip, 10) || 0, 0), limit: limit || 500 };
+    // Only the first page is kept ready: a search or a longer list is asked once and read as it is asked.
+    const firstPage = !page.search && !page.skip && page.limit === COMPLETED_PAGE;
+    res.json(firstPage ? await cached(`medicine-jobs-list|released|${who}`, () => buildJobList(status, req.user, page)) : await buildJobList(status, req.user, page));
+    return;
+  }
+  const full = await cached(`medicine-jobs-list|${status}|${who}`, () => buildJobList(status, req.user));
   res.json({ ...full, items: limit ? full.items.slice(0, limit) : full.items, total: full.items.length });
 });
-const buildJobList = async (status, user) => {
+const buildJobList = async (status, user, { search = '', skip = 0, limit = 500 } = {}) => {
   const finalPcc = user.role === ROLES.ASSISTANT_DOCTOR ? await require('./treatmentPaperController').getKindPcc('final') : null;
-  // An inactive (closed) patient's unfinished jobs are no one's work: they leave every tab (All too) and every count.
-  // Released medicine stays in Released / All as history. Reactivating the patient brings the jobs back.
+  // An inactive (closed) patient's unfinished jobs are no one's work: they leave every tab and every count.
+  // Released medicine stays in Completed as history. Reactivating the patient brings the jobs back.
   const closed = new Set((await closedPatientIds()).map(String));
   const shut = (j) => closed.has(String(j.patient));
-  const pending = (j) => j.status === 'open' || j.status === 'ready';
-  const filter = status === 'all' ? {} : { status };
-  const jobs = (await MedicineJob.find(filter).select('-events -formulation -chits -consumption').sort({ readyByDate: 1, createdAt: -1 }).limit(500).lean())
-    .filter((j) => !(shut(j) && pending(j)));
+  const pending = (j) => ACTIVE_STATUSES.includes(j.status);
+  const ordered = { readyByDate: 1, createdAt: -1 };
+  // The open and ready jobs are read every time: they are few, and the chips count them.
+  const active = (await MedicineJob.find({ status: { $in: ACTIVE_STATUSES } }).select(LIST_FIELDS).sort(ordered).lean()).filter((j) => !shut(j));
+  let jobs; let total = null;
+  if (status === 'active') jobs = active.slice(0, 500);
+  else if (ACTIVE_STATUSES.includes(status)) jobs = active.filter((j) => j.status === status).slice(0, 500);
+  else if (status === 'released') {
+    // Completed: the last one released first, only the page asked for (ordered and cut inside the database).
+    const filter = { status: 'released', ...searchFilter(search) };
+    [jobs, total] = await Promise.all([
+      MedicineJob.aggregate([{ $match: filter }, { $project: LIST_PROJECTION }, { $addFields: { releasedSort: RELEASED_AT } }, { $sort: { releasedSort: -1, _id: -1 } }, { $skip: skip }, { $limit: limit }, { $project: { releasedSort: 0 } }]),
+      MedicineJob.countDocuments(filter),
+    ]);
+  } else {
+    jobs = (await MedicineJob.find(status === 'all' ? {} : { status }).select(LIST_FIELDS).sort(ordered).limit(500).lean()).filter((j) => !(shut(j) && pending(j)));
+  }
   const items = jobs.map((j) => buildJobView(j));
-  // Chip counts (and how many wait for this role) across the open / ready / released lists.
-  const all = (await MedicineJob.find({ status: { $in: ['open', 'ready', 'released'] } }).select('patient status currentStage hold requestId purchaseOrder poNumber boxReceipt releaseRequest stages.key stages.doneAt').lean())
-    .filter((j) => !(shut(j) && pending(j)));
-  const handedOver = await handedOverRequestIds([...all, ...jobs].filter((j) => j.status !== 'released').map((j) => j.requestId));
-  const counts = { open: 0, ready: 0, released: 0, all: all.length, mine: { open: 0, ready: 0, released: 0, all: 0 } };
-  all.forEach((j) => { const status = releaseView(j)?.state === 'released' ? 'released' : j.status; counts[status] += 1; if (!shut(j) && jobActionBy(j, handedOver, { user, finalPcc }).includes(stepRole(user))) { counts.mine[status] += 1; counts.mine.all += 1; } });
-  return { success: true, counts, items: items.map((v, i) => ({ id: v.id, patientId: v.patientId, patientName: v.patientName, patientCode: v.patientCode, phase: v.phase, poNumber: v.poNumber, purchaseOrderId: v.purchaseOrderId, supplyLabel: v.supplyLabel, ageBandLabel: v.ageBandLabel, readyByDate: v.readyByDate, delay: v.delay, requestedAt: v.requestedAt, status: v.status, currentStage: v.currentStage, currentLabel: STAGES[v.currentStage]?.label || 'Released', progress: v.progress, hold: v.hold, urgency: v.urgency, totalStages: v.totalStages, finalVerification: v.finalVerification, releaseRequest: v.releaseRequest, patientInactive: shut(jobs[i]), actionBy: shut(jobs[i]) ? [] : jobActionBy(jobs[i], handedOver, { user, finalPcc }), handedOverOldFlow: handedOver.has(String(jobs[i].requestId)) })) };
+  // Chip counts (and how many wait for this role). A released job waits on someone only while its box is not received.
+  const [releasedCount, releasedBoxes] = await Promise.all([
+    MedicineJob.countDocuments({ status: 'released' }),
+    MedicineJob.find({ status: 'released', 'boxReceipt.requestedAt': { $ne: null }, 'boxReceipt.receivedAt': null }).select(LIST_FIELDS).lean(),
+  ]);
+  const handedOver = await handedOverRequestIds([...active, ...jobs].filter((j) => j.status !== 'released').map((j) => j.requestId));
+  const counts = { open: 0, ready: 0, released: releasedCount, all: active.length + releasedCount, mine: { open: 0, ready: 0, released: 0, all: 0 } };
+  const waitsOnMe = (j) => !shut(j) && jobActionBy(j, handedOver, { user, finalPcc }).includes(stepRole(user));
+  active.forEach((j) => { const at = releaseView(j)?.state === 'released' ? 'released' : j.status; counts[at] += 1; if (waitsOnMe(j)) { counts.mine[at] += 1; counts.mine.all += 1; } });
+  releasedBoxes.forEach((j) => { if (waitsOnMe(j)) { counts.mine.released += 1; counts.mine.all += 1; } });
+  counts.active = counts.open + counts.ready; counts.mine.active = counts.mine.open + counts.mine.ready;
+  return { success: true, counts, ...(total === null ? {} : { total, skip }), items: items.map((v, i) => ({ id: v.id, patientId: v.patientId, patientName: v.patientName, patientCode: v.patientCode, phase: v.phase, poNumber: v.poNumber, purchaseOrderId: v.purchaseOrderId, supplyLabel: v.supplyLabel, ageBandLabel: v.ageBandLabel, readyByDate: v.readyByDate, delay: v.delay, requestedAt: v.requestedAt, status: v.status, currentStage: v.currentStage, currentLabel: STAGES[v.currentStage]?.label || 'Released', progress: v.progress, hold: v.hold, urgency: v.urgency, totalStages: v.totalStages, finalVerification: v.finalVerification, releaseRequest: v.releaseRequest, patientInactive: shut(jobs[i]), actionBy: shut(jobs[i]) ? [] : jobActionBy(jobs[i], handedOver, { user, finalPcc }), handedOverOldFlow: handedOver.has(String(jobs[i].requestId)) })) };
 };
 
 // Who has to act on a job now: the roles of its current stage (whoever resumes it while on hold; nobody once released).
@@ -363,7 +527,7 @@ const getJob = asyncHandler(async (req, res) => {
 // The doctor (or the admin) approves section C of the purchase at step 2: as the Post Counselor ticked it, or with a
 // component unticked / one more ticked (and the other doctor-recommended component). The ticks are saved in the
 // post-counselling record, so every page showing section C (PO, Treatment Papers, Medicine Explanations) shows them,
-// and the phase's Treatment Delivery follows them. The package value and payments do not change.
+// and the change is noted on the patient. The package value and payments do not change.
 const approveScope = asyncHandler(async (req, res) => {
   const job = await MedicineJob.findById(req.params.id);
   if (!job) fail('Job not found', 404);
@@ -381,10 +545,14 @@ const approveScope = asyncHandler(async (req, res) => {
   const before = [...(record.components?.selected || [])];
   const changes = await saveScopeEdit(entry, edit, req.user, now);
   const edited = changes.length > 0;
-  // New ticks: the phase's Treatment Delivery follows them.
+  // The doctor's additional component decides the 8th foundation day (FCF-08) of a phase already on the Care Schedule.
+  if (changes.some((line) => line.startsWith('Other doctor-recommended component'))) {
+    try { await require('../utils/careService').syncDoctorDay({ patientId: job.patient, phase: job.phase, component: edit.other, user: req.user, now }); }
+    catch (error) { console.error('Care Schedule FCF-08 could not be updated:', error.message); }
+  }
+  // New ticks: noted on the patient's activity.
   const ticksChanged = before.length !== edit.selected.length || edit.selected.some((key) => !before.includes(key));
   if (ticksChanged && stage) {
-    await require('./deliveryController').applyDoctorComponents(patient, stage, edit.selected, req.user, now);
     logActivity(patient, req.user, `Treatment components changed by the doctor for Phase ${job.phase}`, changes.join(' | '));
     await patient.save();
   }
@@ -553,9 +721,9 @@ const completeStage = asyncHandler(async (req, res) => {
       const entered = line.key ? keyed.get(line.key) : byCode.get(line.code);
       let actual = entered && entered.actual !== '' && entered.actual != null ? Number(entered.actual) : null;
       if (actual == null) {
-        if (item.unit === line.unit) actual = line.planned;
-        else if (line.unit === 'spoon' && item.unit === 'g' && item.gramsPerSpoon) actual = line.planned * item.gramsPerSpoon;
-        else if (line.unit === 'drop' && item.unit === 'ml' && item.dropsPerMl) actual = line.planned / item.dropsPerMl;
+        // The same unit, spoon / drop by the item's size, or one that converts by itself (kg -> g, litre -> ml).
+        const factor = require('../utils/stockUnits').sheetToStock(line.unit, item);
+        if (factor != null) actual = line.planned * factor;
         else fail(`Enter the actual ${item.unit} used for ${line.name} (${line.code}): the ${line.unit} to ${item.unit} conversion is not set`);
       }
       if (!Number.isFinite(actual) || actual < 0) fail(`Enter a valid quantity for ${line.code}`);
@@ -570,7 +738,7 @@ const completeStage = asyncHandler(async (req, res) => {
     for (const p of planned) {
       if (p.actual === 0) { p.line.actual = 0; continue; }
       // eslint-disable-next-line no-await-in-loop
-      const tx = await moveStock(p.item, { type: 'consume', quantity: p.actual, delta: -p.actual, user: req.user, refType: 'job', job: job._id, ref: `${job.poNumber || job.requestId} ${job.patientName}`, note: `Preparation for ${job.patientName} Phase ${job.phase}` });
+      const tx = await moveStock(p.item, { type: 'consume', quantity: p.actual, delta: -p.actual, user: req.user, refType: 'job', job: job._id, ref: `${job.poNumber || job.requestId} ${job.patientName}`, note: `Preparation for ${job.patientName} Phase ${job.phase}`, via: p.line.formulaOf ? `${p.line.for} (formula of ${p.line.formulaOf})` : '' });
       p.line.actual = p.actual; p.line.txId = tx._id; p.line.unit = p.item.unit;
     }
     outside.forEach((o) => job.consumption.push(o));
@@ -700,9 +868,10 @@ const revertJob = asyncHandler(async (req, res) => {
   if (['dispatched', 'delivered'].includes(request.courier?.status)) fail('The medicine has already left: revert the handover on the purchase order page first');
   const now = new Date();
   const returnStock = async (line) => {
-    const item = await StockItem.findOne(stockCodeQuery([line.code]));
+    // Back to the item in use for that code (not to a deleted one of the same code).
+    const item = await findStockItem(StockItem, line.code);
     if (!item) return;
-    await moveStock(item, { type: 'return', quantity: line.actual, delta: Number(line.actual), user: req.user, refType: 'job', job: job._id, ref: `${job.poNumber || job.requestId} ${job.patientName}`, note: `Preparation reverted by ${req.user.role} for ${job.patientName} Phase ${job.phase}` });
+    await moveStock(item, { type: 'return', quantity: line.actual, delta: Number(line.actual), user: req.user, refType: 'job', job: job._id, ref: `${job.poNumber || job.requestId} ${job.patientName}`, note: `Preparation reverted by ${req.user.role} for ${job.patientName} Phase ${job.phase}`, via: line.formulaOf ? `${line.for} (formula of ${line.formulaOf})` : '' });
   };
   const { revertJobTo } = require('../utils/revertFlow');
   ensureSupplyRound(phaseEntry, req.user, now);
@@ -856,8 +1025,10 @@ const updateReleaseRequest = asyncHandler(async (req, res) => {
   await respond(res, job);
 });
 
+// The release follow-up still open: ready medicine waiting for its request, acceptance or release. A released job has
+// nothing left to follow up (the queue never showed it here), so it is not read.
 const listReleaseRequests = asyncHandler(async (req, res) => {
-  const jobs = await MedicineJob.find(await withoutClosedPatients({ status: { $in: ['ready', 'released'] } })).select('-events -formulation -chits -consumption -photos').sort({ 'stages.doneAt': 1, createdAt: 1 }).lean();
+  const jobs = await MedicineJob.find(await withoutClosedPatients({ status: 'ready' })).select('-events -formulation -chits -consumption -photos').sort({ 'stages.doneAt': 1, createdAt: 1 }).lean();
   res.json({ success: true, items: jobs.map((j) => buildJobView(j)).filter((v) => v.releaseRequest) });
 });
 
@@ -1026,4 +1197,4 @@ const doctorAlarms = asyncHandler(async (req, res) => {
   res.json({ success: true, alarms });
 });
 
-module.exports = { approveScope, setBottles, getReleasePayments, listReleaseRequests, updateReleaseRequest, listBoxReceipts, updateBoxReceipt, confirmDoctorVerification, ringTransit, transitAlarms, doctorAlarms, returnToTransit, getPatientFile, applyPlanToJob, jobActionBy, revertJob, JOB_ROLES, JOB_VIEW_ROLES, openForRequest, listJobs, getJob, setSupply, editFormulation, rebuildSheet, completeStage, holdJob, resumeJob, findOrCreateJob };
+module.exports = { approveScope, setBottles, editChit, getReleasePayments, listReleaseRequests, updateReleaseRequest, listBoxReceipts, updateBoxReceipt, confirmDoctorVerification, ringTransit, transitAlarms, doctorAlarms, returnToTransit, getPatientFile, applyPlanToJob, jobActionBy, revertJob, JOB_ROLES, JOB_VIEW_ROLES, openForRequest, listJobs, getJob, setSupply, editFormulation, rebuildSheet, completeStage, holdJob, resumeJob, findOrCreateJob };

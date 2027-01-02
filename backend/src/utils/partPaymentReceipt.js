@@ -2,7 +2,9 @@ const path = require('path');
 const PDFDocument = require('pdfkit');
 
 const PAYMENT_MODES = ['cash', 'online', 'card', 'emi', 'other'];
-const MONEY_FIELDS = ['consultationFee', 'treatmentAmount', 'adjustment', 'totalPayable', 'amountReceived', 'outstanding', 'cardCharge'];
+// The bill has no "treatment / formulation order" and "adjustment / concession" lines (taken out 2026-12-07): they are
+// neither entered nor printed. A bill saved before that may still carry them in its details; they are not used.
+const MONEY_FIELDS = ['consultationFee', 'totalPayable', 'amountReceived', 'outstanding', 'cardCharge'];
 const fail = (message) => { throw Object.assign(new Error(message), { statusCode: 400 }); };
 const cleanText = (value, label, max = 80) => {
   if (value == null) return '';
@@ -138,8 +140,6 @@ function renderColoredReceipt(number, d) {
       const amountX = 802;
       const baseRows = [
         ['Consultation Fee (only if charged in this transaction)', d.consultationFee, false],
-        ['Customized Ayurvedic treatment / formulation order (as per signed PO)', d.treatmentAmount, false],
-        ['Approved adjustment / concession (if applicable)', d.adjustment, false],
         ['Total agreed payable', d.totalPayable, true],
         ['Amount received against this bill', d.amountReceived, false],
       ];
@@ -225,7 +225,11 @@ function renderReceipt(number, d, pdfStyle = 'black-white') {
       const hasCardCharge = d.cardCharge !== '' && d.cardCharge != null && Number(d.cardCharge) > 0;
       const lowerOffset = hasCardCharge ? 31 : 0;
       const scale = doc.page.width / 1086;
-      const top = (doc.page.height - (1331 + lowerOffset) * scale) / 2;
+      // The printed template is 1269 high: the two rows that were taken out of the billing table (62 high together)
+      // are cut out of the image, so everything below the first billing row sits 62 higher than on the old template.
+      const LIFT = 62;
+      const ROW = 31.3;
+      const top = (doc.page.height - (1269 + lowerOffset) * scale) / 2;
       doc.image(path.join(__dirname, `../../assets/receipts/part-payment-print${hasCardCharge ? '-card' : ''}.png`), 0, top, { width: doc.page.width });
       doc.registerFont('Receipt', path.join(__dirname, '../../assets/fonts/Mukta.ttf'));
       doc.font('Receipt');
@@ -239,7 +243,7 @@ function renderReceipt(number, d, pdfStyle = 'black-white') {
         doc.fillColor('#000000').text(text, x * scale, top + y * scale, { width: width * scale, lineBreak: false });
       };
       const check = (x, y) => doc.save().fillColor('#000000').rect((x + 2) * scale, top + (y + 2) * scale, 13 * scale, 13 * scale).fill().restore();
-      write(d.paymentNote, 240, 1274 + lowerOffset, 540, 13);
+      write(d.paymentNote, 240, 1274 - LIFT + lowerOffset, 540, 13);
       write(number, 146, 156, 278);
       write(formatDate(d.date), 494, 156, 210);
       write(d.purchaseOrder, 904, 156, 139);
@@ -247,21 +251,26 @@ function renderReceipt(number, d, pdfStyle = 'black-white') {
       write(d.patientCode, 692, 249, 350);
       write([d.age, d.gender].filter(Boolean).join(' / '), 180, 277, 400);
       write(d.guardianName, 750, 277, 292);
-      ['consultationFee', 'treatmentAmount', 'adjustment', 'totalPayable', 'amountReceived', 'outstanding'].forEach((key, i) => write(formatMoney(d[key]), 852, 401 + i * 31.3 + (i === 5 ? lowerOffset : 0), 188));
+      // Rows of the billing table: consultation fee, total agreed payable, amount received, (card charge), outstanding.
+      write(formatMoney(d.consultationFee), 852, 401, 188);
+      write(formatMoney(d.totalPayable), 852, 401 + 3 * ROW - LIFT, 188);
+      write(formatMoney(d.amountReceived), 852, 401 + 4 * ROW - LIFT, 188);
+      write(formatMoney(d.outstanding), 852, 401 + 5 * ROW - LIFT + lowerOffset, 188);
       if (hasCardCharge) {
         doc.font('Helvetica-Bold');
-        write('Card charge (3% of paid amount)', 50, 561, 735, 16);
+        write('Card charge (3% of paid amount)', 50, 561 - LIFT, 735, 16);
         doc.font('Receipt');
-        write(formatMoney(d.cardCharge), 852, 557.5, 188, 16);
+        write(formatMoney(d.cardCharge), 852, 557.5 - LIFT, 188, 16);
       }
+      const below = lowerOffset - LIFT;
       d.instalments.forEach((row, i) => {
-        write(formatMoney(row.amount), 285, 689 + lowerOffset + i * 31.3, 236);
-        write(formatDate(row.dueDate), 565, 689 + lowerOffset + i * 31.3, 190);
-        write(row.status ? row.status[0].toUpperCase() + row.status.slice(1) : '', 802, 689 + lowerOffset + i * 31.3, 237);
+        write(formatMoney(row.amount), 285, 689 + below + i * ROW, 236);
+        write(formatDate(row.dueDate), 565, 689 + below + i * ROW, 190);
+        write(row.status ? row.status[0].toUpperCase() + row.status.slice(1) : '', 802, 689 + below + i * ROW, 237);
       });
-      write(d.emiProvider, 485, 790 + lowerOffset, 556);
-      write(d.helpline, 181, 1236 + lowerOffset, 242);
-      check(d.poVerified === 'yes' ? 894 : 967, 1278 + lowerOffset);
+      write(d.emiProvider, 485, 790 + below, 556);
+      write(d.helpline, 181, 1236 + below, 242);
+      check(d.poVerified === 'yes' ? 894 : 967, 1278 + below);
       doc.end();
     } catch (error) { doc.destroy(); reject(error); }
   });

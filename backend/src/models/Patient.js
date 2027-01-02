@@ -94,6 +94,10 @@ const scheduleEntrySchema = new mongoose.Schema(
     cancelReason: { type: String, trim: true, default: '' },
     cancelledAt: { type: Date, default: null },
     cancelledByName: { type: String, trim: true, default: '' },
+    // Moved to the Care Schedule (utils/careConvert.js): the entry is closed (cancelled) and its status before is kept.
+    convertedAt: { type: Date, default: null },
+    convertedByName: { type: String, trim: true, default: '' },
+    statusBeforeConvert: { type: String, trim: true, default: '' },
     // Only on entries of the Treatment Delivery plan.
     delivery: { type: sessionDeliverySchema, default: undefined },
   },
@@ -137,6 +141,10 @@ const paymentEntrySchema = new mongoose.Schema(
       default: [],
     },
     receivedBy: { type: String, trim: true, default: '' },
+    // Paid fully by card: saved as "online" with this flag (the forms call it "Card"). See utils/cardCharge.
+    paidByCard: { type: Boolean, default: false },
+    // The card charge collected with this payment (3% by default). Never part of `amount`: every balance uses `amount` only.
+    cardCharge: { type: Number, min: 0, default: 0 },
     // paymentMode "split": the parts of this one payment (online / cash / card), same day; utr / receivedBy hold them joined.
     splits: {
       type: [{ _id: false, mode: { type: String, enum: ['online', 'cash', 'card'] }, amount: { type: Number, min: 0, default: 0 }, utr: { type: String, trim: true, default: '' }, receivedBy: { type: String, trim: true, default: '' } }],
@@ -458,6 +466,32 @@ const deliverySchema = new mongoose.Schema(
   { _id: false }
 );
 
+// The follow-up schedule of one phase (Care Schedule, from 2026-11-20; utils/careSchedule.js): made when the PCC fills
+// the medicine start date after the explanation. Each supply of medicine covers its days of the 180-day phase from its
+// own start date; the follow-ups / family sessions / trackers themselves are CareSession documents.
+const carePlanSchema = new mongoose.Schema(
+  {
+    startedAt: { type: Date, default: null },
+    startedByName: { type: String, trim: true, default: '' },
+    // Made from an old phase's follow-ups (utils/careConvert.js): where its start date came from.
+    convertedFrom: { type: mongoose.Schema.Types.Mixed, default: undefined },
+    phaseDays: { type: Number, default: 180 },
+    parts: {
+      type: [new mongoose.Schema({
+        requestId: { type: String, trim: true, default: '' },
+        poNumber: { type: String, trim: true, default: '' },
+        days: { type: Number, default: 0 },
+        startDate: { type: String, trim: true, default: '' }, // YYYY-MM-DD, clinic day
+        offsetDays: { type: Number, default: 0 }, // days of the phase covered before this supply
+        addedAt: { type: Date, default: null },
+        addedByName: { type: String, trim: true, default: '' },
+      }, { _id: false })],
+      default: [],
+    },
+  },
+  { _id: false }
+);
+
 // One entry per treatment stage — tracks status/date/notes and the package/fee for that stage
 const stageEntrySchema = new mongoose.Schema(
   {
@@ -517,6 +551,7 @@ const stageEntrySchema = new mongoose.Schema(
     followUps: { type: [scheduleEntrySchema], default: [] },
     familySessions: { type: [scheduleEntrySchema], default: [] },
     delivery: { type: deliverySchema, default: undefined },
+    carePlan: { type: carePlanSchema, default: undefined },
   },
   { _id: false }
 );
@@ -709,5 +744,8 @@ patientSchema.index({ 'stages.familySessions.completedAt': 1 });
 // Which patient a medicine request / fulfilment job belongs to (handover checks, job views).
 patientSchema.index({ 'stages.medicineRequests.requestId': 1 });
 patientSchema.index({ 'stages.medicineRequest.requestId': 1 });
+
+// Plain reads of patients take the record from memory when the database says it has not changed (utils/recordCache).
+patientSchema.plugin(require('../utils/recordCache').plugin);
 
 module.exports = mongoose.model('Patient', patientSchema);

@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useStaleState from '../../hooks/useStaleState.js';
+import useLastCopyGuard from '../../hooks/useLastCopyGuard.js';
+import useLiveEvent from '../../api/useLiveEvent.js';
+import { touches, joiner } from '../../api/recordsChanged.js';
 import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { Clapperboard } from 'lucide-react';
-import { ArrowLeft, AlertTriangle, Check, X, Plus, IndianRupee, History, Paperclip, Inbox, ChevronDown, FileText, CalendarClock, HeartHandshake, Pencil, PackageCheck, PhoneIncoming, PhoneOutgoing, Play, MessageSquarePlus, MessageSquareText, Send, CheckCircle2, Clock, Trash2, UserX, RotateCcw, UserRound, ClipboardList, Layers } from 'lucide-react';
+import { ArrowLeft, AlertTriangle, Check, X, Plus, IndianRupee, History, Paperclip, Inbox, ChevronDown, FileText, CalendarClock, HeartHandshake, Pencil, PackageCheck, PhoneCall, PhoneIncoming, PhoneOutgoing, Play, MessageSquarePlus, MessageSquareText, Send, CheckCircle2, Clock, Trash2, UserX, RotateCcw, UserRound, ClipboardList, Layers } from 'lucide-react';
 import PatientPurchaseOrders from '../../components/purchaseOrders/PatientPurchaseOrders.jsx';
 import BookNextAppointment from '../../components/patients/BookNextAppointment.jsx';
 import MedicineSupplyByPo from '../../components/purchaseOrders/MedicineSupplyByPo.jsx';
@@ -10,6 +13,7 @@ import PhasePoPayments from '../../components/purchaseOrders/PhasePoPayments.jsx
 import PaymentCancelAlerts from '../../components/payments/PaymentCancelAlerts.jsx';
 import SessionOutcomeModal, { OUTCOME_LABELS } from '../../components/patients/SessionOutcomeModal.jsx';
 import SplitRows, { emptySplitRows, splitTotal, splitsPayload, splitRowsFrom } from '../../components/payments/SplitRows.jsx';
+import CardChargeField, { CARD_MODE, isOnlineLike, cardAmountOf, cardChargeToSend, cardFormFrom } from '../../components/payments/CardChargeField.jsx';
 import UtrRows, { emptyUtrRow, isMultiUtr, utrTotal, utrEntriesPayload, utrRowsFrom } from '../../components/payments/UtrRows.jsx';
 import api from '../../api/axios.js';
 import Card from '../../components/ui/Card.jsx';
@@ -21,16 +25,18 @@ import EditableField from '../../components/ui/EditableField.jsx';
 import Drawer from '../../components/ui/Drawer.jsx';
 import DictationButton from '../../components/ui/DictationButton.jsx';
 import QueryCard from '../../components/advice/QueryCard.jsx';
+import { QueryImagePicker, queryForm } from '../../components/advice/QueryImages.jsx';
 import RefundImages from '../../components/RefundImages.jsx';
 import PatientBillPanel from '../../components/PatientBillPanel.jsx';
+import PatientPhoneCalls from '../../components/calls/PatientPhoneCalls.jsx';
 import { PaperCompletionForm, createEmptyCompletionForm, flattenCompletionSummary, getCompletionPdfHtml } from '../../components/CompletionPaperForm.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { ALL_PATIENT_CATEGORIES, CATEGORY_LABELS, PATIENT_CATEGORIES } from '../../constants/patientCategories.js';
 import { STAGES, STAGE_LABELS, STAGE_STATUS_OPTIONS } from '../../constants/treatmentStages.js';
 import { PAYMENT_MODES, PAYMENT_MODE_OPTIONS } from '../../constants/paymentModes.js';
-import { ASSIGN_DOCTOR_ROLES, ROLES, isAdminLike, roleAllowed } from '../../constants/roles.js';
+import { PATIENT_PCC_CHANGE_ROLES, ROLES, isAdminLike, roleAllowed } from '../../constants/roles.js';
 import { DISPLAY_STATUS_BADGE_TONE } from '../../constants/scheduleStatuses.js';
-import { STATE_TONE, planLink } from '../../components/delivery/deliveryUi.js';
+import PatientCareCard from '../../components/care/PatientCareCard.jsx';
 import { CompactAttachments, SelectedAttachments, appendSelectedFiles, removeSelectedFile } from '../../components/ui/Attachments.jsx';
 
 const STAGE_OPTIONS = STAGES.map((n) => ({ value: n, label: STAGE_LABELS[n] }));
@@ -220,8 +226,13 @@ const FileLinks = ({ files = [], fallbackUrl, fallbackName = 'View file', label 
   <CompactAttachments files={files} fallbackUrl={fallbackUrl} fallbackName={fallbackName} label={label} deleteUrl={deleteUrl} onDeleted={onDeleted} />
 );
 
+// The mode choices of the payment forms. "Card" is a payment made fully by card: the server saves it as online +
+// "paid by card", and its card charge is typed in its own box (never in the amount).
+const PAYMENT_FORM_MODES = [PAYMENT_MODE_OPTIONS[0], PAYMENT_MODE_OPTIONS[1], { value: CARD_MODE, label: 'Card' }, PAYMENT_MODE_OPTIONS[2]];
+
 const emptyPaymentForm = {
   amount: '',
+  cardCharge: '',
   utrRows: [emptyUtrRow()],
   splitRows: emptySplitRows(),
   date: new Date().toISOString().slice(0, 10),
@@ -261,7 +272,9 @@ const AddPaymentField = ({ onAdd, extra = null, trigger = null }) => {
     setModalOpen(true);
   };
 
-  const multiUtr = form.paymentMode === PAYMENT_MODES.ONLINE && isMultiUtr(form.utrRows);
+  const multiUtr = isOnlineLike(form.paymentMode) && isMultiUtr(form.utrRows);
+  // The part paid by card (all of a "Card" payment, the card parts of a split): its charge is kept apart from the amount.
+  const cardAmountNow = cardAmountOf({ mode: form.paymentMode, amount: multiUtr ? utrTotal(form.utrRows) : form.amount, splitRows: form.splitRows });
   const handleSubmit = async (e) => {
     e.preventDefault();
     const isSplit = form.paymentMode === PAYMENT_MODES.SPLIT;
@@ -274,7 +287,7 @@ const AddPaymentField = ({ onAdd, extra = null, trigger = null }) => {
     setError('');
     try {
       const first = form.utrRows[0] || {};
-      await onAdd({ ...form, amount: amt, utr: first.utr || '', transactionId: first.transactionId || '', utrEntries: multiUtr ? utrEntriesPayload(form.utrRows) : '', splits: isSplit ? splitsPayload(form.splitRows) : '', files, ...(extra || {}) });
+      await onAdd({ ...form, amount: amt, utr: first.utr || '', transactionId: first.transactionId || '', utrEntries: multiUtr ? utrEntriesPayload(form.utrRows) : '', splits: isSplit ? splitsPayload(form.splitRows) : '', cardCharge: cardAmountNow > 0 ? cardChargeToSend(form.cardCharge, cardAmountNow) : '', files, ...(extra || {}) });
       setModalOpen(false);
     } catch (err) {
       setError(err.response?.data?.message || 'Could not add payment');
@@ -306,7 +319,7 @@ const AddPaymentField = ({ onAdd, extra = null, trigger = null }) => {
               id="paymentAmount"
               type="number"
               min="0"
-              label={form.paymentMode === PAYMENT_MODES.SPLIT ? 'Amount (total of the parts)' : multiUtr ? 'Amount (total of UTRs)' : 'Amount'}
+              label={form.paymentMode === PAYMENT_MODES.SPLIT ? 'Amount (total of the parts)' : multiUtr ? 'Amount (total of UTRs)' : form.paymentMode === CARD_MODE ? 'Amount (without card charge)' : 'Amount'}
               placeholder="0"
               value={form.paymentMode === PAYMENT_MODES.SPLIT ? splitTotal(form.splitRows) : multiUtr ? utrTotal(form.utrRows) : form.amount}
               disabled={multiUtr || form.paymentMode === PAYMENT_MODES.SPLIT}
@@ -324,7 +337,7 @@ const AddPaymentField = ({ onAdd, extra = null, trigger = null }) => {
           <div>
             <label className="block text-sm font-medium text-charcoal mb-1.5">Payment Mode</label>
             <div className="flex gap-2">
-              {PAYMENT_MODE_OPTIONS.map((opt) => (
+              {PAYMENT_FORM_MODES.map((opt) => (
                 <button
                   key={opt.value}
                   type="button"
@@ -356,6 +369,9 @@ const AddPaymentField = ({ onAdd, extra = null, trigger = null }) => {
               {form.paymentMode === PAYMENT_MODES.SPLIT
                 ? <SplitRows idPrefix="split" rows={form.splitRows} onChange={(splitRows) => setForm({ ...form, splitRows })} />
                 : <UtrRows idPrefix="utr" rows={form.utrRows} onChange={(utrRows) => setForm({ ...form, utrRows })} />}
+              {(cardAmountNow > 0 || form.paymentMode === CARD_MODE) && (
+                <CardChargeField id={"paymentCardCharge"} cardAmount={cardAmountNow} value={form.cardCharge ?? ''} onChange={(cardCharge) => setForm((current) => ({ ...current, cardCharge }))} inputClass="w-full rounded-lg border border-cardline bg-offwhite-200 px-3.5 py-2.5 text-sm text-charcoal focus:border-sage focus:outline-none focus:ring-2 focus:ring-sage/20" labelClass="block text-sm font-medium text-charcoal mb-1.5" />
+              )}
             </>
           ) : (
             <Input
@@ -454,7 +470,7 @@ const EditPaymentButton = ({ payment, onSave }) => {
     setForm({
       amount: payment.amount || '',
       date: payment.date ? String(payment.date).slice(0, 10) : new Date().toISOString().slice(0, 10),
-      paymentMode: payment.paymentMode || PAYMENT_MODES.ONLINE,
+      ...cardFormFrom(payment),
       payToBank: payment.payToBank || '',
       utr: payment.utr || '',
       transactionId: payment.transactionId || '',
@@ -468,7 +484,9 @@ const EditPaymentButton = ({ payment, onSave }) => {
     setModalOpen(true);
   };
 
-  const multiUtr = form.paymentMode === PAYMENT_MODES.ONLINE && isMultiUtr(form.utrRows);
+  const multiUtr = isOnlineLike(form.paymentMode) && isMultiUtr(form.utrRows);
+  // The part paid by card (all of a "Card" payment, the card parts of a split): its charge is kept apart from the amount.
+  const cardAmountNow = cardAmountOf({ mode: form.paymentMode, amount: multiUtr ? utrTotal(form.utrRows) : form.amount, splitRows: form.splitRows });
   const handleSubmit = async (e) => {
     e.preventDefault();
     const isSplit = form.paymentMode === PAYMENT_MODES.SPLIT;
@@ -481,7 +499,7 @@ const EditPaymentButton = ({ payment, onSave }) => {
     setError('');
     try {
       const first = form.utrRows?.[0] || {};
-      await onSave(payment.id, { ...form, amount: amt, utr: first.utr || '', transactionId: first.transactionId || '', utrEntries: multiUtr ? utrEntriesPayload(form.utrRows) : '', splits: isSplit ? splitsPayload(form.splitRows) : '', files });
+      await onSave(payment.id, { ...form, amount: amt, utr: first.utr || '', transactionId: first.transactionId || '', utrEntries: multiUtr ? utrEntriesPayload(form.utrRows) : '', splits: isSplit ? splitsPayload(form.splitRows) : '', cardCharge: cardAmountNow > 0 ? cardChargeToSend(form.cardCharge, cardAmountNow) : '', files });
       setModalOpen(false);
     } catch (err) {
       setError(err.response?.data?.message || 'Could not update payment');
@@ -509,7 +527,7 @@ const EditPaymentButton = ({ payment, onSave }) => {
               id={`editPaymentAmount-${payment.id}`}
               type="number"
               min="0"
-              label={form.paymentMode === PAYMENT_MODES.SPLIT ? 'Amount (total of the parts)' : multiUtr ? 'Amount (total of UTRs)' : 'Amount'}
+              label={form.paymentMode === PAYMENT_MODES.SPLIT ? 'Amount (total of the parts)' : multiUtr ? 'Amount (total of UTRs)' : form.paymentMode === CARD_MODE ? 'Amount (without card charge)' : 'Amount'}
               placeholder="0"
               value={form.paymentMode === PAYMENT_MODES.SPLIT ? splitTotal(form.splitRows) : multiUtr ? utrTotal(form.utrRows) : form.amount}
               disabled={multiUtr || form.paymentMode === PAYMENT_MODES.SPLIT}
@@ -527,7 +545,7 @@ const EditPaymentButton = ({ payment, onSave }) => {
           <div>
             <label className="block text-sm font-medium text-charcoal mb-1.5">Payment Mode</label>
             <div className="flex gap-2">
-              {PAYMENT_MODE_OPTIONS.map((opt) => (
+              {PAYMENT_FORM_MODES.map((opt) => (
                 <button
                   key={opt.value}
                   type="button"
@@ -559,6 +577,9 @@ const EditPaymentButton = ({ payment, onSave }) => {
               {form.paymentMode === PAYMENT_MODES.SPLIT
                 ? <SplitRows idPrefix="editSplit" rows={form.splitRows} onChange={(splitRows) => setForm({ ...form, splitRows })} />
                 : <UtrRows idPrefix="editUtr" rows={form.utrRows} onChange={(utrRows) => setForm({ ...form, utrRows })} />}
+              {(cardAmountNow > 0 || form.paymentMode === CARD_MODE) && (
+                <CardChargeField id={`editPaymentCardCharge-${payment.id}`} cardAmount={cardAmountNow} value={form.cardCharge ?? ''} onChange={(cardCharge) => setForm((current) => ({ ...current, cardCharge }))} inputClass="w-full rounded-lg border border-cardline bg-offwhite-200 px-3.5 py-2.5 text-sm text-charcoal focus:border-sage focus:outline-none focus:ring-2 focus:ring-sage/20" labelClass="block text-sm font-medium text-charcoal mb-1.5" />
+              )}
             </>
           ) : (
             <Input
@@ -1344,8 +1365,8 @@ const ScheduleCard = ({
       ) : (
         <ul className="space-y-2">
           {sortedEntries.map((e) => {
-            // A session of the Treatment Delivery plan is confirmed, moved and closed on that page, not here.
-            const isPlan = Boolean(e.delivery);
+            // Sessions made by the old Treatment Delivery plan are ordinary follow-ups now (that page was removed).
+            const isPlan = false;
             const canAct = canUpdate && !isPlan && (e.displayStatus === 'upcoming' || e.displayStatus === 'late');
             const isTracker = formType === 'followup_full' && e.followUpType === 'tracker';
             const isVideo = formType === 'followup_full' && e.followUpType === 'video';
@@ -1357,11 +1378,7 @@ const ScheduleCard = ({
                 <div className="flex flex-col items-stretch sm:flex-row sm:items-center sm:justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-charcoal">{formatDateTime(e.dateTime)}</p>
-                    {isPlan && (
-                      <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-sm font-bold text-charcoal">{e.delivery.title}
-                        <span className="rounded-full bg-sage-muted/25 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-sage">Treatment plan</span>
-                      </p>
-                    )}
+                    {e.delivery?.title && <p className="mt-0.5 text-sm font-bold text-charcoal">{e.delivery.title}</p>}
                     {(formType === 'followup_full' || allowShortFollowUp) && e.followUpType !== 'normal' && (
                       <span className="mt-1 inline-flex rounded-full bg-sage-muted/25 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-sage">
                         {e.followUpType === 'tracker' ? 'Tracker' : e.followUpType === 'video' ? 'Video Upload' : allowShortFollowUp ? 'Short Follow-up' : 'SFS'}
@@ -1371,12 +1388,7 @@ const ScheduleCard = ({
                     <p className="mt-0.5 text-[11px] text-charcoal/40">By {e.createdByName || 'Unknown'}</p>
                   </div>
                   <div className="max-w-full sm:shrink-0 flex flex-wrap items-center sm:justify-end gap-1.5">
-                    {isPlan ? <Badge tone={STATE_TONE[e.delivery.state] || 'default'}>{e.delivery.stateLabel}</Badge> : <Badge tone={DISPLAY_STATUS_BADGE_TONE[e.displayStatus]}>{e.displayStatusLabel}</Badge>}
-                    {isPlan && canOpenPlan && stageNumber && (
-                      <Link to={planLink(patient?.id || patient?._id, stageNumber)} className="inline-flex items-center gap-1 rounded-lg border border-sage/40 bg-white px-2.5 py-1.5 text-xs font-bold text-sage hover:bg-[#F3F6F2]">
-                        <CalendarClock size={13} /> Open in Treatment Delivery
-                      </Link>
-                    )}
+                    {e.convertedAt ? <Badge tone="default">Moved to Care Schedule</Badge> : <Badge tone={DISPLAY_STATUS_BADGE_TONE[e.displayStatus]}>{e.displayStatusLabel}</Badge>}
                     {canEditEntries && !isPlan && (
                       <Button size="sm" variant="outline" onClick={() => openEditModal(e)}>
                         <Pencil size={14} /> Edit
@@ -2023,9 +2035,14 @@ const AdvicePanel = ({ rows = [], canRequest, onRequest, onEditRequest, onChange
   const [editUrgent, setEditUrgent] = useState(false);
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState('');
+  // Photos sent with the question: new ones, and (while editing) the saved ones taken off.
+  const [images, setImages] = useState([]);
+  const [editImages, setEditImages] = useState([]);
+  const [editRemoved, setEditRemoved] = useState([]);
 
   const openModal = () => {
     setQuery('');
+    setImages([]);
     setIsUrgent(false);
     setError('');
     setModalOpen(true);
@@ -2040,7 +2057,7 @@ const AdvicePanel = ({ rows = [], canRequest, onRequest, onEditRequest, onChange
     setSaving(true);
     setError('');
     try {
-      await onRequest({ query: query.trim(), isUrgent });
+      await onRequest({ query: query.trim(), isUrgent, images });
       setModalOpen(false);
     } catch (err) {
       setError(err.response?.data?.message || 'Could not send advice request.');
@@ -2052,6 +2069,8 @@ const AdvicePanel = ({ rows = [], canRequest, onRequest, onEditRequest, onChange
   const openEditModal = (row) => {
     setEditTarget(row);
     setEditQuery(row.query || '');
+    setEditImages([]);
+    setEditRemoved([]);
     setEditUrgent(Boolean(row.isUrgent));
     setEditError('');
   };
@@ -2065,7 +2084,7 @@ const AdvicePanel = ({ rows = [], canRequest, onRequest, onEditRequest, onChange
     setEditSaving(true);
     setEditError('');
     try {
-      await onEditRequest(editTarget.id, { query: editQuery.trim(), isUrgent: editUrgent });
+      await onEditRequest(editTarget.id, { query: editQuery.trim(), isUrgent: editUrgent, images: editImages, removeImages: editRemoved });
       setEditTarget(null);
     } catch (err) {
       setEditError(err.response?.data?.message || 'Could not edit advice request.');
@@ -2081,7 +2100,7 @@ const AdvicePanel = ({ rows = [], canRequest, onRequest, onEditRequest, onChange
           <h2 className="flex items-center gap-2 font-display text-base font-bold text-charcoal">
             <MessageSquareText size={17} className="text-sage" /> Patient Queries to Doctor {stageNumber ? `| Phase ${stageNumber}` : ''}
           </h2>
-          <p className="mt-1 text-sm text-charcoal/55">Raise the patient's query, send the doctor's answer to the patient, follow up and mark it solved. All queries: Patient Queries page.</p>
+          <p className="mt-1 text-sm text-charcoal/55">Raise the patient's query, send the doctor's answer to the patient and mark it solved. Make a Query follow-up when the patient needs a call. All queries: Patient Queries page.</p>
         </div>
         <div className="flex items-center gap-2">
           {canRequest && (
@@ -2142,6 +2161,7 @@ const AdvicePanel = ({ rows = [], canRequest, onRequest, onEditRequest, onChange
               <DictationButton value={query} onChange={setQuery} className="absolute bottom-2 right-2" />
             </div>
           </div>
+          <QueryImagePicker files={images} setFiles={setImages} disabled={saving} />
           <label className="flex items-start gap-2 rounded-lg border border-[#B42318]/25 bg-[#B42318]/5 px-3.5 py-3 text-sm text-charcoal">
             <input
               type="checkbox"
@@ -2185,6 +2205,7 @@ const AdvicePanel = ({ rows = [], canRequest, onRequest, onEditRequest, onChange
               <DictationButton value={editQuery} onChange={setEditQuery} className="absolute bottom-2 right-2" />
             </div>
           </div>
+          <QueryImagePicker files={editImages} setFiles={setEditImages} saved={(editTarget?.queryImages || []).filter((image) => !editRemoved.includes(image.id))} onRemoveSaved={(image) => setEditRemoved((now) => [...now, image.id])} disabled={editSaving} />
           <label className="flex items-start gap-2 rounded-lg border border-[#B42318]/25 bg-[#B42318]/5 px-3.5 py-3 text-sm text-charcoal">
             <input
               type="checkbox"
@@ -2220,15 +2241,19 @@ const PatientDetails = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
-  const canAssignDoctor = ASSIGN_DOCTOR_ROLES.includes(user?.role);
+  // Admin, Manager, Doctor, In Transit, and a PCC (who gives the patient to another PCC; not "Unassigned").
+  const canAssignDoctor = PATIENT_PCC_CHANGE_ROLES.includes(user?.role);
+  const pccChanger = user?.role === ROLES.ASSISTANT_DOCTOR;
   const isLimitedViewer = user?.role === ROLES.SALES_TEAM;
   const [patient, setPatient] = useStaleState(`patient:${id}`, null);
   // Optional "facing problem / improvement found" popup after a follow-up or family session is done.
   const [outcomeTarget, setOutcomeTarget] = useState(null);
   const [loading, setLoading] = useState(!patient);
   const [loadError, setLoadError] = useState('');
-  const [callLogs, setCallLogs] = useState([]);
-  const [adviceRows, setAdviceRows] = useState([]);
+  const [callLogs, setCallLogs] = useStaleState(`patient-calls:${id}`, []);
+  // "Call" in the header: the time it was pressed - the Calls tab looks for the calls of the 10 minutes before.
+  const [callSearchAt, setCallSearchAt] = useState(0);
+  const [adviceRows, setAdviceRows] = useStaleState(`patient-advice:${id}`, []);
   const [doctorOptions, setDoctorOptions] = useState([]);
   const [postCounselorOptions, setPostCounselorOptions] = useState([]);
 
@@ -2258,65 +2283,87 @@ const PatientDetails = () => {
   const [refundFiles, setRefundFiles] = useState([]);
   const [refundMode, setRefundMode] = useState('full');
   const [deletingPaymentId, setDeletingPaymentId] = useState(null);
-  const [recordRoomFiles, setRecordRoomFiles] = useState([]);
+  const [recordRoomFiles, setRecordRoomFiles] = useStaleState(`patient-record-room:${id}`, []);
   const [deletingPatient, setDeletingPatient] = useState(false);
   const [deletePatientError, setDeletePatientError] = useState('');
 
+  // The page opens at once on the last copy seen in this browser (kept in memory only). Until the fresh record has
+  // arrived nothing on it can be pressed or typed in, and if the fresh record differs the page is made again from it,
+  // so a form is never filled from an old copy (hooks/useLastCopyGuard).
+  const guard = useLastCopyGuard(`patient:${id}`);
+  const onScreen = useRef({ id, fresh: false, copy: null });
+  onScreen.current = { id, fresh: guard.fresh, copy: patient ? { patient, callLogs, adviceRows, recordRoomFiles } : null };
+
+  // force: asked of the server even when this browser read the same thing less than a minute ago.
   const loadPatientData = useCallback(
-    async ({ silent = false } = {}) => {
+    async ({ silent = false, force = false } = {}) => {
       if (!silent) {
         setLoading(true);
         setLoadError('');
       }
+      const config = force ? { forceRefresh: true } : undefined;
       try {
         const [patientRes, callsRes, adviceRes, roomRes] = await Promise.all([
-          api.get(`/patients/${id}`),
-          isLimitedViewer ? Promise.resolve({ data: { callLogs: [] } }) : api.get(`/patients/${id}/calls`),
-          isLimitedViewer ? Promise.resolve({ data: { rows: [] } }) : api.get(`/advice/patients/${id}`),
+          api.get(`/patients/${id}`, config),
+          isLimitedViewer ? Promise.resolve({ data: { callLogs: [] } }) : api.get(`/patients/${id}/calls`, config),
+          isLimitedViewer ? Promise.resolve({ data: { rows: [] } }) : api.get(`/advice/patients/${id}`, config),
           // Records Room PDFs are a bonus on this page: if they fail to load, the rest of the patient still opens.
-          api.get(`/patients/${id}/record-room`).catch(() => ({ data: { records: [] } })),
+          api.get(`/patients/${id}/record-room`, config).catch(() => ({ data: { records: [] } })),
         ]);
-        setPatient(patientRes.data.patient);
-        setCallLogs(callsRes.data.callLogs || []);
-        setAdviceRows(adviceRes.data.rows || []);
-        setRecordRoomFiles(roomRes.data.records || []);
-        if (!silent) setLoadError('');
+        // Another patient was opened while this answer was on its way: it is not this page's any more.
+        if (onScreen.current.id !== id) return;
+        const next = { patient: patientRes.data.patient, callLogs: callsRes.data.callLogs || [], adviceRows: adviceRes.data.rows || [], recordRoomFiles: roomRes.data.records || [] };
+        guard.arrived(onScreen.current.copy, next);
+        setPatient(next.patient);
+        setCallLogs(next.callLogs);
+        setAdviceRows(next.adviceRows);
+        setRecordRoomFiles(next.recordRoomFiles);
+        setLoadError('');
       } catch (err) {
-        if (!silent) setLoadError(err.response?.data?.message || 'Could not load this patient.');
+        // The fresh record could not be read: an old copy is not left on the screen as if it were the current one.
+        if (onScreen.current.id === id && (!silent || !onScreen.current.fresh)) setLoadError(err.response?.data?.message || 'Could not load this patient.');
       } finally {
-        if (!silent) setLoading(false);
+        if (!silent && onScreen.current.id === id) setLoading(false);
       }
     },
-    [id, isLimitedViewer]
+    [id, isLimitedViewer, guard.arrived]
   );
 
   useEffect(() => {
-    loadPatientData();
+    // With a last copy on the screen the fresh record is read behind it; without one the page shows "Loading".
+    loadPatientData({ silent: Boolean(onScreen.current.copy), force: true });
   }, [loadPatientData]);
 
   // A phase can have several POs: their payments are shown apart (GET /patients/:id/purchase-orders).
-  const [poSplit, setPoSplit] = useState({});
+  const [poSplit, setPoSplit] = useStaleState(`patient-po-split:${id}`, {});
   useEffect(() => {
-    if (!patient) return;
+    // Asked once the fresh patient is here (the last copy of the split shows until then).
+    if (!patient || !guard.fresh) return;
     api.get(`/patients/${id}/purchase-orders`, { skipCache: true }).then(({ data }) => setPoSplit(data.phases || {})).catch(() => setPoSplit({}));
-  }, [id, patient]);
+  }, [id, patient, guard.fresh]);
 
+  // The page asks for the patient again: when the database reports that this patient changed (the live signal,
+  // whoever changed it), after a save made from this browser, when the window comes back, and once a minute in case a
+  // signal was missed. (It used to wake every 5 seconds.) A run of changes is one request.
+  const loadRef = useRef(loadPatientData);
+  loadRef.current = loadPatientData;
+  const refreshSoon = useMemo(() => joiner(() => { if (document.visibilityState === 'visible') loadRef.current({ silent: true, force: true }); }, { waitMs: 500, everyMs: 2500 }), []);
+  useLiveEvent('records:changed', (payload) => { if (touches(payload, [['patient', id]])) refreshSoon(); });
   useEffect(() => {
-    const refresh = () => {
-      if (document.visibilityState === 'visible') {
-        loadPatientData({ silent: true });
-      }
-    };
-    const intervalId = window.setInterval(refresh, 5000);
-    window.addEventListener('focus', refresh);
-    document.addEventListener('visibilitychange', refresh);
+    const back = () => { if (document.visibilityState === 'visible') loadRef.current({ silent: true }); };
+    const intervalId = window.setInterval(refreshSoon, 60000);
+    window.addEventListener('crm:data-changed', refreshSoon);
+    window.addEventListener('focus', back);
+    document.addEventListener('visibilitychange', back);
 
     return () => {
+      refreshSoon.cancel();
       window.clearInterval(intervalId);
-      window.removeEventListener('focus', refresh);
-      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('crm:data-changed', refreshSoon);
+      window.removeEventListener('focus', back);
+      document.removeEventListener('visibilitychange', back);
     };
-  }, [loadPatientData]);
+  }, [refreshSoon]);
 
   // Only roles that can assign a doctor need the dropdown options
   useEffect(() => {
@@ -2355,6 +2402,8 @@ const PatientDetails = () => {
   const isAutism = patient?.category === PATIENT_CATEGORIES.AUTISM_ADHD;
   const guardianKey = isAutism ? 'guardianName' : 'relativeName';
   const isPsychologist = user?.role === ROLES.PSYCHOLOGIST;
+  // A PCC reading a patient who is not theirs (e.g. covering one follow-up): everything read only.
+  const readOnlyView = Boolean(patient?.readOnly);
   const isReceptionistAccounts = user?.role === ROLES.IN_TRANSIT;
   const isAdmin = user?.role === ROLES.ADMIN; // deleting stays Admin-only
   const canManage = isAdminLike(user);
@@ -2364,7 +2413,7 @@ const PatientDetails = () => {
   const isPostCounselor = user?.role === ROLES.POST_COUNSELOR;
   const canEditStageDetails = roleAllowed([ROLES.ADMIN, ROLES.DOCTOR, ROLES.IN_TRANSIT, ROLES.POST_COUNSELOR], user);
   // Marking a phase Not started / In progress / Completed, right in the Care team list.
-  const canSetPhaseStatus = canEditStageDetails || roleAllowed([ROLES.ASSISTANT_DOCTOR, ROLES.MANAGER], user);
+  const canSetPhaseStatus = (canEditStageDetails || roleAllowed([ROLES.ASSISTANT_DOCTOR, ROLES.MANAGER], user)) && !readOnlyView;
   const [phaseStatusError, setPhaseStatusError] = useState('');
   const setPhaseStatus = async (stage, status) => {
     if (status === stage.status) return;
@@ -2373,15 +2422,15 @@ const PatientDetails = () => {
     try { const { data } = await api.patch(`/patients/${id}/stages/${stage.number}`, { status }); setPatient(data.patient); }
     catch (err) { setPhaseStatusError(err.response?.data?.message || 'Phase status could not be changed'); }
   };
-  const canEditMedicineSupply = canEditStageDetails || user?.role === ROLES.ASSISTANT_DOCTOR;
-  const canEditPatientIdentity = roleAllowed([ROLES.ADMIN, ROLES.POST_COUNSELOR, ROLES.ASSISTANT_DOCTOR, ROLES.PSYCHOLOGIST], user);
-  const canEditPatientRecords = roleAllowed([ROLES.ADMIN, ROLES.DOCTOR, ROLES.IN_TRANSIT, ROLES.POST_COUNSELOR, ROLES.ASSISTANT_DOCTOR, ROLES.PSYCHOLOGIST], user);
-  const canAddPayment = roleAllowed([ROLES.ADMIN, ROLES.DOCTOR, ROLES.IN_TRANSIT, ROLES.POST_COUNSELOR, ROLES.ASSISTANT_DOCTOR, ROLES.PSYCHOLOGIST], user);
+  const canEditMedicineSupply = (canEditStageDetails || user?.role === ROLES.ASSISTANT_DOCTOR) && !readOnlyView;
+  const canEditPatientIdentity = roleAllowed([ROLES.ADMIN, ROLES.POST_COUNSELOR, ROLES.ASSISTANT_DOCTOR, ROLES.PSYCHOLOGIST], user) && !readOnlyView;
+  const canEditPatientRecords = roleAllowed([ROLES.ADMIN, ROLES.DOCTOR, ROLES.IN_TRANSIT, ROLES.POST_COUNSELOR, ROLES.ASSISTANT_DOCTOR, ROLES.PSYCHOLOGIST], user) && !readOnlyView;
+  const canAddPayment = roleAllowed([ROLES.ADMIN, ROLES.DOCTOR, ROLES.IN_TRANSIT, ROLES.POST_COUNSELOR, ROLES.ASSISTANT_DOCTOR, ROLES.PSYCHOLOGIST], user) && !readOnlyView;
   // Medicine is requested from its purchase order (Purchase Orders > PO details). Only Admin keeps the old
   // direct request here, for records made before purchase orders.
   const canRequestMedicine = canManage;
-  const canUpdateFamilySessions = true;
-  const canEditPatientDetails = !isLimitedViewer && !isPsychologist && !isReceptionistAccounts;
+  const canUpdateFamilySessions = !readOnlyView;
+  const canEditPatientDetails = !isLimitedViewer && !isPsychologist && !isReceptionistAccounts && !readOnlyView;
   const canEditPostCounselor = canManage || isPostCounselor;
   const canEditPayments = canManage || isPostCounselor;
 
@@ -2448,7 +2497,9 @@ const PatientDetails = () => {
     formData.append('date', payload.date);
     formData.append('paymentMode', payload.paymentMode);
     formData.append('notes', payload.notes || '');
-    if (payload.paymentMode === PAYMENT_MODES.ONLINE) {
+    // Card charge: in its own field, never in the amount (the balance goes down by the amount only).
+    if (payload.cardCharge !== '' && payload.cardCharge != null) formData.append('cardCharge', payload.cardCharge);
+    if (isOnlineLike(payload.paymentMode)) {
       formData.append('payToBank', payload.payToBank || '');
       formData.append('utr', payload.utr || '');
       formData.append('transactionId', payload.transactionId || '');
@@ -2471,7 +2522,9 @@ const PatientDetails = () => {
     formData.append('date', payload.date);
     formData.append('paymentMode', payload.paymentMode);
     formData.append('notes', payload.notes || '');
-    if (payload.paymentMode === PAYMENT_MODES.ONLINE) {
+    // Card charge: in its own field, never in the amount (the balance goes down by the amount only).
+    if (payload.cardCharge !== '' && payload.cardCharge != null) formData.append('cardCharge', payload.cardCharge);
+    if (isOnlineLike(payload.paymentMode)) {
       formData.append('payToBank', payload.payToBank || '');
       formData.append('utr', payload.utr || '');
       formData.append('transactionId', payload.transactionId || '');
@@ -2651,14 +2704,14 @@ const PatientDetails = () => {
     return data.notes;
   };
 
-  const handleRequestAdvice = async ({ query, isUrgent }) => {
+  const handleRequestAdvice = async ({ query, isUrgent, images = [] }) => {
     if (!activeStageTab) return;
-    await api.post(`/advice/patients/${id}`, { query, isUrgent, stage: activeStageTab });
+    await api.post(`/advice/patients/${id}`, queryForm({ query, isUrgent, stage: activeStageTab, files: images }));
     await loadPatientData({ silent: true });
   };
 
-  const handleEditAdviceRequest = async (requestId, payload) => {
-    await api.patch(`/advice/${requestId}/request`, payload);
+  const handleEditAdviceRequest = async (requestId, { query, isUrgent, images = [], removeImages = [] }) => {
+    await api.patch(`/advice/${requestId}/request`, queryForm({ query, isUrgent, files: images, removeImages }));
     await loadPatientData({ silent: true });
   };
 
@@ -2754,7 +2807,7 @@ const PatientDetails = () => {
   // The typed medicine-connect reminder (next connect date) was retired: the supply is read PO by PO now.
   const activeMedicineConnectDue = false;
   const activeStageAdviceRows = adviceRows.filter((row) => Number(row.stage) === Number(activeStageTab));
-  const canRequestAdvice = roleAllowed([ROLES.ADMIN, ROLES.ASSISTANT_DOCTOR, ROLES.PSYCHOLOGIST], user);
+  const canRequestAdvice = roleAllowed([ROLES.ADMIN, ROLES.ASSISTANT_DOCTOR, ROLES.PSYCHOLOGIST], user) && !readOnlyView;
   const postCounselorSelectOptions = [
     { value: '', label: 'Not selected' },
     ...(activeStage?.postCounselor?.id && !postCounselorOptions.some((counselor) => String(counselor.id) === String(activeStage.postCounselor.id))
@@ -2770,7 +2823,7 @@ const PatientDetails = () => {
     ...(PO_TAB_ROLES.includes(user?.role) ? [{ key: 'orders', label: 'Purchase Orders', icon: ClipboardList }] : []),
     { key: 'phases', label: 'Phases & Payments', icon: IndianRupee, dot: anyPendingPayment },
     { key: 'medicine', label: 'Medicine', icon: PackageCheck, dot: Boolean(patient?.hasDueMedicineConnect) },
-    ...(!isLimitedViewer ? [{ key: 'sessions', label: 'Sessions & Advice', icon: CalendarClock }, { key: 'activity', label: 'Activity', icon: History }] : []),
+    ...(!isLimitedViewer ? [{ key: 'sessions', label: 'Sessions & Advice', icon: CalendarClock }, { key: 'calls', label: 'Calls', icon: PhoneCall }, { key: 'activity', label: 'Activity', icon: History }] : []),
   ];
   const requestedTab = searchParams.get('tab');
   const activeTab = pageTabs.some((tab) => tab.key === requestedTab) ? requestedTab : 'overview';
@@ -2797,9 +2850,10 @@ const PatientDetails = () => {
       >
         <ArrowLeft size={15} /> Back
       </button>
+      {patient && !guard.fresh && !loadError && <span className="ml-3 text-xs text-charcoal/55" role="status">Showing the last copy. Checking for changes...</span>}
       <PaymentCancelAlerts patientId={id} className="mb-4" />
 
-      {loading && !patient ? (
+      {!patient && !loadError ? (
         <Card className="text-center text-sm text-charcoal/55 py-10">Loading patient…</Card>
       ) : loadError ? (
         <Card className="flex flex-col items-center text-center gap-2 py-10">
@@ -2809,7 +2863,10 @@ const PatientDetails = () => {
             Try again
           </Button>
         </Card>
-      ) : (
+      ) : null}
+      {/* The patient's own part: shut (nothing can be pressed) while it still shows the last copy. */}
+      <div ref={guard.ref} key={guard.version} className={guard.className} aria-busy={!guard.fresh}>
+      {!patient || loadError ? null : (
         <>
         <Card padded={false} className="overflow-hidden">
           <div className="flex flex-wrap items-start gap-4 p-4 sm:p-5">
@@ -2863,7 +2920,10 @@ const PatientDetails = () => {
             </div>
             <div className="flex w-full flex-col items-stretch gap-3 sm:w-auto sm:items-end">
               <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                {patient.number && <a href={`tel:${patient.number}`} className="inline-flex items-center gap-1.5 rounded-[10px] border border-cardline bg-white px-3 py-2 text-xs font-bold text-charcoal hover:bg-[#FBF7ED]"><PhoneOutgoing size={14} />Call</a>}
+                {/* Call: not a dial - fetches this patient's calls of the last 10 minutes from the staff phones (Calls tab). */}
+                {!isLimitedViewer
+                  ? <button type="button" onClick={() => { setCallSearchAt(Date.now()); openTab('calls'); }} title="पिछले 10 min की calls (call app वाले phones से) लाएँ" className="inline-flex items-center gap-1.5 rounded-[10px] border border-cardline bg-white px-3 py-2 text-xs font-bold text-charcoal hover:bg-[#FBF7ED]"><PhoneOutgoing size={14} />Call</button>
+                  : patient.number && <a href={`tel:${patient.number}`} className="inline-flex items-center gap-1.5 rounded-[10px] border border-cardline bg-white px-3 py-2 text-xs font-bold text-charcoal hover:bg-[#FBF7ED]"><PhoneOutgoing size={14} />Call</a>}
                 {patient.number && <a href={`https://wa.me/91${String(patient.number).replace(/\D/g, '').slice(-10)}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-[10px] border border-cardline bg-white px-3 py-2 text-xs font-bold text-charcoal hover:bg-[#FBF7ED]"><MessageSquareText size={14} />WhatsApp</a>}
                 {/* Book the patient's next visit (PCC / Manager / Admin), like Reception's direct appointment. */}
                 {roleAllowed([ROLES.ADMIN, ROLES.MANAGER, ROLES.ASSISTANT_DOCTOR], user) && <BookNextAppointment patientId={id} compact />}
@@ -2966,6 +3026,7 @@ const PatientDetails = () => {
           )}
 
           {/* At-a-glance strip: where the patient is and what is owed */}
+          {readOnlyView && <p className="flex flex-wrap items-center gap-2 border-t border-[#F0E8D8] bg-[#EEF3FB] px-4 py-2 text-[12.5px] font-semibold text-[#24476F]"><UserRound size={14} />Read only — is patient ke PCC {patient.assignedDoctor?.name || '—'} hain. Aap sab padh sakte hain; badlav sirf assigned PCC karega. Aapko diya gaya follow-up / session Follow-ups &amp; Family Sessions se complete karein.</p>}
           <div className="grid gap-2.5 border-t border-[#F0E8D8] bg-[#FCFAF5] p-3 sm:p-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
             {[
               ['Current phase', STAGE_LABELS[patient.currentStage] || '-', Layers, ''],
@@ -3046,11 +3107,13 @@ const PatientDetails = () => {
                 layout="row"
                 label="Assigned PCC"
                 type="select"
-                options={[{ value: '', label: 'Unassigned' }, ...doctorOptions.map((d) => ({ value: d.id, label: d.name }))]}
+                options={[...(pccChanger ? [] : [{ value: '', label: 'Unassigned' }]), ...doctorOptions.map((d) => ({ value: d.id, label: d.name }))]}
                 value={patient.assignedDoctor?.id || ''}
                 onSave={(val) => saveField('assignedDoctor', val || null)}
               />
-            ) : (
+            ) : null}
+            {canAssignDoctor && <p className="px-2 pb-1 text-[11px] text-charcoal/55">A new PCC gets everything still to be done for this patient (open Care Schedule sessions, the medicine explanation not given yet); what was already done stays with who did it.</p>}
+            {canAssignDoctor ? null : (
               <div className="grid grid-cols-[minmax(0,140px)_minmax(0,1fr)] gap-3 px-2 py-1.5 text-[13px]"><span className="text-[12.5px] font-medium text-charcoal/60">Assigned PCC</span><span className="font-semibold text-charcoal">{patient.assignedDoctor?.name || 'Not assigned'}</span></div>
             )}
           </div>
@@ -3452,55 +3515,55 @@ const PatientDetails = () => {
               </>}
 
               {activeTab === 'sessions' && !isLimitedViewer && <>
-              {canOpenDeliveryPlan && (
-                <div className="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[#E8DFCB] bg-[#FCFAF5] px-4 py-3">
-                  <p className="min-w-0 text-sm text-charcoal/75"><b className="text-charcoal">Treatment Delivery plan · Phase {activeStage.number}</b><span className="block text-xs">The sessions and follow-ups promised in section D are made from the medicine start date and handled on the Treatment Delivery page. Short follow-ups can still be added below.</span></p>
-                  <Link to={planLink(patient.id || patient._id, activeStage.number)} className="inline-flex items-center gap-1.5 rounded-lg border border-sage bg-white px-3 py-2 text-xs font-bold text-sage hover:bg-[#F3F6F2]"><ClipboardList size={14} /> Open the plan</Link>
-                </div>
+              {canOpenDeliveryPlan && <div className="mt-5"><PatientCareCard patientId={patient.id || patient._id} /></div>}
+              {/* The old follow-ups / family sessions stay exactly as they were (forms, photos, PDFs, videos, outcomes); nothing
+                  new is scheduled here any more - new ones are on the Care Schedule above. Shown only when the phase has old ones. */}
+              {(activeStage.followUps || []).length > 0 && (
+                <ScheduleCard
+                  icon={CalendarClock}
+                  title="Follow-ups (old)"
+                  entries={activeStage.followUps}
+                  onAdd={handleAddFollowUp}
+                  onUpdateStatus={handleUpdateFollowUpStatus}
+                  onUploadVideo={handleUploadFollowUpVideo}
+                  onNoteOutcome={(entry) => setOutcomeTarget({ field: 'followups', stage: activeStage.number, entryId: entry.id, label: 'Follow-up', outcome: entry.outcome, note: entry.outcomeNote })}
+                  onDelete={handleDeleteFollowUp}
+                  onFetchNotes={() => fetchScheduleNotes('followups')}
+                  onAddNote={(text) => addScheduleNote('followups', text)}
+                  onDeleteNote={(noteId) => deleteScheduleNote('followups', noteId)}
+                  canAdd={false}
+                  canUpdate={!isPsychologist && !readOnlyView}
+                  canEditEntries={canManage}
+                  canDeleteEntries={isAdmin}
+                  formType="followup_full"
+                  patient={patient}
+                  stageNumber={activeStage.number}
+                  onAttachmentDeleted={() => loadPatientData({ silent: true })}
+                />
               )}
-              <ScheduleCard
-                canOpenPlan={canOpenDeliveryPlan}
-                icon={CalendarClock}
-                title="Follow-ups"
-                entries={activeStage.followUps}
-                onAdd={handleAddFollowUp}
-                onUpdateStatus={handleUpdateFollowUpStatus}
-                onUploadVideo={handleUploadFollowUpVideo}
-                onNoteOutcome={(entry) => setOutcomeTarget({ field: 'followups', stage: activeStage.number, entryId: entry.id, label: 'Follow-up', outcome: entry.outcome, note: entry.outcomeNote })}
-                onDelete={handleDeleteFollowUp}
-                onFetchNotes={() => fetchScheduleNotes('followups')}
-                onAddNote={(text) => addScheduleNote('followups', text)}
-                onDeleteNote={(noteId) => deleteScheduleNote('followups', noteId)}
-                canAdd={!isPsychologist}
-                canUpdate={!isPsychologist}
-                canEditEntries={canManage}
-                canDeleteEntries={isAdmin}
-                formType="followup_full"
-                patient={patient}
-                stageNumber={activeStage.number}
-                onAttachmentDeleted={() => loadPatientData({ silent: true })}
-              />
-              <ScheduleCard
-                canOpenPlan={canOpenDeliveryPlan}
-                icon={HeartHandshake}
-                title="Family Sessions"
-                entries={activeStage.familySessions}
-                onAdd={handleAddFamilySession}
-                onUpdateStatus={handleUpdateFamilySessionStatus}
-                onNoteOutcome={(entry) => setOutcomeTarget({ field: 'family-sessions', stage: activeStage.number, entryId: entry.id, label: 'Family session', outcome: entry.outcome, note: entry.outcomeNote })}
-                onDelete={handleDeleteFamilySession}
-                onFetchNotes={() => fetchScheduleNotes('family-sessions')}
-                onAddNote={(text) => addScheduleNote('family-sessions', text)}
-                onDeleteNote={(noteId) => deleteScheduleNote('family-sessions', noteId)}
-                canUpdate={canUpdateFamilySessions}
-                canEditEntries={canManage}
-                canDeleteEntries={isAdmin}
-                formType="family_section_a"
-                allowShortFollowUp
-                patient={patient}
-                stageNumber={activeStage.number}
-                onAttachmentDeleted={() => loadPatientData({ silent: true })}
-              />
+              {(activeStage.familySessions || []).length > 0 && (
+                <ScheduleCard
+                  icon={HeartHandshake}
+                  title="Family Sessions (old)"
+                  entries={activeStage.familySessions}
+                  onAdd={handleAddFamilySession}
+                  onUpdateStatus={handleUpdateFamilySessionStatus}
+                  onNoteOutcome={(entry) => setOutcomeTarget({ field: 'family-sessions', stage: activeStage.number, entryId: entry.id, label: 'Family session', outcome: entry.outcome, note: entry.outcomeNote })}
+                  onDelete={handleDeleteFamilySession}
+                  onFetchNotes={() => fetchScheduleNotes('family-sessions')}
+                  onAddNote={(text) => addScheduleNote('family-sessions', text)}
+                  onDeleteNote={(noteId) => deleteScheduleNote('family-sessions', noteId)}
+                  canAdd={false}
+                  canUpdate={canUpdateFamilySessions}
+                  canEditEntries={canManage}
+                  canDeleteEntries={isAdmin}
+                  formType="family_section_a"
+                  allowShortFollowUp
+                  patient={patient}
+                  stageNumber={activeStage.number}
+                  onAttachmentDeleted={() => loadPatientData({ silent: true })}
+                />
+              )}
               <AdvicePanel
                 rows={activeStageAdviceRows}
                 canRequest={canRequestAdvice}
@@ -3515,7 +3578,9 @@ const PatientDetails = () => {
         </Card>
       )}
 
+      {!isLimitedViewer && !loading && !loadError && patient && activeTab === 'calls' && <PatientPhoneCalls patientId={id} patientName={patient.patientName} searchAt={callSearchAt} />}
       {!isLimitedViewer && !loading && !loadError && patient && activeTab === 'activity' && <ActivityTimeline entries={patient.activityLog || []} callLogs={callLogs} />}
+      </div>
 
       <Drawer
         open={timelineOpen}
@@ -3575,6 +3640,9 @@ const PatientDetails = () => {
                 )}
                 {pay.paymentMode === 'cash' && pay.receivedBy && (
                   <p className="mt-1.5 text-[11px] text-charcoal/60">Received by: {pay.receivedBy}</p>
+                )}
+                {pay.cardCharge > 0 && (
+                  <p className="mt-1.5 inline-block rounded-md bg-[#FBF3DC] px-2 py-1 text-[11px] font-semibold text-[#7A5A12]">Card charge: Rs {Number(pay.cardCharge).toLocaleString('en-IN')} (apart from the amount, not counted in the balance)</p>
                 )}
                 {pay.notes && (
                   <div className="mt-2 rounded-md border border-cardline-soft bg-offwhite-100 px-3 py-2">

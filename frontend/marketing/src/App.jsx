@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react'
 import Layout from './components/Layout.jsx'
 import { go, Loading, parseHash, Toaster, useApi, useRoute } from './components/ui.jsx'
 import { AuthProvider, useAuth } from './context/AuthContext.jsx'
+import { embedded as EMBEDDED } from './api/client.js'
 import Activity from './pages/Activity.jsx'
 const AdEngine = lazy(() => import('./pages/AdEngine.jsx'))
 import Approvals from './pages/Approvals.jsx'
@@ -37,7 +38,6 @@ import Verification from './pages/Verification.jsx'
 import WritersDesk from './pages/WritersDesk.jsx'
 import './App.css'
 
-const EMBEDDED = new URLSearchParams(window.location.search).get('embedded') === '1'
 if (EMBEDDED) document.documentElement.classList.add('embedded-marketing')
 
 // Page key -> [title, component]. Keys match the server's access matrix (backend/config/roles.js).
@@ -133,6 +133,7 @@ function Shell() {
     if (session?.landing && !allowed) go(session.landing)
   }, [session, allowed])
   if (loading) return <Loading />
+  if (embedded && !session) return <p role="alert" className="empty">Marketing could not load your session. <button className="btn" onClick={() => window.location.reload()}>Retry</button></p>
   if (!session) return <Login />
   if (!session.landing) return (
     <Layout page="" title="Marketing CRM" embedded={embedded}>

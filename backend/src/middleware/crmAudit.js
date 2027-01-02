@@ -7,13 +7,12 @@ const LABELS = {
   accounts: 'Accounts', advice: 'Doctor Advice', banks: 'Banks', courier: 'Courier',
   'clinic-inventory': 'Clinic Inventory', 'crm-chat': 'CRM Assistant',
   'digital-marketing': 'Digital Marketing', enquiries: 'Enquiries', invoices: 'Invoices',
-  hr: 'HR Management',
   knowledge: 'Knowledge Library', medicine: 'Medicine', patients: 'Patients',
   'package-not-bought': 'Package Not Bought', 'reception-registers': 'Reception Registers',
   'receptionist-checklist': 'Receptionist Checklist', 'record-room': 'Record Room',
   'sales-sheet': 'Appointments & Sales', schedule: 'Schedules', speech: 'Speech',
   users: 'Team Members', webhook: 'Webhook', worksheet: 'Worksheet', auth: 'Account Security',
-  platform: 'Business Systems',
+  platform: 'Business Systems', hr: 'HR',
 };
 
 const cleanPath = (req) => String(req.originalUrl || req.url || '').split('?')[0].slice(0, 500);

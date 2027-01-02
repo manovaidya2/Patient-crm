@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
-import { api, getToken, setToken } from '../api/client.js'
+import { api, embedded, getToken, setToken } from '../api/client.js'
 
 const AuthCtx = createContext(null)
 const ACCESS_EVENT = 'mv:access-changed'
@@ -7,7 +7,7 @@ const ACCESS_REFRESH_MS = 15000
 
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(null)
-  const [loading, setLoading] = useState(!!getToken())
+  const [loading, setLoading] = useState(embedded || !!getToken())
   const accessSnapshot = useRef('')
   const applySession = useCallback((next) => {
     const key = JSON.stringify([next.user.role, next.access])
@@ -36,7 +36,18 @@ export function AuthProvider({ children }) {
   }, [applySession])
 
   useEffect(() => {
-    refresh()
+    if (!embedded) refresh()
+    const parentOrigin = embedded && document.referrer ? new URL(document.referrer).origin : null
+    const receive = (event) => {
+      if (event.source !== window.parent || event.origin !== parentOrigin || event.data?.type !== 'marketing:session') return
+      if (typeof event.data.token !== 'string') return
+      setToken(event.data.token)
+      refresh()
+    }
+    if (parentOrigin) {
+      window.addEventListener('message', receive)
+      window.parent.postMessage({ type: 'marketing:ready' }, parentOrigin)
+    }
     const out = () => setSession(null)
     const refreshVisible = () => { if (!document.hidden && getToken()) refresh() }
     const refreshOnStorage = (event) => { if (event.key === ACCESS_EVENT) refreshVisible() }
@@ -48,6 +59,7 @@ export function AuthProvider({ children }) {
     document.addEventListener('visibilitychange', refreshVisible)
     return () => {
       window.clearInterval(interval)
+      window.removeEventListener('message', receive)
       window.removeEventListener('mv:logout', out)
       window.removeEventListener('focus', refreshVisible)
       window.removeEventListener('storage', refreshOnStorage)

@@ -12,6 +12,8 @@ const { isSalesConfirmationColumn } = require('../utils/appointmentSections');
 const { isManagementColumnRequired } = require('../utils/appointmentColumnRules');
 const { isFixedSalesColumn, isFixedReceptionColumn } = require('../utils/fixedColumns');
 const { EXISTING_PATIENT_ID_FIELD, findByCode } = require('../utils/existingPatient');
+// Who may change a Sales row is the Sales system's rule.
+const { canWriteSalesRow, openSalesRowFilter } = require('../sales/forOperation');
 const fs = require('fs/promises');
 const path = require('path');
 
@@ -25,9 +27,9 @@ const deleteManagedUpload = async (url) => {
   if (!target.toLowerCase().startsWith(`${root.toLowerCase()}${path.sep}`)) return;
   await fs.unlink(target).catch((error) => { if (error.code !== 'ENOENT') throw error; });
 };
-const canWrite = (sheet, row, user) => isAdminLike(user) || (sheet === 'management'
-  ? user.role === ROLES.RECEPTIONIST
-  : !row.acceptedAt && row.status === 'active' && (user.role === ROLES.RECEPTIONIST || (user.role === ROLES.SALES_TEAM && String(row.createdBy) === String(user._id))));
+const canWrite = (sheet, row, user) => (sheet === 'management'
+  ? isAdminLike(user) || user.role === ROLES.RECEPTIONIST
+  : canWriteSalesRow(row, user));
 // Reception may correct the appointment (details, fee, payments, proofs) until the Post Counselor saves the
 // post-counselling record; after that only the admin. Reception's own detail columns stay open (release time etc.).
 const pcLocked = (target, user) => !isAdminLike(user) && target.sheet === 'management' && Boolean(target.row.postCounseling?.savedAt);
@@ -139,7 +141,7 @@ const updateField = asyncHandler(async (req, res) => {
   const field = `${target.sheet === 'management' && source === 'sales' ? 'salesValues' : 'values'}.${columnId}`;
   const previous = String(previousValue ?? '');
   const condition = previous === '' ? { $or: [{ [field]: '' }, { [field]: { $exists: false } }] } : { [field]: previous };
-  const permissions = target.sheet === 'sales' && !isAdminLike(req.user) ? { status: 'active', acceptedAt: null } : {};
+  const permissions = target.sheet === 'sales' ? openSalesRowFilter(req.user) : {};
   const updated = await modelFor(target.sheet).findOneAndUpdate({ _id: target.row._id, ...condition, ...permissions }, { $set: { [field]: value, updatedByName: req.user.name, lastEditedAt: new Date() } }, { new: true });
   if (!updated) fail('This field changed. Reopen the appointment before saving.', 409);
   if (column.type === 'file' && previous && previous !== value) await deleteManagedUpload(previous);

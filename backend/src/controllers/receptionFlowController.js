@@ -4,6 +4,7 @@ const PatientIdCounter = require('../models/PatientIdCounter');
 const Patient = require('../models/Patient');
 const User = require('../models/User');
 const SalesSheetAudit = require('../models/SalesSheetAudit');
+const { shown } = require('../utils/recordCache');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { ROLES, isAdminLike } = require('../constants/roles');
 const { dateRoom, postCounselingUserRoom, POST_COUNSELING_ALL_ROOM } = require('../realtime/salesSheetSocket');
@@ -12,6 +13,7 @@ const { syncRegistration } = require('../utils/registrationSync');
 const { PATIENT_TYPE_ID, EXISTING, existingCodeFrom, resolveExisting, findByCode, summaryOf } = require('../utils/existingPatient');
 const {
   SALES_IDS, RECEPTION_IDS, FIRST_SERIAL, TIME_PATTERN, REGISTRATION_FIELDS, FIELD_GROUPS, istDate, patientIdFor, cleanRegistration, missingForSend, defaultsFromSales,
+  childImageColumnId,
 } = require('../utils/receptionFlow');
 
 const fail = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
@@ -218,6 +220,11 @@ const sendRegistration = asyncHandler(async (req, res) => {
   if (!fields.phase) fields.phase = (await withExistingPatient(registrationView(entry))).fields.phase || '1';
   const missing = missingForSend(fields);
   if (missing.length) throw fail(`Fill these before sending: ${missing.join(', ')}`);
+  // The child's photo (reception details "Upload Child Image") is required for Registration complete.
+  const columns = mongoose.connection.readyState === 1
+    ? await require('../models/AppointmentManagementColumn').find({}).select('label type isActive').lean() : null;
+  const childImageId = childImageColumnId(columns);
+  if (childImageId && !valueOf(entry, childImageId).trim()) throw fail('Upload the child image (Reception details) before Registration complete');
   if (!validId(req.body.postCounselorId)) throw fail('Choose a Post Counselor');
   const counselor = await User.findOne({ _id: req.body.postCounselorId, role: ROLES.POST_COUNSELOR, isActive: true }).select('name').lean();
   if (!counselor) throw fail('Choose an active Post Counselor');
@@ -317,7 +324,8 @@ const listSentPatients = (notGiven) => asyncHandler(async (req, res) => {
   filter['postCounseling.notGiven.active'] = notGiven ? true : { $ne: true };
   if (req.user.role === ROLES.POST_COUNSELOR) filter['registration.postCounselor'] = req.user._id;
   else if (validId(req.query.counselor)) filter['registration.postCounselor'] = req.query.counselor;
-  const rows = await Management.find(filter).sort({ 'registration.sentAt': -1 }).limit(500);
+  // Shown only (never saved): the records come through the record cache.
+  const rows = await shown(Management.find(filter).sort({ 'registration.sentAt': -1, _id: 1 }).limit(500));
   const query = String(req.query.q || '').trim().toLowerCase();
   const patients = rows.map((entry) => {
     const view = registrationView(entry);
