@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import './MarketingShell.css'
 import { api } from '../api/client.js'
 import { useAuth } from '../context/AuthContext.jsx'
-import { fmtDT, go, useApi } from './ui.jsx'
+import { act, fmtDT, go, toast, useApi } from './ui.jsx'
+import { StrategyReview } from './StrategyApproval.jsx'
 
 const leadIcons = {
   owner: 'M3 3h7v10H3zM14 3h7v5h-7zM3 17h7v4H3zM14 12h7v9h-7z',
@@ -101,22 +102,68 @@ const subtitles = {
 }
 
 function Alerts() {
-  const { can } = useAuth()
+  const { can, user } = useAuth()
   const [open, setOpen] = useState(false)
+  const [review, setReview] = useState(null)
   const { data, reload } = useApi('/alerts')
+  const owner = user.role === 'owner' && can('strategy', 'e')
+  const requests = owner ? data?.strategyRequests || [] : []
+  useEffect(() => {
+    if (!owner) return
+    const refresh = () => { if (!document.hidden) reload() }
+    const timer = setInterval(refresh, 15000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [owner, reload])
   const items = (data?.items || []).filter(({ link }) => !link || can(link.replace(/^#?\//, '').split(/[/?#]/, 1)[0]))
+  const count = items.length + requests.length
+  const toggle = () => {
+    if (!open) reload()
+    setOpen(!open)
+  }
+  const openRequest = async (id) => {
+    const result = await act(() => api.read('/strategy/approvals', true))
+    if (!result) return
+    const strategy = result.strategies.find((s) => s.id === id && s.status === 'Pending Approval')
+    if (!strategy) {
+      toast('This strategy is no longer waiting for approval.')
+      reload()
+      return
+    }
+    setOpen(false)
+    setReview(strategy)
+  }
   const ack = async (a) => {
     await api.post(`/tasks/alerts/${a._id}/ack`).catch(() => null)
     reload()
   }
   return (
-    <div className="bell" style={{ position: 'relative' }}>
-      <button className="btn sm" onClick={() => setOpen((o) => !o)} aria-label={`${items.length} alerts`}>
-        🔔 Alerts {items.length > 0 && <span className="ct">{items.length}</span>}
+    <div className="bell tw-flex tw-items-center tw-gap-2">
+      {requests.length > 0 && (
+        <button className="btn sm pri" aria-live="polite" aria-expanded={open} onClick={toggle}>
+          {requests.length} {requests.length === 1 ? 'approval' : 'approvals'} pending
+        </button>
+      )}
+      <button className="btn sm" onClick={toggle} aria-expanded={open} aria-label={`${count} alerts`}>
+        🔔 Alerts {count > 0 && <span className="ct">{count}</span>}
       </button>
+      {owner && review && <StrategyReview strategy={review} onClose={() => setReview(null)} />}
       {open && (
         <div className="pop">
-          {!items.length && <div className="empty">No open alerts.</div>}
+          {!count && <div className="empty">No open alerts.</div>}
+          {requests.map((s) => (
+            <div key={s._id} className="sev">
+              <div className="tw-min-w-0 tw-flex-1 tw-break-words">
+                <b>Strategy approval requested</b>
+                <div>#{s.version} · {s.title}</div>
+                <span className="sub">{fmtDT(s.submittedAt)}</span>
+              </div>
+              <button className="btn sm pri" onClick={() => openRequest(s._id)}>Review</button>
+            </div>
+          ))}
           {items.map((a) => (
             <div key={a._id} className={`sev ${a.severity}`}>
               <div style={{ flex: 1 }}>
@@ -366,7 +413,7 @@ export default function Layout({ page, title, children, embedded = false, pendin
               ))}
             </select>
           </label>
-          <Alerts />
+          <Alerts key={session.user.role} />
         </div>
         <div className="page">{children}</div>
       </main>

@@ -19,6 +19,7 @@ import {
 } from '../components/ui.jsx'
 import { fields, sum } from './leadHelpers.js'
 import CrudList from '../components/CrudList.jsx'
+import StrategyApproval from '../components/StrategyApproval.jsx'
 import Libraries from './Libraries.jsx'
 
 const details = [
@@ -239,6 +240,7 @@ function Audiences({ edit }) {
             {tab === 'seg' && <Segments target={data.target} edit={edit} />}
             {tab === 'funnel' && (
               <>
+                <StrategyApproval />
                 <Card>
                   <Table
                     rows={data.funnel}

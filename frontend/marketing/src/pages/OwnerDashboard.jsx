@@ -1,6 +1,7 @@
 import { useAuth } from '../context/AuthContext.jsx'
 import { Bar, fmtD, go, inr, Kpi, Legend, LineChart, num, PageState, pct, Pill, Ring, ROLE_LABEL, Table, tone, useApi } from '../components/ui.jsx'
 import { useInView } from '../components/useInView.js'
+import StrategyApproval from '../components/StrategyApproval.jsx'
 import './OwnerDashboard.css'
 
 // Colours follow the Business OS owner page: each channel and platform has a fixed token.
@@ -212,6 +213,7 @@ export default function OwnerDashboard() {
       <div className="note"><b>Sample data.</b> Every number on this page comes from the seed data, served read-only by the API. Nothing is written to the database.</div>
       <Metrics d={d} />
       <Health d={d} ops={d.ops} />
+      {can('strategy') && <StrategyApproval compact />}
       {can('score') && ['owner', 'head'].includes(user.role) && <Team rows={d.team} />}
       <Leads d={d} />
       <Channels d={d} />

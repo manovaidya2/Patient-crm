@@ -1,3 +1,4 @@
+import { reopenForApproval } from "../services/strategyApprovalService.js";
 import express from "express";
 import { Segment, Competitor } from "../models/Strategy.js";
 import Campaign from "../models/Campaign.js";
@@ -10,6 +11,19 @@ import { asyncHandler as h } from "../utils/asyncHandler.js";
 import { getSettings, saveSettings } from "../services/settingsService.js";
 import { audit } from "../services/auditService.js";
 import { askClaude } from "../services/claudeService.js";
+import mongoose from "mongoose";
+import { StrategyVersion } from "../models/StrategyVersion.js";
+import {
+  checkTransition,
+  cleanContent,
+  cleanReason,
+  logEntry,
+  missingFields,
+  nextVersion,
+  REQUIRED,
+  STRATEGY_LABEL,
+  strategyState,
+} from "../services/strategyApprovalService.js";
 
 const router = express.Router();
 async function guide() {
@@ -130,6 +144,153 @@ router.post(
       : [];
     if (!items.length) return res.status(502).json({ message: "No ideas returned. Please try again." });
     res.json({ success: true, data: { items } });
+  }),
+);
+
+/* ---------- Strategy approval: each strategy is written by the Head and approved by the Owner on its own ---------- */
+const fail = (res, r) => res.status(r.status).json({ success: false, message: r.message });
+const headOnly = (req, res, next) =>
+  req.user?.role === "head"
+    ? next()
+    : res.status(403).json({ success: false, message: "Only the Marketing Head writes and submits strategies." });
+const ownerOnly = (req, res, next) =>
+  req.user?.role === "owner"
+    ? next()
+    : res.status(403).json({ success: false, message: "Only the Owner approves or sends back strategies." });
+const headOrOwner = (req, res, next) =>
+  ["head", "owner"].includes(req.user?.role)
+    ? next()
+    : res.status(403).json({ success: false, message: "Only the Marketing Head or the Owner can edit strategies." });
+const respond = async (res, status = 200) => res.status(status).json({ success: true, data: await strategyState() });
+// Loads the strategy named in the URL, or answers 404 and returns null.
+async function loadStrategy(req, res) {
+  const s = mongoose.isValidObjectId(req.params.id) ? await StrategyVersion.findById(req.params.id) : null;
+  if (!s) res.status(404).json({ success: false, message: "Strategy not found." });
+  return s;
+}
+
+router.get(
+  "/approvals",
+  requirePage("strategy"),
+  h(async (_req, res) => respond(res)),
+);
+// New strategy: starts as a draft with its name.
+router.post(
+  "/approvals",
+  requirePage("strategy", "e"),
+  headOrOwner,
+  h(async (req, res) => {
+    const { content, error } = cleanContent(req.body);
+    if (error) return res.status(422).json({ success: false, message: error });
+    if (!content.title) return res.status(422).json({ success: false, message: "Give the strategy a name." });
+    const row = await StrategyVersion.create({
+      ...content,
+      version: await nextVersion(),
+      status: "Draft",
+      log: [logEntry(req.user, "Created")],
+    });
+    await audit(req, "create", "strategy", { id: row._id, label: `Strategy #${row.version} "${row.title}" created` });
+    await respond(res, 201);
+  }),
+);
+// Head and Owner can both edit a draft or a sent-back strategy. Only the Head submits, so an Owner's edit is saved as it is.
+router.put(
+  "/approvals/:id",
+  requirePage("strategy", "e"),
+  headOrOwner,
+  h(async (req, res) => {
+    const s = await loadStrategy(req, res);
+    if (!s) return;
+    const check = checkTransition(s, "save");
+    if (!check.ok) return fail(res, check);
+    const { content, error } = cleanContent(req.body);
+    if (error) return res.status(422).json({ success: false, message: error });
+    Object.assign(s, content);
+    reopenForApproval(s, req.user);
+    await s.save();
+    await respond(res);
+  }),
+);
+// Owner removes a strategy, approved ones included. Planning reads the list again, so it closes if no approved strategy is left.
+router.delete(
+  "/approvals/:id",
+  requirePage("strategy", "e"),
+  ownerOnly,
+  h(async (req, res) => {
+    const s = await loadStrategy(req, res);
+    if (!s) return;
+    const check = checkTransition(s, "delete");
+    if (!check.ok) return fail(res, check);
+    await StrategyVersion.deleteOne({ _id: s._id });
+    await audit(req, "delete", "strategy", { id: s._id, label: `Strategy #${s.version} "${s.title}" deleted` });
+    await respond(res);
+  }),
+);
+router.post(
+  "/approvals/:id/submit",
+  requirePage("strategy", "e"),
+  headOnly,
+  h(async (req, res) => {
+    const s = await loadStrategy(req, res);
+    if (!s) return;
+    const check = checkTransition(s, "submit");
+    if (!check.ok) return fail(res, check);
+    const { content, error } = cleanContent(req.body);
+    if (error) return res.status(422).json({ success: false, message: error });
+    Object.assign(s, content);
+    const missing = missingFields(s);
+    if (missing.length)
+      return res.status(422).json({ success: false, message: `Fill in: ${missing.map((k) => STRATEGY_LABEL[k]).join(", ")}.` });
+    reopenForApproval(s, req.user);
+    s.status = "Pending Approval";
+    s.submittedBy = req.user._id;
+    s.submittedAt = new Date();
+    s.log.push(logEntry(req.user, "Submitted for approval"));
+    await s.save();
+    await audit(req, "submit", "strategy", { id: s._id, label: `Strategy #${s.version} "${s.title}" submitted for approval` });
+    await respond(res);
+  }),
+);
+router.post(
+  "/approvals/:id/approve",
+  requirePage("strategy", "e"),
+  ownerOnly,
+  h(async (req, res) => {
+    const s = await loadStrategy(req, res);
+    if (!s) return;
+    const check = checkTransition(s, "approve");
+    if (!check.ok) return fail(res, check);
+    // An approved revision replaces the strategy it revised, so only the newest version stays live.
+    if (s.revisionOf) await StrategyVersion.updateOne({ _id: s.revisionOf, status: "Approved" }, { status: "Superseded" });
+    s.status = "Approved";
+    s.decidedBy = req.user._id;
+    s.decidedAt = new Date();
+    s.reason = "";
+    s.log.push(logEntry(req.user, "Approved"));
+    await s.save();
+    await audit(req, "approve", "strategy", { id: s._id, label: `Strategy #${s.version} "${s.title}" approved` });
+    await respond(res);
+  }),
+);
+router.post(
+  "/approvals/:id/send-back",
+  requirePage("strategy", "e"),
+  ownerOnly,
+  h(async (req, res) => {
+    const s = await loadStrategy(req, res);
+    if (!s) return;
+    const check = checkTransition(s, "sendback");
+    if (!check.ok) return fail(res, check);
+    const { reason, error } = cleanReason(req.body?.reason);
+    if (error) return res.status(422).json({ success: false, message: error });
+    s.status = "Sent Back";
+    s.reason = reason;
+    s.decidedBy = req.user._id;
+    s.decidedAt = new Date();
+    s.log.push(logEntry(req.user, "Sent back", reason));
+    await s.save();
+    await audit(req, "send_back", "strategy", { id: s._id, label: `Strategy #${s.version} "${s.title}" sent back`, after: { reason } });
+    await respond(res);
   }),
 );
 export default router;

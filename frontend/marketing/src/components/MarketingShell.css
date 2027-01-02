@@ -168,7 +168,8 @@
     }
 }
 .bell {
-    position: relative
+    position: relative;
+    margin-left: auto
 }
 .bell .ct {
     position: absolute;

@@ -1,5 +1,15 @@
 import Alert from "../models/Alert.js";
+import { StrategyVersion } from "../models/StrategyVersion.js";
 import { can } from "./accessService.js";
+
+// Keep actionable requests separate from dismissible alerts and the task engine.
+export const strategyRequestsFor = async (user, access) => {
+  if (user.role !== "owner" || !can(access, "strategy", "e")) return [];
+  return StrategyVersion.find({ status: "Pending Approval" })
+    .select("version title submittedAt")
+    .sort("-submittedAt")
+    .lean();
+};
 
 // Alerts (R.1 source 5, spec §10). `key` makes raising idempotent: the same condition never duplicates.
 export const raiseAlert = async ({ key, type, targetRole, targetUser, text, link, severity = "warn" }) => {

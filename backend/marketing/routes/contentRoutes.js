@@ -8,6 +8,7 @@ import MonthlyPlan from "../models/MonthlyPlan.js";
 import StudioPiece from "../models/StudioPiece.js";
 import { audit } from "../services/auditService.js";
 import { assertNoClaims } from "../services/claimScanner.js";
+import { planningNow } from "../services/strategyApprovalService.js";
 import { median, postVerdict } from "../services/organicRules.js";
 import {
   applyStepFields, approveStep, calendarStatus, completeStep, computeDeadlines, queueFor, requiredRules, routeFor, sendBack, STEP_LABEL, stepOwner,
@@ -97,6 +98,9 @@ router.post(
   requirePage(["cplan", "approve"], "a"),
   h(async (req, res) => {
     if (!isBoss(req.user)) return res.status(403).json({ success: false, message: "Only the Head approves the monthly plan." });
+    // Strategy gate: plans linked to a new strategy wait for the Owner's approval before final approval releases execution.
+    const gate = await planningNow();
+    if (!gate.open) return res.status(422).json({ success: false, message: gate.message, strategyGate: true });
     const { month } = req.params;
     const items = await ContentItem.find({ month, lane: "plan", stage: "topic" });
     const total = await ContentItem.countDocuments({ month, lane: "plan" });

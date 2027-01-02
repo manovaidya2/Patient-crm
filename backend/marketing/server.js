@@ -21,7 +21,7 @@ import workRoutes from "./routes/workRoutes.js";
 import publishingRoutes from "./routes/publishingRoutes.js";
 import strategyRoutes from "./routes/strategyRoutes.js";
 import performanceRoutes from "./routes/performanceRoutes.js";
-import { alertsFor } from "./services/alertService.js";
+import { alertsFor, strategyRequestsFor } from "./services/alertService.js";
 import { startScheduler } from "./services/jobService.js";
 import { asyncHandler } from "./utils/asyncHandler.js";
 
@@ -88,7 +88,13 @@ app.get("/api/health", (req, res) => {
 // Marketing module API. Every route below requires a signed-in user; page access is checked per route.
 app.use("/api/auth", authRoutes);
 app.use("/api", protect, loadAccess);
-app.get("/api/alerts", asyncHandler(async (req, res) => res.json({ success: true, data: { items: await alertsFor(req.user, { access: req.access }) } })));
+app.get("/api/alerts", asyncHandler(async (req, res) => {
+  const [items, strategyRequests] = await Promise.all([
+    alertsFor(req.user, { access: req.access }),
+    strategyRequestsFor(req.user, req.access),
+  ]);
+  res.json({ success: true, data: { items, strategyRequests } });
+}));
 app.use("/api/admin", adminRoutes);
 app.use("/api/tasks", taskRoutes);
 app.use("/api/leads", leadRoutes);
