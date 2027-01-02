@@ -364,14 +364,27 @@ function MarketingSidebar({ session, page, pending, menu, setMenu, logout }) {
   )
 }
 export default function Layout({ page, title, children, embedded = false, pending = 0 }) {
-  const { session, logout, can } = useAuth()
+  const { session, logout, can, viewAs } = useAuth()
+  const [switching, setSwitching] = useState(false)
   const [menu, setMenu] = useState(false)
   useEffect(() => {
     window.scrollTo(0, 0)
   }, [page])
-  const switchRole = (event) => {
+  const switchRole = async (event) => {
     const role = event.target.value
-    if (role === session.user.role) return
+    if (switching || role === session.user.role) return
+    if (embedded) {
+      setSwitching(true)
+      try {
+        const next = await viewAs(role)
+        if (next?.landing) go(next.landing)
+      } catch (error) {
+        toast(error.message, 'error')
+      } finally {
+        setSwitching(false)
+      }
+      return
+    }
     sessionStorage.setItem('mv_switch_role', role)
     logout()
   }
@@ -405,7 +418,7 @@ export default function Layout({ page, title, children, embedded = false, pendin
           <div className="sp" />
           <label className="role-switch">
             <span>View as</span>
-            <select aria-label="View as Marketing role" value={session.user.role} onChange={switchRole}>
+            <select aria-label="View as Marketing role" disabled={switching} value={session.user.role} onChange={switchRole}>
               {(session.roles || []).map(([role, label]) => (
                 <option key={role} value={role}>
                   {label}

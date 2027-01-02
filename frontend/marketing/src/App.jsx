@@ -93,6 +93,11 @@ const PAGES = {
 }
 
 function Shell() {
+  const { user } = useAuth()
+  return <RoleShell key={user?.role} />
+}
+
+function RoleShell() {
   const { session, loading, can, logout } = useAuth()
   const { page } = useRoute()
   const embedded = EMBEDDED
@@ -138,7 +143,7 @@ function Shell() {
   if (!session.landing) return (
     <Layout page="" title="Marketing CRM" embedded={embedded}>
       <p className="empty">Your role has no Marketing pages assigned. Ask the Marketing Owner to update your access.</p>
-      <button className="btn" onClick={logout}>Sign out</button>
+      {!embedded && <button className="btn" onClick={logout}>Sign out</button>}
     </Layout>
   )
   if (!allowed) return <Loading />

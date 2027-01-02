@@ -73,11 +73,21 @@ export function AuthProvider({ children }) {
     return refresh()
   }
 
-  const login = async (identifier, password) => {
+  const login = async (identifier, password, onAuthenticated) => {
     const data = await api.post('/auth/login', { identifier, password })
+    await onAuthenticated?.()
     setToken(data.token)
     applySession(data)
     return data
+  }
+  const viewAs = async (role) => {
+    const current = getToken()
+    if (!embedded || !current) throw new Error('Open Marketing from Super Admin to switch roles.')
+    const { token, ...next } = await api.post('/auth/view-as', { role })
+    if (current !== getToken()) return
+    setToken(token)
+    applySession(next)
+    return next
   }
   const logout = () => {
     setToken(null)
@@ -87,7 +97,7 @@ export function AuthProvider({ children }) {
   const level = (page) => session?.access?.[page] || 'n'
   const can = (page, l = 'v') => ['n', 'v', 'e', 'a'].indexOf(level(page)) >= ['n', 'v', 'e', 'a'].indexOf(l)
 
-  return <AuthCtx.Provider value={{ session, loading, login, logout, refresh, notifyAccessChanged, can, level, user: session?.user }}>{children}</AuthCtx.Provider>
+  return <AuthCtx.Provider value={{ session, loading, login, logout, viewAs, refresh, notifyAccessChanged, can, level, user: session?.user }}>{children}</AuthCtx.Provider>
 }
 
 // eslint-disable-next-line react-refresh/only-export-components

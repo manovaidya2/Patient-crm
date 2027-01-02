@@ -6,6 +6,7 @@ import Input from '../components/ui/Input.jsx';
 import Button from '../components/ui/Button.jsx';
 import { getDefaultRoute } from '../constants/roles.js';
 import BrandLogo from '../components/BrandLogo.jsx';
+import { marketingModuleUrl } from '../systems/registry.js';
 
 const Login = () => {
   const { login } = useAuth();
@@ -117,6 +118,13 @@ const Login = () => {
               {loading ? 'Logging in…' : 'Log in'}
             </Button>
           </form>
+
+          <a
+            href={marketingModuleUrl().href}
+            className="mt-4 flex w-full items-center justify-center rounded-[10px] border border-cardline bg-white px-4 py-2.5 text-sm font-bold text-teal-950 hover:border-sage/50"
+          >
+            Log in to Marketing CRM
+          </a>
 
           <div className="mt-8 flex items-center gap-2 text-xs text-teal-900/40">
             <Lock size={13} />

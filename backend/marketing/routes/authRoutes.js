@@ -6,7 +6,7 @@ import User from "../models/User.js";
 import { getAccessFor } from "../services/accessService.js";
 import { audit } from "../services/auditService.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
-import { signToken } from "../utils/tokens.js";
+import { signRoleView, signToken } from "../utils/tokens.js";
 
 const router = express.Router();
 const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
@@ -17,10 +17,9 @@ export const sessionFor = async (user, { fresh = false } = {}) => {
   const nav = NAV.map(([group, pages]) => [group, pages.filter(([key]) => access[key] && access[key] !== "n")]).filter(([, pages]) => pages.length);
   let landing = LANDING[user.role] || "myday";
   if (!access[landing] || access[landing] === "n") landing = nav[0]?.[1]?.[0]?.[0] || "";
-  const activeRoles = await User.find({ isActive: true }).distinct("role");
-  const dynamicRoles = ROLES.filter(([role]) =>
-    role === "owner" || role === user.role || (ROLE_KEYS.includes(role) && activeRoles.includes(role))
-  );
+  // A CRM Super Admin can preview a role even before team logins are created.
+  const activeRoles = user.fromCrm ? ROLE_KEYS : await User.find({ isActive: true }).distinct("role");
+  const dynamicRoles = ROLES.filter(([role]) => role === "owner" || role === user.role || activeRoles.includes(role));
   return {
     user: { _id: user._id, name: user.name, email: user.email, role: user.role, roleName: ROLE_NAME[user.role], title: user.title },
     access,
@@ -70,6 +69,19 @@ router.get(
   "/me",
   protect,
   asyncHandler(async (req, res) => res.json({ success: true, data: await sessionFor(req.user, { fresh: true }) }))
+);
+
+router.post(
+  "/view-as",
+  protect,
+  asyncHandler(async (req, res) => {
+    if (!req.crmGrant) return res.status(403).json({ success: false, message: "Only a CRM Super Admin can preview roles." });
+    const role = req.body?.role;
+    if (!ROLE_KEYS.includes(role)) return res.status(400).json({ success: false, message: "Unknown Marketing role." });
+    const session = await sessionFor({ ...req.user, role }, { fresh: true });
+    const token = signRoleView(req.crmGrant, role);
+    res.set("Cache-Control", "no-store").json({ success: true, data: { ...session, token } });
+  })
 );
 
 router.post(
